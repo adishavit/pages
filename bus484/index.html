@@ -16,7 +16,9 @@
 @font-face{font-family:BusUI;font-weight:800;font-display:swap;src:url(fonts/inter-latin-800.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+2074,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}@font-face{font-family:BusUI;font-weight:800;font-display:swap;src:url(fonts/heebo-hebrew-800.woff2) format("woff2");unicode-range:U+0590-05FF,U+200C-2010,U+20AA,U+25CC,U+FB1D-FB4F}
 :root{--ease-out:cubic-bezier(.22,1,.36,1);--ease-io:cubic-bezier(.65,0,.35,1);--bg:#fff;--fg:#1b1b1f;--mut:#6b6f76;--line:#e6e7ea;--card:#f6f7f9;--acc:#1565c0;--live:#283593;--sig:#2e7d32;--str:#4f5fc2;--old:#9aa0a6;--warn:#b26a00;--late:#c62828;--ok:#2e7d32;--sheet-shadow:0 -2px 6px rgba(0,0,0,.06),0 -14px 40px rgba(0,0,0,.16)}
 @media (prefers-color-scheme:dark){:root{--bg:#17181b;--fg:#ececf0;--mut:#9aa0a6;--line:#2b2d31;--card:#202226;--acc:#64a0ff;--sheet-shadow:0 -6px 24px rgba(0,0,0,.6)}
-  .invert-dark .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.85) contrast(.9)} .leaflet-container{background:#111}}
+  .leaflet-container{background:#111}}
+.invert-dark .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.85) contrast(.9)}
+.leaflet-container.invert-dark{background:#111}
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;overflow:hidden;font-family:BusUI,system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--bg);color:var(--fg);-webkit-tap-highlight-color:transparent}
 #map{position:absolute;inset:0}
@@ -330,7 +332,7 @@ setTimeout(function(){ if(window.__appStarted) return; var d=document.createElem
 <script>if(!window.L)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <script>
 "use strict";
-const VERSION="v200"; window.__appStarted=true;
+const VERSION="v201"; window.__appStarted=true;
 const PAGE_LOADED=Date.now();
 // ---------- debug log ----------
 const LOG=[];
@@ -369,7 +371,7 @@ let LIVE_BASE=RELAY_DEFAULT;
 const REFRESH_MS=60000, IDLE_REFRESH_MS=180000, TIMEOUT_MS=30000, LIMIT=500, FIRST_WINDOW_MIN=30, KEEP_MIN=30, HISTORY_MIN=90, STALE_MIN=5;   // KEEP: shown on map/cards; HISTORY: kept for "passed my stop" (hourly lines run late)
 log(`start ${VERSION} line=${LINE} ref=${REF} stop=${MY_STOP} relay=${LIVE_BASE}`);
 log(`UA: ${navigator.userAgent} | origin=${location.origin} | secure=${window.isSecureContext}`);
-function setUrl(){const p=new URLSearchParams(location.search);if(typeof MAP_STYLE!=="undefined"&&MAP_STYLE!=="voyager")p.set("map",MAP_STYLE);else p.delete("map");p.set("line",LINE);if(REF)p.set("ref",REF);if(MY_STOP)p.set("stop",MY_STOP);else p.delete("stop");if(TO_STOP)p.set("to",TO_STOP);else p.delete("to");p.delete("relay");p.delete("v");
+function setUrl(){const p=new URLSearchParams(location.search);if(typeof MAP_STYLE!=="undefined"&&MAP_STYLE!==DEF_STYLE())p.set("map",MAP_STYLE);else p.delete("map");p.set("line",LINE);if(REF)p.set("ref",REF);if(MY_STOP)p.set("stop",MY_STOP);else p.delete("stop");if(TO_STOP)p.set("to",TO_STOP);else p.delete("to");p.delete("relay");p.delete("v");
   try{history.replaceState(null,"",location.pathname+"?"+p.toString());}catch(_){}}
 
 // ---------- network ----------
@@ -557,22 +559,17 @@ function switchTo(ref,line){   // keep the map where it is across the reload; th
 const CARTO_KEY="cb1_5ffa_1_c34b73c1f350ef400374bf6f";   // CARTO basemaps key (free, non-commercial; public by nature: it is in every tile URL)
 const OSM_ATTR='© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
 const STYLES={
-  osm:      {name:"Standard (OpenStreetMap)", url:"https://tile.openstreetmap.org/{z}/{x}/{y}.png", attr:OSM_ATTR, max:19, invert:true},
-  voyager:  {name:"Google-like (CARTO Voyager)", carto:"rastertiles/voyager", attr:OSM_ATTR+' © <a href="https://carto.com/attribution">CARTO</a>', max:20},
-  voyagerlite:{name:"Google-like, quieter labels (CARTO Voyager)", carto:"rastertiles/voyager_labels_under", attr:OSM_ATTR+' © <a href="https://carto.com/attribution">CARTO</a>', max:20},
-  positron: {name:"Clean light (CARTO Positron)", carto:"rastertiles/light_all", attr:OSM_ATTR+' © <a href="https://carto.com/attribution">CARTO</a>', max:20},
-  dark:     {name:"Clean dark (CARTO Dark Matter)", carto:"rastertiles/dark_all", attr:OSM_ATTR+' © <a href="https://carto.com/attribution">CARTO</a>', max:20},
-  soft:     {name:"Google-like, muted 65% (Voyager)", carto:"rastertiles/voyager", filter:"saturate(.65) contrast(.96) brightness(1.03)", attr:OSM_ATTR+' © <a href="https://carto.com/attribution">CARTO</a>', max:20},
-  soft2:    {name:"Google-like, muted 80% (Voyager)", carto:"rastertiles/voyager", filter:"saturate(.8) contrast(.98) brightness(1.02)", attr:OSM_ATTR+' © <a href="https://carto.com/attribution">CARTO</a>', max:20},
-  focus:    {name:"Route focus (light, no labels)", carto:"rastertiles/light_nolabels", attr:OSM_ATTR+' © <a href="https://carto.com/attribution">CARTO</a>', max:20},
-  pluribusL:{name:"Pluribus Light (own palette)", vector:"light", attr:'<a href="https://openfreemap.org" target="_blank">OpenFreeMap</a> © OpenMapTiles · colours © CARTO · data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors', max:20},
-  pluribusD:{name:"Pluribus Dark (own palette)", vector:"dark", attr:'<a href="https://openfreemap.org" target="_blank">OpenFreeMap</a> © OpenMapTiles · colours © CARTO · data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors', max:20},
-  esrigray: {name:"Light gray (Esri)", url:"https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}", attr:"Tiles © Esri — Esri, DeLorme, NAVTEQ", max:16},
-  darkfocus:{name:"Dark, no labels (CARTO)", carto:"rastertiles/dark_nolabels", attr:OSM_ATTR+' © <a href="https://carto.com/attribution">CARTO</a>', max:20},
+  pluribusL:{name:"Pluribus Light", vector:"light", attr:'<a href="https://openfreemap.org" target="_blank">OpenFreeMap</a> © OpenMapTiles · colours © CARTO · data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors', max:20},
+  pluribusD:{name:"Pluribus Dark", vector:"dark", attr:'<a href="https://openfreemap.org" target="_blank">OpenFreeMap</a> © OpenMapTiles · colours © CARTO · data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors', max:20},
+  esrigray: {name:"Esri Light Gray", url:"https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}", attr:"Tiles © Esri — Esri, DeLorme, NAVTEQ", max:16},
+  osmL:     {name:"OpenStreetMap Light", url:"https://tile.openstreetmap.org/{z}/{x}/{y}.png", attr:OSM_ATTR, max:19},
+  osmD:     {name:"OpenStreetMap Dark", url:"https://tile.openstreetmap.org/{z}/{x}/{y}.png", attr:OSM_ATTR, max:19, invert:true},
 };
-let MAP_STYLE=qs.get("map")||load("mapstyle2")||"voyager";
-if(!Object.prototype.hasOwnProperty.call(STYLES,MAP_STYLE)) MAP_STYLE="osm";
+const DEF_STYLE=()=>window.matchMedia&&matchMedia("(prefers-color-scheme:dark)").matches?"pluribusD":"pluribusL";   // default: Pluribus, following the device's light / dark mode
+let MAP_STYLE=qs.get("map")||load("mapstyle3")||DEF_STYLE();
+if(!Object.prototype.hasOwnProperty.call(STYLES,MAP_STYLE)) MAP_STYLE=DEF_STYLE();
 let baseLayer=null;
+try{ window.matchMedia&&matchMedia("(prefers-color-scheme:dark)").addEventListener("change",()=>{ if(!qs.get("map")&&!load("mapstyle3")&&map) setMapStyle(DEF_STYLE(),true); }); }catch(_){}
 function styleUrl(st){ return st.carto?`https://basemaps.cartocdn.com/${st.carto}/{z}/{x}/{y}.png?key=${encodeURIComponent(CARTO_KEY)}`:st.url; }
 // Pluribus palette: our own vector style (colours below) drawn from OpenStreetMap data served as OpenMapTiles vector tiles by OpenFreeMap.
 // Neutral on purpose: no saturated red / orange / green, so the route, buses and the jam colours are the only strong colours on the map.
@@ -622,8 +619,8 @@ function ensureGL(){   // MapLibre GL (+ its Leaflet bridge) only when a vector 
       .then(()=>load("https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.1.2/leaflet-maplibre-gl.js")).catch(e=>{glPromise=null;throw e;});
 }
 function setMapStyle(id,initial){
-  const st=Object.prototype.hasOwnProperty.call(STYLES,id)?STYLES[id]:STYLES.osm;
-  MAP_STYLE=id; store("mapstyle2",id);
+  const st=Object.prototype.hasOwnProperty.call(STYLES,id)?STYLES[id]:STYLES.osmL;
+  MAP_STYLE=id; store("mapstyle3",id);
   if(!map) return;
   if(baseLayer) baseLayer.remove();
   map.getContainer().classList.remove("invert-dark");
@@ -632,12 +629,12 @@ function setMapStyle(id,initial){
     ensureGL().then(()=>{ if(MAP_STYLE!==id) return;
       baseLayer=L.maplibreGL({style:pluribusStyle(st.vector),attribution:st.attr}).addTo(map);
       baseLayer.getMaplibreMap&&baseLayer.getMaplibreMap().on("error",e=>log("map style "+id+": "+((e&&e.error&&e.error.message)||"error"))); })
-     .catch(e=>{ log("map style "+id+": "+e.message); toast("Map style failed — back to Standard"); setMapStyle("osm"); });
+     .catch(e=>{ log("map style "+id+": "+e.message); toast("Map style failed — back to OpenStreetMap"); setMapStyle("osmL"); });
     return;
   }
   baseLayer=L.tileLayer(styleUrl(st),{maxZoom:st.max,attribution:st.attr}).addTo(map);
   { const bc=baseLayer.getContainer&&baseLayer.getContainer(); if(bc) bc.style.filter=st.filter||""; }   // optional per-style tone (e.g. muted colours)
-  let errs=0; baseLayer.on("tileerror",()=>{ if(++errs===4){ log(`map style ${id}: tiles failing${st.carto?" (CARTO key or quota?)":""}`); if(id!=="osm"){toast("Map style failed — back to Standard");setMapStyle("osm");} } });
+  let errs=0; baseLayer.on("tileerror",()=>{ if(++errs===4){ log(`map style ${id}: tiles failing${st.carto?" (CARTO key or quota?)":""}`); if(id!=="osmL"&&id!=="osmD"){toast("Map style failed — back to OpenStreetMap");setMapStyle("osmL");} } });
   map.getContainer().classList.toggle("invert-dark",!!st.invert);
   const sel=$("mapStyle"); if(sel) sel.value=id;
   if(!initial) setUrl();
