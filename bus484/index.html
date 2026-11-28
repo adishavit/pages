@@ -318,7 +318,7 @@ setTimeout(function(){ if(window.__appStarted) return; var d=document.createElem
 <script>if(!window.L)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <script>
 "use strict";
-const VERSION="v185"; window.__appStarted=true;
+const VERSION="v186"; window.__appStarted=true;
 const PAGE_LOADED=Date.now();
 // ---------- debug log ----------
 const LOG=[];
@@ -564,7 +564,7 @@ function styleUrl(st){ return st.carto?`https://basemaps.cartocdn.com/${st.carto
 // Pluribus palette: our own vector style (colours below) drawn from OpenStreetMap data served as OpenMapTiles vector tiles by OpenFreeMap.
 // Neutral on purpose: no saturated red / orange / green, so the route, buses and the jam colours are the only strong colours on the map.
 const PLURIBUS={
-  light:{land:"#f2f1ed",resid:"#efeeea",park:"#c9e9c4",wood:"#d2ecc9",water:"#aadaff",waterway:"#aadaff",bldg:"#e8e6e1",minor:"#ffffff",minorC:"#dcdad4",major:"#ffffff",majorC:"#d2d0ca",trunk:"#fde8a6",trunkC:"#e5cd85",mway:"#f8c967",mwayC:"#e3b04f",path:"#cfcdc7",rail:"#b5b3ad",lab:"#6b6b6b",halo:"#ffffff",place:"#444444",wlab:"#4f87b5"},
+  light:{land:"#ecebe6",resid:"#e9e8e3",park:"#c9e9c4",wood:"#d2ecc9",water:"#aadaff",waterway:"#aadaff",bldg:"#dfddd7",minor:"#ffffff",minorC:"#cdcbc4",major:"#ffffff",majorC:"#bebcb4",trunk:"#fde8a6",trunkC:"#e5cd85",mway:"#f8c967",mwayC:"#e3b04f",path:"#cfcdc7",rail:"#b5b3ad",lab:"#6b6b6b",halo:"#ffffff",place:"#444444",wlab:"#4f87b5"},
   dark: {land:"#181a1f",resid:"#1c1e24",park:"#1d261f",wood:"#1b241e",water:"#11202e",waterway:"#16293a",bldg:"#23262c",minor:"#2b2e36",minorC:"#1e2026",major:"#363a44",majorC:"#20232a",mway:"#444956",mwayC:"#262932",path:"#3a3e47",rail:"#4a4e57",lab:"#9aa0aa",halo:"#181a1f",place:"#c5cad2",wlab:"#5d86ad"}};
 function pluribusStyle(mode){
   const P=PLURIBUS[mode], cls=l=>["in",["get","class"],["literal",l]], F=["Noto Sans Regular"], FB=["Noto Sans Bold"];
