@@ -161,7 +161,7 @@ body.tload #strip.loop #stripIn svg polyline:not(.past){animation:spulse 1s ease
 /* Peek: each live bus is a tiny side-view bus right above its own line (the bottom bar's ride inside the U), facing the way it travels, with a thin faint lilac tick to the line */
 .pkb{display:none}
 .sbus{--bc:var(--str)}.sbus.live{--bc:var(--live)}.sbus.old{--bc:var(--old)}
-#sheet.peek #strip .sbus:not(.up){width:16px;height:8px;padding:0;margin:0;border:0;border-radius:0;background:none!important;box-shadow:none;outline:none;font-size:0;line-height:0;color:var(--bc);opacity:1}
+#sheet.peek #strip .sbus:not(.up){width:16px;height:8px;padding:0;margin:0;border:0;border-radius:0;background:none!important;box-shadow:none;outline:none;font-size:0;line-height:0;color:var(--bc);opacity:1;transition:opacity .25s var(--ease-out)}
 #sheet.peek #strip .sbus:not(.up) small{display:none}
 #sheet.peek #strip .sbus:not(.up) .pkb{display:block}
 #sheet.peek #strip .sbus.fl:not(.up) .pkb{transform:scaleX(-1)}
@@ -344,7 +344,7 @@ setTimeout(function(){ if(window.__appStarted) return; var d=document.createElem
 <script>if(!window.L)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <script>
 "use strict";
-const VERSION="v210"; window.__appStarted=true;
+const VERSION="v211"; window.__appStarted=true;
 const PAGE_LOADED=Date.now();
 // ---------- debug log ----------
 const LOG=[];
@@ -2109,7 +2109,10 @@ function renderLoopStrip(model){
 }
 function faceLeft(b){ const a=busNowAlong(b), q0=stripPos(a); let d=stripPos(a+40).x-q0.x; if(Math.abs(d)<=.01) d=q0.x-stripPos(a-40).x; return d<-.01; }   // the tiny bus faces the way it travels
 function tickStrip(){ if(document.hidden||!stripX0) return;
-  for(const b of lastModel){const e=document.getElementById("sb-"+b.ref); if(e){ const q=stripPos(busNowAlong(b)); e.style.left=q.x+"%"; e.classList.toggle("lo",q.row===1); e.classList.toggle("fl",faceLeft(b)); if(q.y!=null) e.dataset.y=q.y; }}
+  const peek=$("sheet").classList.contains("peek")&&!REDUCE.matches;
+  for(const b of lastModel){const e=document.getElementById("sb-"+b.ref); if(e){ const q=stripPos(busNowAlong(b)), x0=peek?e.getBoundingClientRect().left:0; e.style.left=q.x+"%";
+    if(peek&&e.animate){ const d=x0-e.getBoundingClientRect().left; if(Math.abs(d)>.02&&Math.abs(d)<40) e.animate([{transform:`translateX(calc(-50% + ${d}px))`},{transform:"translateX(-50%)"}],{duration:1000,easing:"linear"}); }   // minimised: the tiny buses move < 1 px per second, so glide them by a transform (sub-pixel), not by snapped layout steps
+    e.classList.toggle("lo",q.row===1); e.classList.toggle("fl",faceLeft(b)); if(q.y!=null) e.dataset.y=q.y; }}
   stackTags(); }
 // bus tags: first row; a tag that would overlap its left neighbour drops to the second row
 function stackTags(){
