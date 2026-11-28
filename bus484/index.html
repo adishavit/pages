@@ -326,7 +326,7 @@ setTimeout(function(){ if(window.__appStarted) return; var d=document.createElem
 <script>if(!window.L)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <script>
 "use strict";
-const VERSION="v192"; window.__appStarted=true;
+const VERSION="v193"; window.__appStarted=true;
 const PAGE_LOADED=Date.now();
 // ---------- debug log ----------
 const LOG=[];
@@ -561,8 +561,8 @@ const STYLES={
   soft:     {name:"Google-like, muted 65% (Voyager)", carto:"rastertiles/voyager", filter:"saturate(.65) contrast(.96) brightness(1.03)", attr:OSM_ATTR+' © <a href="https://carto.com/attribution">CARTO</a>', max:20},
   soft2:    {name:"Google-like, muted 80% (Voyager)", carto:"rastertiles/voyager", filter:"saturate(.8) contrast(.98) brightness(1.02)", attr:OSM_ATTR+' © <a href="https://carto.com/attribution">CARTO</a>', max:20},
   focus:    {name:"Route focus (light, no labels)", carto:"rastertiles/light_nolabels", attr:OSM_ATTR+' © <a href="https://carto.com/attribution">CARTO</a>', max:20},
-  pluribusL:{name:"Pluribus Light (own palette)", vector:"light", attr:'<a href="https://openfreemap.org" target="_blank">OpenFreeMap</a> © OpenMapTiles · data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors', max:20},
-  pluribusD:{name:"Pluribus Dark (own palette)", vector:"dark", attr:'<a href="https://openfreemap.org" target="_blank">OpenFreeMap</a> © OpenMapTiles · data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors', max:20},
+  pluribusL:{name:"Pluribus Light (own palette)", vector:"light", attr:'<a href="https://openfreemap.org" target="_blank">OpenFreeMap</a> © OpenMapTiles · colours © CARTO · data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors', max:20},
+  pluribusD:{name:"Pluribus Dark (own palette)", vector:"dark", attr:'<a href="https://openfreemap.org" target="_blank">OpenFreeMap</a> © OpenMapTiles · colours © CARTO · data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors', max:20},
   esrigray: {name:"Light gray (Esri)", url:"https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}", attr:"Tiles © Esri — Esri, DeLorme, NAVTEQ", max:16},
   darkfocus:{name:"Dark, no labels (CARTO)", carto:"rastertiles/dark_nolabels", attr:OSM_ATTR+' © <a href="https://carto.com/attribution">CARTO</a>', max:20},
 };
@@ -573,7 +573,7 @@ function styleUrl(st){ return st.carto?`https://basemaps.cartocdn.com/${st.carto
 // Pluribus palette: our own vector style (colours below) drawn from OpenStreetMap data served as OpenMapTiles vector tiles by OpenFreeMap.
 // Neutral on purpose: no saturated red / orange / green, so the route, buses and the jam colours are the only strong colours on the map.
 const PLURIBUS={
-  light:{land:"#ecebe6",resid:"#e9e8e3",park:"#c9e9c4",wood:"#d2ecc9",water:"#aadaff",waterway:"#aadaff",bldg:"#dfddd7",minor:"#f7f7de",minorC:"#e1d6c6",major:"#f4e8cb",majorC:"#d8cbb1",trunk:"#ebd69e",trunkC:"#ccb884",mway:"#dfc080",mwayC:"#c9a869",path:"#cfcdc7",rail:"#b5b3ad",lab:"#6b6b6b",halo:"#ffffff",place:"#444444",wlab:"#4f87b5"},
+  light:{land:"#fbf8f3",resid:"#f7f1e6",park:"#e3ecd5",wood:"#dbe8cc",water:"#b0d0d6",waterway:"#cce7ea",bldg:"#e4dcd0",minor:"#ffffff",minorC:"#fdebce",major:"#fefdd7",majorC:"#ffe7b0",trunk:"#ffe9a5",trunkC:"#fbdb98",mway:"#ffe9a5",mwayC:"#fbdb98",path:"#d7d7d7",rail:"#dddddd",lab:"#6b655c",halo:"#fbf8f3",place:"#3d3a35",wlab:"#5b8ea0"},   // light = the CARTO Voyager palette (CARTO's open style, CC BY 4.0)
   dark: {land:"#181a1f",resid:"#1c1e24",park:"#1d261f",wood:"#1b241e",water:"#11202e",waterway:"#16293a",bldg:"#23262c",minor:"#2b2e36",minorC:"#1e2026",major:"#363a44",majorC:"#20232a",mway:"#444956",mwayC:"#262932",path:"#3a3e47",rail:"#4a4e57",lab:"#9aa0aa",halo:"#181a1f",place:"#c5cad2",wlab:"#5d86ad"}};
 function pluribusStyle(mode){
   const P=PLURIBUS[mode], cls=l=>["in",["get","class"],["literal",l]], F=["Noto Sans Regular"], FB=["Noto Sans Bold"];
@@ -590,7 +590,7 @@ function pluribusStyle(mode){
       {id:"wood",type:"fill",source:"om","source-layer":"landcover",filter:cls(["wood","grass"]),paint:{"fill-color":P.wood,"fill-opacity":.8}},
       {id:"water",type:"fill",source:"om","source-layer":"water",paint:{"fill-color":P.water}},
       {id:"waterway",type:"line",source:"om","source-layer":"waterway",paint:{"line-color":P.waterway,"line-width":w(.5,1.2,3)}},
-      {id:"bldg",type:"fill",source:"om","source-layer":"building",minzoom:14,paint:{"fill-color":P.bldg,"fill-opacity":["interpolate",["linear"],["zoom"],14,0,16,.9]}},
+      {id:"bldg",type:"fill",source:"om","source-layer":"building",minzoom:14,paint:{"fill-color":P.bldg,"fill-opacity":["interpolate",["linear"],["zoom"],14.5,0,15.5,1]}},
       road("path-c",["path","track","pedestrian"],P.path,w(.3,.6,1.2),{"line-dasharray":[2,2]}),
       road("minor-c",["minor","service","busway"],P.minorC,w(1,3.2,9)),
       road("minor",["minor","service","busway"],P.minor,w(.6,2.2,7.5)),
