@@ -203,7 +203,7 @@ details#diag{margin-top:16px;border-top:1px solid var(--line);padding-top:10px}
 .stoplbl{background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:4px;padding:0 4px;font-size:11px;white-space:nowrap;direction:rtl;box-shadow:none}
 .stoplbl.mine{background:#ffcf33;color:#000;border-color:#c60;font-weight:700}
 .stoplbl.dest{background:#64b5f6;color:#000;border-color:#0d47a1;font-weight:700}
-.sd.dropoff,.stn.dropoff{border-style:dashed}.sd.boardonly,.stn.boardonly{border-style:dotted}   /* drop-off only: dashed ring; boarding only: dotted ring */
+.sd.dropoff,.sd.boardonly,.stn.dropoff,.stn.boardonly{background:#b9bec5}   /* only one option here (drop-off only / boarding only): full ring, grey inside */
 .sd.dest{width:14px;height:14px;margin:-7px 0 0 -7px;background:#64b5f6;border-color:#0d47a1}
 .slab.dest>span{background:#64b5f6;color:#000;font-weight:700;border-radius:3px}
 .srow.dest .dot{background:#64b5f6;border-color:#0d47a1;width:20px;height:20px;left:16px}.srow.dest .nm{font-weight:700}
@@ -319,7 +319,7 @@ setTimeout(function(){ if(window.__appStarted) return; var d=document.createElem
 <script>if(!window.L)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <script>
 "use strict";
-const VERSION="v188"; window.__appStarted=true;
+const VERSION="v189"; window.__appStarted=true;
 const PAGE_LOADED=Date.now();
 // ---------- debug log ----------
 const LOG=[];
@@ -890,6 +890,12 @@ function clearMyStop(){ MY_STOP=""; store("mystop:"+LINE+":"+REF,null); setUrl()
 //  strip as drawn, and the middle 15% goes to To (the destination is what people refine).
 function tapStation(code){
   code=String(code); let x=stops.findIndex(s=>s.code===code); if(x<0) return;
+  { const s0=stops[x], only=stopNote(s0);   // a stop with one possible role needs no From/To guess
+    if(only&&code!==MY_STOP&&code!==TO_STOP){
+      const fi0=stops.findIndex(s=>s.code===MY_STOP), ti0=stops.findIndex(s=>s.code===TO_STOP);
+      if(only==="drop-off only"){ if(fi0>=0&&x<=fi0){ toast(`${shortName(s0.name)}: drop-off only, it is before your boarding stop`); return; } return setToStop(code); }
+      if(ti0>=0&&x>=ti0) TO_STOP="";
+      return setMyStop(code); } }
   if(code===MY_STOP) return clearMyStop();
   if(code===TO_STOP) return setToStop("");
   const fi=stops.findIndex(s=>s.code===MY_STOP), ti=stops.findIndex(s=>s.code===TO_STOP);
