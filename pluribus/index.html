@@ -85,7 +85,7 @@ body.tload #strip.loop #stripIn svg polyline:not(.past){animation:spulse 1s ease
 .sfix.live{background:var(--live)}.sfix.old{background:var(--old)}
 .sbus{position:absolute;top:76px;transform:translateX(-50%);background:var(--str);color:#fff;border-radius:8px;padding:0 5px;font:700 11px/14px BusUI,system-ui,sans-serif;white-space:nowrap;z-index:4;transition:left 1s linear;box-shadow:0 1px 3px rgba(0,0,0,.4)}
 .sbus small{font-weight:400;margin-left:3px;font-size:9px;opacity:.85}
-.sbus.r2{top:92px}   /* second row when tags would overlap */
+.sbus.r2{top:92px;z-index:3}   /* second row: its long stem passes behind the first-row tags */   /* second row when tags would overlap */
 /* pointer from each tag up to the bus's exact position on the line (line centre ~53px) */
 .sbus::after{content:"";position:absolute;left:50%;margin-left:-1px;width:2px;top:-21px;height:21px;background:inherit;opacity:.9}
 .sbus::before{content:"";position:absolute;left:50%;margin-left:-5px;width:10px;height:7px;top:-23px;background:inherit;clip-path:polygon(50% 0,100% 100%,0 100%)}
@@ -104,7 +104,7 @@ body.tload #strip.loop #stripIn svg polyline:not(.past){animation:spulse 1s ease
 /* .slab.far: faded while the lens is on; opacity set inline from the lens strength so it eases with it */
 .mchev{display:block;overflow:visible}.mchev path{fill:none;stroke:#fff;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}.mchev.blue path{stroke:#0d47a1}
 .strk .snEnd{stroke:var(--acc);stroke-width:3;stroke-linecap:round;opacity:.8}
-.sbus.up{z-index:3;background:var(--bg,#fff)!important;color:var(--str);box-shadow:none;border:1.5px dashed var(--str);line-height:11px;cursor:default;opacity:.85}
+.sbus.up{z-index:2;background:var(--bg,#fff)!important;color:var(--str);box-shadow:none;border:1.5px dashed var(--str);line-height:11px;cursor:default;opacity:.85}
 .sbus.up::after,.sbus.up::before{background:var(--str);opacity:.5;margin-left:0!important}
 .sbus.up::after{left:6px!important}.sbus.up::before{left:2px!important}
 .sbus.up.upL{transform:translateX(-7px)}.sbus.up.upR{transform:translateX(calc(-100% + 7px))}
@@ -344,7 +344,7 @@ setTimeout(function(){ if(window.__appStarted) return; var d=document.createElem
 <script>if(!window.L)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <script>
 "use strict";
-const VERSION="v212"; window.__appStarted=true;
+const VERSION="v213"; window.__appStarted=true;
 const PAGE_LOADED=Date.now();
 // ---------- debug log ----------
 const LOG=[];
