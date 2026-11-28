@@ -318,7 +318,7 @@ setTimeout(function(){ if(window.__appStarted) return; var d=document.createElem
 <script>if(!window.L)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <script>
 "use strict";
-const VERSION="v184"; window.__appStarted=true;
+const VERSION="v185"; window.__appStarted=true;
 const PAGE_LOADED=Date.now();
 // ---------- debug log ----------
 const LOG=[];
@@ -758,7 +758,7 @@ function drawStops(){
       .on("click",()=>tapStation(s.code)).addTo(stopLayer);
     stopMarks.push({i,m:stopLayer.getLayers()[stopLayer.getLayers().length-1]});
   });
-  if(!fitted&&stops.length){ if(!window.MAP_CARRY) fitRoute(); fitted=true; }
+  if(!fitted&&stops.length){ fitRoute(); fitted=true; }   // after switching to another line the map glides from where it was to the new route, like the Whole route button
   drawChevrons();   // switched direction/line: keep the map exactly where it was
   declutterMap();
 }
