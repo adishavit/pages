@@ -319,7 +319,7 @@ setTimeout(function(){ if(window.__appStarted) return; var d=document.createElem
 <script>if(!window.L)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <script>
 "use strict";
-const VERSION="v187"; window.__appStarted=true;
+const VERSION="v188"; window.__appStarted=true;
 const PAGE_LOADED=Date.now();
 // ---------- debug log ----------
 const LOG=[];
@@ -1040,6 +1040,9 @@ function buildSections(){   // map boxes used only to FETCH positions
     const pad=0.0012; sections.push({i:sections.length,a,b,box:[la0-pad,la1+pad,lo0-pad,lo1+pad]}); a=b;
   }
   log(`traffic: ${sections.length} fetch boxes`);
+  // the route shape changed (e.g. the traced road replaced the first one) after positions were already fetched: rebuild the picture from them
+  // at once and fetch fresh boxes soon, instead of showing no congestion until the next 5-minute run
+  if(probeAt&&probeRows.length&&probeState!=="disabled"){ try{ buildProfile(); }catch(e){ log("profile rebuild failed: "+e.message); } probeAt=Math.min(probeAt,Date.now()-PROBE_MS-1); }
 }
 function planPace(a){ // timetable RUNNING pace (s/m) around a: the gap's planned time minus the expected stop at its end
   let i=0; while(i<stops.length-2&&stops[i+1].along<a) i++;
