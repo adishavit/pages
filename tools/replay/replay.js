@@ -93,7 +93,7 @@ function loadDay(day,keep){   // only rows that pass keep(), parsed line by line
         let lo=0,hi=rows.length; while(lo<hi){const m=(lo+hi)>>1; if(rows[m]._av<=T) lo=m+1; else hi=m;}
         const probe=[]; for(let i=lo-1;i>=0;i--){ const r=rows[i]; if(r._av<T-WIN-10*60e3) break; if(r._t>=T-WIN) probe.push(r); }
         w.__probe=probe; w.__q=ahead.map(o=>o.tg.along); w.__a0=me._a;
-        const res=JSON.parse(E(`(()=>{ probeRows=__probe; vehicles.clear(); buildProfile();
+        const res=JSON.parse(E(`(()=>{ probeRows=__probe; vehicles.clear(); prof=null; buildProfile();
           const m=__q.map(x=>travelTime(__a0,x).t), cov=__q.map(x=>runTime(__a0,x).probe);
           const P=prof; prof=null; const plan=__q.map(x=>travelTime(__a0,x).t); prof=P;
           return JSON.stringify({m,plan,cov,p:prof.pace.map(x=>+x.toFixed(3)),q:prof.conf.map(c=>c>=ASM.minConf?1:0).join("")}); })()`));

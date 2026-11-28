@@ -326,7 +326,7 @@ setTimeout(function(){ if(window.__appStarted) return; var d=document.createElem
 <script>if(!window.L)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <script>
 "use strict";
-const VERSION="v193"; window.__appStarted=true;
+const VERSION="v194"; window.__appStarted=true;
 const PAGE_LOADED=Date.now();
 // ---------- debug log ----------
 const LOG=[];
@@ -1126,11 +1126,20 @@ function probePairs(rows){
   }
   return {pairs:out,veh,dwellPairs};
 }
+const CARRY_MS=12*60000;   // a cell with no fresh data keeps its last picture this long (buses move on, boxes fail: the colours must not blink)
 function buildProfile(){
   const L=routeLen(); if(L<500||!stops.length){prof=null;return;}
+  const old=prof;
   let prior=null;
   for(let it=0;it<ASM.iter;it++) prior=profilePass(prior);
   prof=prior;
+  // per cell: when it was last measured (>= minConf and >= MIN_JAM_BUSES buses); cells that lost their data keep the previous picture for CARRY_MS
+  const now=Date.now(), mt=new Float64Array(prof.n);
+  const good=(P,k)=>P.conf[k]>=ASM.minConf&&(!P.nv||P.nv[k]>=MIN_JAM_BUSES);
+  for(let k=0;k<prof.n;k++){
+    if(good(prof,k)) mt[k]=now;
+    else if(old&&old.mt&&old.n===prof.n&&good(old,k)&&now-old.mt[k]<CARRY_MS){ prof.pace[k]=old.pace[k]; prof.conf[k]=old.conf[k]; if(prof.nv) prof.nv[k]=old.nv?old.nv[k]:MIN_JAM_BUSES; mt[k]=old.mt[k]; } }
+  prof.mt=mt;
 }
 function profilePass(prev){
   const L=routeLen();
@@ -1258,7 +1267,7 @@ async function fetchProbes(){
   const t0=performance.now(); buildProfile(); const ms=Math.round(performance.now()-t0);
   const cov=prof?Math.round(prof.conf.filter(c=>c>=ASM.minConf).length*prof.C/100)/10:0;
   probeState=haveTraffic()?"ok":"no data";
-  if(prof&&haveTraffic()) store("prof:"+REF,JSON.stringify({t:Date.now(),L:Math.round(routeLen()),p:{C:prof.C,n:prof.n,pace:[...prof.pace],nv:[...prof.nv],conf:[...prof.conf],plan:[...prof.plan],tRef:prof.tRef,obs:prof.obs,veh:prof.veh,dwellPairs:prof.dwellPairs}}));
+  if(prof&&haveTraffic()) store("prof:"+REF,JSON.stringify({t:Date.now(),L:Math.round(routeLen()),p:{C:prof.C,n:prof.n,pace:[...prof.pace],nv:[...prof.nv],mt:[...(prof.mt||[])],conf:[...prof.conf],plan:[...prof.plan],tRef:prof.tRef,obs:prof.obs,veh:prof.veh,dwellPairs:prof.dwellPairs}}));
   probeInfo=`${prof?prof.obs:0} running measurements from ${prof?prof.veh:0} buses (${prof?prof.dwellPairs:0} at-stop excluded, ${zoneAlong.length} stops on route) · ${cov} km of ${(routeLen()/1000).toFixed(1)} covered · ${all.length} positions · ${fails} failed${probeDirect?" · direct (old relay)":""} · model ${ms} ms`;
   log("probes: "+probeInfo); render();
 }
