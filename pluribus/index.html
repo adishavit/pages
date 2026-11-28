@@ -83,7 +83,7 @@ body.tload #strip.loop #stripIn svg polyline:not(.past){animation:spulse 1s ease
 .sdest.l{right:auto;left:0}
 .sfix{position:absolute;top:52px;width:6px;height:6px;margin:-3px 0 0 -3px;border-radius:50%;background:var(--str);z-index:3}
 .sfix.live{background:var(--live)}.sfix.old{background:var(--old)}
-.sbus{position:absolute;top:76px;transform:translateX(-50%);background:var(--str);color:#fff;border-radius:8px;padding:0 5px;font:700 11px/14px BusUI,system-ui,sans-serif;white-space:nowrap;z-index:4;transition:left 1s linear;box-shadow:0 1px 3px rgba(0,0,0,.4)}
+.sbus{position:absolute;top:76px;transform:translateX(-50%);background:var(--str);color:#fff;border-radius:8px;padding:0 5px;font:700 11px/14px BusUI,system-ui,sans-serif;white-space:nowrap;z-index:4;transition:left 1s linear;box-shadow:0 1px 3px rgba(0,0,0,.45),0 2px 6px rgba(0,0,0,.3),0 0 0 .5px rgba(0,0,0,.2)}
 .sbus small{font-weight:400;margin-left:3px;font-size:9px;opacity:.85}
 .sbus.r2{top:92px;z-index:3}   /* second row: its long stem passes behind the first-row tags */   /* second row when tags would overlap */
 /* pointer from each tag up to the bus's exact position on the line (line centre ~53px) */
@@ -163,7 +163,7 @@ body.tload #strip.loop #stripIn svg polyline:not(.past){animation:spulse 1s ease
 .sbus{--bc:var(--str)}.sbus.live{--bc:var(--live)}.sbus.old{--bc:var(--old)}
 #sheet.peek #strip .sbus:not(.up){width:16px;height:8px;padding:0;margin:0;border:0;border-radius:0;background:none!important;box-shadow:none;outline:none;font-size:0;line-height:0;color:var(--bc);opacity:1;transition:opacity .25s var(--ease-out)}
 #sheet.peek #strip .sbus:not(.up) small{display:none}
-#sheet.peek #strip .sbus:not(.up) .pkb{display:block}
+#sheet.peek #strip .sbus:not(.up) .pkb{display:block;filter:drop-shadow(0 .5px .7px rgba(0,0,0,.55))}   /* a small shadow separates overlapping buses */
 #sheet.peek #strip .sbus.fl:not(.up) .pkb{transform:scaleX(-1)}
 #sheet.peek #strip .sbus:not(.up)::before{display:none}
 #sheet.peek #strip .sbus:not(.up)::after{content:"";position:absolute;left:50%;margin-left:-.5px;top:8px;width:1px;height:3px;border-radius:1px;background:#a79ff0;opacity:.9;transform:none}
@@ -344,7 +344,7 @@ setTimeout(function(){ if(window.__appStarted) return; var d=document.createElem
 <script>if(!window.L)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <script>
 "use strict";
-const VERSION="v213"; window.__appStarted=true;
+const VERSION="v214"; window.__appStarted=true;
 const PAGE_LOADED=Date.now();
 // ---------- debug log ----------
 const LOG=[];
