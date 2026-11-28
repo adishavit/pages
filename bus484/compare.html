@@ -8,7 +8,7 @@
 const CARTO_KEY="cb1_5ffa_1_c34b73c1f350ef400374bf6f";   // CARTO basemaps key (free, non-commercial; public by nature: it is in every tile URL)
 const ct=n=>`https://basemaps.cartocdn.com/rastertiles/${n}/{z}/{x}/{y}.png?key=${CARTO_KEY}`;
 const PLURIBUS={
-  light:{land:"#ecebe6",resid:"#e9e8e3",park:"#c9e9c4",wood:"#d2ecc9",water:"#aadaff",waterway:"#aadaff",bldg:"#dfddd7",minor:"#fefdd7",minorC:"#e9d8be",major:"#ffedc0",majorC:"#e3cfa6",trunk:"#ffe08a",trunkC:"#e0c070",mway:"#f8c967",mwayC:"#e3b04f",path:"#cfcdc7",rail:"#b5b3ad",lab:"#6b6b6b",halo:"#ffffff",place:"#444444",wlab:"#4f87b5"},
+  light:{land:"#ecebe6",resid:"#e9e8e3",park:"#c9e9c4",wood:"#d2ecc9",water:"#aadaff",waterway:"#aadaff",bldg:"#dfddd7",minor:"#f7f7de",minorC:"#e1d6c6",major:"#f4e8cb",majorC:"#d8cbb1",trunk:"#ebd69e",trunkC:"#ccb884",mway:"#dfc080",mwayC:"#c9a869",path:"#cfcdc7",rail:"#b5b3ad",lab:"#6b6b6b",halo:"#ffffff",place:"#444444",wlab:"#4f87b5"},
   dark: {land:"#181a1f",resid:"#1c1e24",park:"#1d261f",wood:"#1b241e",water:"#11202e",waterway:"#16293a",bldg:"#23262c",minor:"#2b2e36",minorC:"#1e2026",major:"#363a44",majorC:"#20232a",mway:"#444956",mwayC:"#262932",path:"#3a3e47",rail:"#4a4e57",lab:"#9aa0aa",halo:"#181a1f",place:"#c5cad2",wlab:"#5d86ad"}};
 function pluribusStyle(mode){
   const P=PLURIBUS[mode], cls=l=>["in",["get","class"],["literal",l]], F=["Noto Sans Regular"], FB=["Noto Sans Bold"];

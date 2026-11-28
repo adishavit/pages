@@ -46,6 +46,13 @@ button{font:inherit;color:inherit;cursor:pointer}
 #strip{position:relative;height:108px;margin:0 16px;touch-action:none}
 #grab,#strip,#hero{flex-shrink:0}   /* only the tab content may shrink, or bus tags spill into the hero */
 #stripIn{position:absolute;inset:0}
+.ssweep{display:none;position:absolute;left:0;right:0;top:49px;height:6px;border-radius:3px;overflow:hidden;pointer-events:none;z-index:1}
+body.tload #strip:not(.loop) .ssweep{display:block}
+.ssweep::before{content:"";position:absolute;top:0;bottom:0;width:32%;background:repeating-linear-gradient(115deg,rgba(79,95,194,0) 0 3px,rgba(79,95,194,.6) 3px 6px);animation:ssw 1.5s ease-in-out infinite alternate}
+@keyframes ssw{from{left:-32%}to{left:100%}}
+.rloading{stroke-dasharray:3 11;animation:rsw 1.2s ease-in-out infinite alternate}
+@keyframes rsw{from{stroke-dashoffset:0}to{stroke-dashoffset:28}}
+@media (prefers-reduced-motion:reduce){.ssweep::before{animation:none;left:0;width:100%;opacity:.5}.rloading{animation:none}}
 #strip::before{content:"";position:absolute;left:-16px;right:-16px;top:0;bottom:-22px}   /* larger touch area */
 .sl{position:absolute;top:52px;height:5px;border-radius:3px;margin-top:-2px}
 .sl.slow{height:6px;margin-top:-3px}.sl.jam{height:8px;margin-top:-4px}
@@ -277,7 +284,7 @@ details#diag{margin-top:16px;border-top:1px solid var(--line);padding-top:10px}
 <div id="toast"></div>
 <div id="sheet">
   <div id="grab" role="button" aria-label="Resize panel"><i></i></div>
-  <div id="strip" aria-label="Line diagram: tap a station to make it your stop"><div id="stripIn"></div></div>
+  <div id="strip" aria-label="Line diagram: tap a station to make it your stop"><div id="stripIn"></div><i class="ssweep" aria-hidden="true"></i></div>
   <div id="hero">
     <div id="heroTop"><span id="heroAge"></span><span id="heroStop"></span></div>
     <div id="heroMain"><i id="heroDot" class="off"></i><div id="heroMin">–</div><svg id="heroSig" class="off" viewBox="0 0 14 14" aria-hidden="true"><g class="w"><circle class="c" cx="2.6" cy="11.4" r="1.6"/><path class="a" d="M2 7.2a4.8 4.8 0 0 1 4.8 4.8"/><path class="b" d="M2 2.6a9.4 9.4 0 0 1 9.4 9.4"/></g><g class="k"><circle cx="7" cy="7" r="5.6"/><path d="M7 4v3.2l2.2 1.4"/></g></svg><div id="heroTxt" class="msg">Loading…</div><div id="heroAt"></div></div>
@@ -319,7 +326,7 @@ setTimeout(function(){ if(window.__appStarted) return; var d=document.createElem
 <script>if(!window.L)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <script>
 "use strict";
-const VERSION="v190"; window.__appStarted=true;
+const VERSION="v192"; window.__appStarted=true;
 const PAGE_LOADED=Date.now();
 // ---------- debug log ----------
 const LOG=[];
@@ -531,6 +538,7 @@ async function switchDirInPlace(ref){
     prof=null; sectionSig=""; probeRows=[]; probeAt=0; zoneStops=[]; zoneAlong=[];
     road=null; roadFailed=false;
     await loadRoad();                       // cached road: instant; else fetched (drawStops runs inside)
+    probeState="off"; restoreSavedProf();   // this direction's last picture at once (if recent); the sweep shows while waiting
     setUrl(); drawStops(); renderTitle(); render(); loadStopZones(); fetchProbes(); if(!inFlight) refresh();
     log(`switched to line_ref ${REF} in place`);
   }catch(e){ log("in-place switch failed ("+e.message+"): reloading"); switchTo(ref,LINE); }
@@ -565,7 +573,7 @@ function styleUrl(st){ return st.carto?`https://basemaps.cartocdn.com/${st.carto
 // Pluribus palette: our own vector style (colours below) drawn from OpenStreetMap data served as OpenMapTiles vector tiles by OpenFreeMap.
 // Neutral on purpose: no saturated red / orange / green, so the route, buses and the jam colours are the only strong colours on the map.
 const PLURIBUS={
-  light:{land:"#ecebe6",resid:"#e9e8e3",park:"#c9e9c4",wood:"#d2ecc9",water:"#aadaff",waterway:"#aadaff",bldg:"#dfddd7",minor:"#fefdd7",minorC:"#e9d8be",major:"#ffedc0",majorC:"#e3cfa6",trunk:"#ffe08a",trunkC:"#e0c070",mway:"#f8c967",mwayC:"#e3b04f",path:"#cfcdc7",rail:"#b5b3ad",lab:"#6b6b6b",halo:"#ffffff",place:"#444444",wlab:"#4f87b5"},
+  light:{land:"#ecebe6",resid:"#e9e8e3",park:"#c9e9c4",wood:"#d2ecc9",water:"#aadaff",waterway:"#aadaff",bldg:"#dfddd7",minor:"#f7f7de",minorC:"#e1d6c6",major:"#f4e8cb",majorC:"#d8cbb1",trunk:"#ebd69e",trunkC:"#ccb884",mway:"#dfc080",mwayC:"#c9a869",path:"#cfcdc7",rail:"#b5b3ad",lab:"#6b6b6b",halo:"#ffffff",place:"#444444",wlab:"#4f87b5"},
   dark: {land:"#181a1f",resid:"#1c1e24",park:"#1d261f",wood:"#1b241e",water:"#11202e",waterway:"#16293a",bldg:"#23262c",minor:"#2b2e36",minorC:"#1e2026",major:"#363a44",majorC:"#20232a",mway:"#444956",mwayC:"#262932",path:"#3a3e47",rail:"#4a4e57",lab:"#9aa0aa",halo:"#181a1f",place:"#c5cad2",wlab:"#5d86ad"}};
 function pluribusStyle(mode){
   const P=PLURIBUS[mode], cls=l=>["in",["get","class"],["literal",l]], F=["Noto Sans Regular"], FB=["Noto Sans Bold"];
@@ -1030,6 +1038,15 @@ const PARK_M=30, PARK_S=180;
 const ASM={C:100, sigmaSec:25, sigmaMin:150, sigmaMax:600, tau:300, cFree:60/3.6, cCong:-15/3.6, prior:75, minConf:0.35, iter:2};
 function routeBearing(a){const p=pointAt(a),q=pointAt(Math.min(routeLen(),a+40));return brgOf({lat:p[0],lon:p[1]},{lat:q[0],lon:q[1]});}
 const angDiff=(a,b)=>{const d=Math.abs(a-b)%360;return d>180?360-d:d;};
+function restoreSavedProf(){   // the last congestion picture of this direction (saved by the last probe run), while fresh data is on its way
+  try{ const c=JSON.parse(load("prof:"+REF)||"null");
+    if(!prof&&c&&Date.now()-c.t<15*60000&&Math.abs(c.L-routeLen())<50){ prof=c.p; log(`traffic: showing saved picture from ${hm(c.t)}`); return true; } }catch(_){}
+  return false; }
+function updateLoading(){   // waiting for the first congestion picture: sweeping stripes on the strip and along the route
+  const on=probeState!=="disabled"&&!haveTraffic()&&(probeBusy||(!probeAt&&sections.length>0));
+  document.body.classList.toggle("tload",on);
+  try{ const el=routeLine&&routeLine.getElement&&routeLine.getElement(); if(el) el.classList.toggle("rloading",on); }catch(_){}
+}
 function buildSections(){   // map boxes used only to FETCH positions
   const L=routeLen(), sig=routePts.length+":"+Math.round(L);
   if(sig===sectionSig) return; sectionSig=sig; sections=[]; prof=null; computeZones();
@@ -1048,7 +1065,8 @@ function buildSections(){   // map boxes used only to FETCH positions
   log(`traffic: ${sections.length} fetch boxes`);
   // the route shape changed (e.g. the traced road replaced the first one) after positions were already fetched: rebuild the picture from them
   // at once and fetch fresh boxes soon, instead of showing no congestion until the next 5-minute run
-  if(probeAt&&probeRows.length&&probeState!=="disabled"){ try{ buildProfile(); }catch(e){ log("profile rebuild failed: "+e.message); } probeAt=Math.min(probeAt,Date.now()-PROBE_MS-1); }
+  if(probeAt&&probeState!=="disabled"){ if(probeRows.length){ try{ buildProfile(); }catch(e){ log("profile rebuild failed: "+e.message); } } if(!prof) restoreSavedProf(); probeAt=Math.min(probeAt,Date.now()-PROBE_MS-1); }
+  else if(!prof) restoreSavedProf();
 }
 function planPace(a){ // timetable RUNNING pace (s/m) around a: the gap's planned time minus the expected stop at its end
   let i=0; while(i<stops.length-2&&stops[i+1].along<a) i++;
@@ -1213,7 +1231,7 @@ function runName(r){ // plain words: "near X" when the jam's head is close to a 
 }
 async function fetchProbes(){
   if(probeBusy||!sections.length||probeState==="disabled") return;
-  probeBusy=true; probeAt=Date.now(); const g=DIR_GEN;
+  probeBusy=true; probeAt=Date.now(); const g=DIR_GEN; updateLoading();
   const B=Math.floor(Date.now()/PROBE_MS)*PROBE_MS;     // same window for every viewer -> shared relay cache
   const iso=ms=>new Date(ms).toISOString().slice(0,16)+":00Z";
   const from=iso(B-15*60000), to=iso(B+PROBE_MS);
@@ -1675,6 +1693,7 @@ myStopPredictions=memoSec(myStopPredictions,m=>[mid(m),MY_STOP,TO_STOP,SEL_BUS,r
 passedMyStop=memoSec(passedMyStop,()=>[MY_STOP,newestMs,vehicles.size,stops.length].join(","));
 methodRank=memoSec(methodRank,()=>"",5);
 function render(){
+  updateLoading();
   const model=buildModel(); lastModel=model;
   renderMap(model); renderDiagram(model); renderBoard(model); renderHero(model); renderTitle(); renderTraffic(); renderAccuracy(); renderStrip(model); renderFresh(); renderBusCard(model);
   $("strip").classList.toggle("pick",!myStop()&&stops.length>0); $("lineHint").style.display=myStop()?"none":"";
@@ -2370,8 +2389,7 @@ if(document.fonts&&document.fonts.ready) document.fonts.ready.then(refitSheet);
 (async()=>{
   if(REF===19094){useBuiltin();drawStops();renderTitle();render();refresh();}   // known line: draw at once, start polling
   await loadLine(); setUrl(); drawStops(); render(); requestAnimationFrame(refitSheet); await loadRoad(); loadStopZones(); refitSheet(); setTimeout(refitSheet,1500);
-  try{ const c=JSON.parse(load("prof:"+REF)||"null");   // last congestion picture, until fresh data arrives
-    if(!prof&&c&&Date.now()-c.t<15*60000&&Math.abs(c.L-routeLen())<50){ prof=c.p; log(`traffic: showing saved picture from ${hm(c.t)}`); render(); } }catch(_){}
+  if(restoreSavedProf()) render();   // last congestion picture, until fresh data arrives
   fetchProbes();
   if(!okCount&&!inFlight) refresh();
   if(!rides.length&&!stops.length&&!LINE_FAIL){$("heroTxt").textContent=`Line ${LINE} not found today. Tap the line name at the top to pick another.`;}
