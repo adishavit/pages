@@ -203,6 +203,7 @@ details#diag{margin-top:16px;border-top:1px solid var(--line);padding-top:10px}
 .stoplbl{background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:4px;padding:0 4px;font-size:11px;white-space:nowrap;direction:rtl;box-shadow:none}
 .stoplbl.mine{background:#ffcf33;color:#000;border-color:#c60;font-weight:700}
 .stoplbl.dest{background:#64b5f6;color:#000;border-color:#0d47a1;font-weight:700}
+.sd.dropoff,.stn.dropoff{border-style:dashed}.sd.boardonly,.stn.boardonly{border-style:dotted}   /* drop-off only: dashed ring; boarding only: dotted ring */
 .sd.dest{width:14px;height:14px;margin:-7px 0 0 -7px;background:#64b5f6;border-color:#0d47a1}
 .slab.dest>span{background:#64b5f6;color:#000;font-weight:700;border-radius:3px}
 .srow.dest .dot{background:#64b5f6;border-color:#0d47a1;width:20px;height:20px;left:16px}.srow.dest .nm{font-weight:700}
@@ -318,7 +319,7 @@ setTimeout(function(){ if(window.__appStarted) return; var d=document.createElem
 <script>if(!window.L)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <script>
 "use strict";
-const VERSION="v186"; window.__appStarted=true;
+const VERSION="v187"; window.__appStarted=true;
 const PAGE_LOADED=Date.now();
 // ---------- debug log ----------
 const LOG=[];
@@ -455,7 +456,7 @@ async function loadLine(){
     const ok=rs.filter(r=>Number.isFinite(r.gtfs_stop__lat)&&Number.isFinite(r.gtfs_stop__lon));
     if(ok.length>1){
       const st0=Date.parse(ok[0].arrival_time)||Date.parse(ref.start_time);   // offsets from the first stop
-      stops=ok.map(r=>({seq:r.stop_sequence,name:r.gtfs_stop__name,city:r.gtfs_stop__city,lat:r.gtfs_stop__lat,lon:r.gtfs_stop__lon,code:String(r.gtfs_stop__code),
+      stops=ok.map(r=>({seq:r.stop_sequence,name:r.gtfs_stop__name,city:r.gtfs_stop__city,lat:r.gtfs_stop__lat,lon:r.gtfs_stop__lon,code:String(r.gtfs_stop__code),pu:r.pickup_type,dof:r.drop_off_type,   // 1 = no boarding / no getting off here (timetable)
         off:Math.round((Date.parse(r.arrival_time)-st0)/1000)}));
       { const c0=ok[0].gtfs_stop__city||"", c1=ok[ok.length-1].gtfs_stop__city||"", same=c0===c1;
         // circular only if it really ends where it starts: direction "3" is not reliable (433 Jerusalem -> Rishon has it)
@@ -564,7 +565,7 @@ function styleUrl(st){ return st.carto?`https://basemaps.cartocdn.com/${st.carto
 // Pluribus palette: our own vector style (colours below) drawn from OpenStreetMap data served as OpenMapTiles vector tiles by OpenFreeMap.
 // Neutral on purpose: no saturated red / orange / green, so the route, buses and the jam colours are the only strong colours on the map.
 const PLURIBUS={
-  light:{land:"#ecebe6",resid:"#e9e8e3",park:"#c9e9c4",wood:"#d2ecc9",water:"#aadaff",waterway:"#aadaff",bldg:"#dfddd7",minor:"#ffffff",minorC:"#cdcbc4",major:"#ffffff",majorC:"#bebcb4",trunk:"#fde8a6",trunkC:"#e5cd85",mway:"#f8c967",mwayC:"#e3b04f",path:"#cfcdc7",rail:"#b5b3ad",lab:"#6b6b6b",halo:"#ffffff",place:"#444444",wlab:"#4f87b5"},
+  light:{land:"#ecebe6",resid:"#e9e8e3",park:"#c9e9c4",wood:"#d2ecc9",water:"#aadaff",waterway:"#aadaff",bldg:"#dfddd7",minor:"#fefdd7",minorC:"#e9d8be",major:"#ffedc0",majorC:"#e3cfa6",trunk:"#ffe08a",trunkC:"#e0c070",mway:"#f8c967",mwayC:"#e3b04f",path:"#cfcdc7",rail:"#b5b3ad",lab:"#6b6b6b",halo:"#ffffff",place:"#444444",wlab:"#4f87b5"},
   dark: {land:"#181a1f",resid:"#1c1e24",park:"#1d261f",wood:"#1b241e",water:"#11202e",waterway:"#16293a",bldg:"#23262c",minor:"#2b2e36",minorC:"#1e2026",major:"#363a44",majorC:"#20232a",mway:"#444956",mwayC:"#262932",path:"#3a3e47",rail:"#4a4e57",lab:"#9aa0aa",halo:"#181a1f",place:"#c5cad2",wlab:"#5d86ad"}};
 function pluribusStyle(mode){
   const P=PLURIBUS[mode], cls=l=>["in",["get","class"],["literal",l]], F=["Noto Sans Regular"], FB=["Noto Sans Bold"];
@@ -753,7 +754,7 @@ function drawStops(){
   stops.forEach((s,i)=>{
     const mine=s.code===MY_STOP, dest=s.code===TO_STOP, end=i===0||i===stops.length-1;
     // HTML markers (not vector circles): they keep their size while you pinch-zoom
-    L.marker([s.lat,s.lon],{pane:"stopsPane",icon:L.divIcon({className:"",iconSize:[0,0],html:`<div class="stn${mine?" mine":dest?" dest":""}"></div>`}),keyboard:false})
+    L.marker([s.lat,s.lon],{pane:"stopsPane",icon:L.divIcon({className:"",iconSize:[0,0],html:`<div class="stn${mine?" mine":dest?" dest":""}${stopCls(s)}"></div>`}),keyboard:false})
       .bindTooltip(esc(s.name),{permanent:true,direction:"right",offset:[mine||dest?11:8,0],className:"stoplbl"+(mine?" mine":dest?" dest":end?"":" n"),interactive:true})
       .on("click",()=>tapStation(s.code)).addTo(stopLayer);
     stopMarks.push({i,m:stopLayer.getLayers()[stopLayer.getLayers().length-1]});
@@ -878,7 +879,9 @@ function nextServiceText(){
 // ---------- my stop ----------
 function myStop(){return stops.find(s=>s.code===MY_STOP)||null;}
 function toStop(){return stops.find(s=>s.code===TO_STOP)||null;}
-function setToStop(code){ TO_STOP=code?String(code):""; store("tostop:"+LINE+":"+REF,TO_STOP||null); setUrl();
+const stopNote=s=>s&&s.pu===1&&s.dof!==1?"drop-off only":s&&s.dof===1&&s.pu!==1?"boarding only":"";
+const stopCls=s=>s&&s.pu===1&&s.dof!==1?" dropoff":s&&s.dof===1&&s.pu!==1?" boardonly":"";
+function setToStop(code){ { const s0=stops.find(x=>x.code===String(code)); if(code&&s0&&s0.dof===1){ toast(`${shortName(s0.name)}: boarding only, you can't get off here`); return; } } TO_STOP=code?String(code):""; store("tostop:"+LINE+":"+REF,TO_STOP||null); setUrl();
   const s=toStop(); toast(s?`Getting off: ${s.name}`:"Getting-off stop cleared"); drawStops(); render(); }
 function clearMyStop(){ MY_STOP=""; store("mystop:"+LINE+":"+REF,null); setUrl(); toast("Boarding stop cleared"); drawStops(); render(); }
 // A station tap sets From (boarding) or To (getting off), in the line's direction:
@@ -902,6 +905,7 @@ function tapStation(code){
   return r<0.425?setMyStop(code):setToStop(code);
 }
 function setMyStop(code){
+  { const s0=stops.find(x=>x.code===String(code)); if(s0&&s0.pu===1){ toast(`${shortName(s0.name)}: drop-off only, you can't board here`); drawStops(); render(); return; } }
   MY_STOP=String(code); store("mystop:"+LINE+":"+REF,MY_STOP); setUrl();
   const s=myStop(); toast(s?`My stop: ${s.name}`:"My stop set"); log("my stop = "+MY_STOP);
   liveTurn=0; liveRetryAt=0;      // ask the feed about this stop next
@@ -1954,7 +1958,7 @@ function renderStrip(model){
   stops.forEach((s,i)=>{
     const mine=s.code===MY_STOP, past=passedA>=0&&s.along<=passedA+30&&i<stops.length-1, nx=nextIdx.includes(i);
     const dest=s.code===TO_STOP;
-    h+=`<b class="sd${mine?" mine":dest?" dest":""}${past?" past":""}${nx?" next":""}" data-code="${esc(s.code)}" style="left:${SX(i)}%" title="${esc(s.name)}" role="button" tabindex="0" aria-label="${mine?"Boarding: ":dest?"Getting off: ":"Station: "}${esc(s.name)}"></b>`;
+    h+=`<b class="sd${mine?" mine":dest?" dest":""}${past?" past":""}${nx?" next":""}${stopCls(s)}" data-code="${esc(s.code)}" style="left:${SX(i)}%" title="${esc(s.name)}${stopNote(s)?" ("+stopNote(s)+")":""}" role="button" tabindex="0" aria-label="${mine?"Boarding: ":dest?"Getting off: ":"Station: "}${esc(s.name)}"></b>`;
     const lab=esc(shortName(s.name))+(mine&&myEta?` · ${waitTxt(myEta,true)}`:mine&&myDash?" · --":"");
     if(shownL.has(i)) h+=`<span class="slab${mine?" mine":dest?" dest":""}${past?" past":""}${nx?" next":""}${lensFar(i)?" far":""}" style="left:${SX(i)}%${lensFar(i)?`;opacity:${(1-.82*lensK).toFixed(2)}`:""}"><span${LAB_A[i]>40.5?` style="transform:rotate(${(stripRowLo(i)?1:-1)*LAB_A[i]}deg)"`:""}>${lab}</span></span>`;
   });
@@ -2279,7 +2283,7 @@ function stationAt(cx,cy,filter){ const r=$("stripIn").getBoundingClientRect(), 
     if(lensOn){ setLensTarget(at(e.clientX,e.clientY)); }
     if(dragSel&&moved){   // the station follows the finger, snapping to stations; From stays before To and vice versa
       const fi=stops.findIndex(x=>x.code===MY_STOP), ti=stops.findIndex(x=>x.code===TO_STOP);
-      const ok=dragSel.kind==="from"?(i=>ti<0||i<ti):(i=>i>fi);
+      const ok=dragSel.kind==="from"?(i=>(ti<0||i<ti)&&stops[i].pu!==1):(i=>i>fi&&stops[i].dof!==1);
       const h=stationAt(e.clientX,e.clientY,ok); if(h.i>=0){ const c=stops[h.i].code;
         if(dragSel.kind==="from"&&c!==MY_STOP){ MY_STOP=c; ask(); dragEta(); } else if(dragSel.kind==="to"&&c!==TO_STOP){ TO_STOP=c; ask(); dragEta(); } } } });
   const release=e=>{ if(!down) return; down=false; clearTimeout(holdT); try{ el.releasePointerCapture(e.pointerId); }catch(_){}
