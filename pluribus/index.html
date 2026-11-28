@@ -157,7 +157,7 @@ body.tload #strip.loop #stripIn svg polyline:not(.past){animation:spulse 1s ease
 /* names, bus tags etc. fade (not vanish) when switching between the minimal and the normal layout */
 .slab,.sdest,.sgap,.sbus{transition:opacity .25s var(--ease-out)}
 #sheet.peek .slab,#sheet.peek .sdest,#sheet.peek .sgap,#sheet.peek .sbus.up{opacity:0!important;pointer-events:none}
-/* Peek: each live bus is a tiny side-view bus right above (top bar) / below (bottom bar) its line, facing the way it travels, with a thin faint lilac tick to the line */
+/* Peek: each live bus is a tiny side-view bus right above its own line (the bottom bar's ride inside the U), facing the way it travels, with a thin faint lilac tick to the line */
 .pkb{display:none}
 .sbus{--bc:var(--str)}.sbus.live{--bc:var(--live)}.sbus.old{--bc:var(--old)}
 #sheet.peek #strip .sbus:not(.up){width:16px;height:8px;padding:0;margin:0;border:0;border-radius:0;background:none!important;box-shadow:none;outline:none;font-size:0;line-height:0;color:var(--bc);opacity:1}
@@ -166,9 +166,8 @@ body.tload #strip.loop #stripIn svg polyline:not(.past){animation:spulse 1s ease
 #sheet.peek #strip .sbus.fl:not(.up) .pkb{transform:scaleX(-1)}
 #sheet.peek #strip .sbus:not(.up)::before{display:none}
 #sheet.peek #strip .sbus:not(.up)::after{content:"";position:absolute;left:50%;margin-left:-.5px;top:8px;width:1px;height:3px;border-radius:1px;background:#a79ff0;opacity:.9;transform:none}
-#sheet.peek #strip .sbus.lo:not(.up)::after{top:-4px}
 #sheet.peek #strip:not(.loop) .sbus:not(.up){top:40px!important}
-#sheet.peek #strip.loop{height:66px;margin-top:-14px;margin-bottom:-10px}#sheet.peek #strip.loop #stripIn{transform:translateY(-80px)}   /* a taller clip window, same layout space: the buses use the free padding above and below the two bars */
+#sheet.peek #strip.loop{height:56px;margin-top:-14px}#sheet.peek #strip.loop #stripIn{transform:translateY(-80px)}   /* a taller clip window, same layout space: the buses use the free padding above and below the two bars */
 #strip{transition:height .25s var(--ease-out)}#stripIn{transition:transform .25s var(--ease-out)}
 #sheet.glide #strip,#sheet.glide #stripIn{transition:none}
 #sheet.glide .slab,#sheet.glide .sdest,#sheet.glide .sgap,#sheet.glide .sbus{opacity:var(--labA,1)!important;transition:none}
@@ -344,7 +343,7 @@ setTimeout(function(){ if(window.__appStarted) return; var d=document.createElem
 <script>if(!window.L)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <script>
 "use strict";
-const VERSION="v208"; window.__appStarted=true;
+const VERSION="v209"; window.__appStarted=true;
 const PAGE_LOADED=Date.now();
 // ---------- debug log ----------
 const LOG=[];
@@ -2122,7 +2121,7 @@ function stackTags(){
     const end=[-1e9,-1e9];
     for(const t of tags){ const l=t.l, row=l>=end[0]+4?0:(l>=end[1]+4?1:(end[0]<=end[1]?0:1));
       end[row]=t.r; t.e.classList.toggle("r2",row===1);
-      if(LOOPK>=0&&LG){ const y=+t.e.dataset.y||LG.yT, lo=t.e.classList.contains("lo"), top=peekOn?(lo?Math.round(y+6.5):Math.round(y-15)):(lo?LG.yT+2*LG.r+72+row*16:22-row*18);
+      if(LOOPK>=0&&LG){ const y=+t.e.dataset.y||LG.yT, lo=t.e.classList.contains("lo"), top=peekOn?Math.round(y-15):(lo?LG.yT+2*LG.r+72+row*16:22-row*18);
         t.e.style.top=top+"px"; t.e.style.setProperty("--ph",Math.max(4,lo?top-y:y-top-14)+"px"); } } }
   // the destination label gives way to the "~N min left" label
   const d=host.querySelector(".sdest"); if(d){ const dr=d.getBoundingClientRect(); let hide=false;
