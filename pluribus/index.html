@@ -151,12 +151,19 @@ body.tload #strip.loop #stripIn svg polyline:not(.past){animation:spulse 1s ease
 #moreBtn{margin:6px 0 0;font-size:13px;padding:5px 12px}
 .brow[data-ref]{cursor:pointer}
 /* Peek: just the countdown line and a slim strip, to give the map the screen */
-#sheet.peek #strip{height:30px;overflow:hidden}
-#sheet.peek #stripIn{transform:translateY(-37px)}
+#sheet.peek #strip{height:34px;overflow:hidden}
+#sheet.peek #stripIn{transform:translateY(-33px)}
 #sheet.peek #heroTop,#sheet.peek #heroNext,#sheet.peek #panes{display:none}
 /* names, bus tags etc. fade (not vanish) when switching between the minimal and the normal layout */
 .slab,.sdest,.sgap,.sbus{transition:opacity .25s var(--ease-out)}
-#sheet.peek .slab,#sheet.peek .sdest,#sheet.peek .sgap,#sheet.peek .sbus{opacity:0!important;pointer-events:none}
+#sheet.peek .slab,#sheet.peek .sdest,#sheet.peek .sgap,#sheet.peek .sbus.up{opacity:0!important;pointer-events:none}
+/* Peek: each live bus is a tiny round side-view bus just above the line, with a thin faint arrow down to its place on the strip */
+.sbus{--bc:var(--str)}.sbus.live{--bc:var(--live)}.sbus.old{--bc:var(--old)}
+#sheet.peek #strip .sbus:not(.up){width:14px;height:9px;padding:0;margin:0;border:0;border-radius:0;background:none!important;box-shadow:none;outline:none;color:transparent;font-size:0;line-height:0;opacity:1;transition:left 1s linear,opacity .25s}
+#sheet.peek #strip .sbus:not(.up) small{display:none}
+#sheet.peek #strip:not(.loop) .sbus:not(.up){top:37px!important}
+#sheet.peek #strip .sbus:not(.up)::before{content:"";position:absolute;left:0;top:0;width:14px;height:9px;margin:0;clip-path:none;background:var(--bc);-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 9'%3E%3Cpath d='M3 .6h6.6c.9 0 1.6.4 2.1 1.1l1.6 2.3c.4.5.5.9.5 1.5v1.6c0 .8-.6 1.4-1.4 1.4H3C1.700 8.500.6 7.500.6 6.200V3C.6 1.700 1.700.6 3 .6z'/%3E%3C/svg%3E") center/100% 100% no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 9'%3E%3Cpath d='M3 .6h6.6c.9 0 1.6.4 2.1 1.1l1.6 2.3c.4.5.5.9.5 1.5v1.6c0 .8-.6 1.4-1.4 1.4H3C1.700 8.500.6 7.500.6 6.200V3C.6 1.700 1.700.6 3 .6z'/%3E%3C/svg%3E") center/100% 100% no-repeat}
+#sheet.peek #strip .sbus:not(.up)::after{content:"";position:absolute;left:50%;margin-left:-3px;top:10px;width:6px;height:6px;background:var(--bc);opacity:.45;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 6 9'%3E%3Cpath d='M3 0v8M.8 5.800 3 8l2.200-2.200' fill='none' stroke='%23000' stroke-width='1' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/100% 100% no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 6 9'%3E%3Cpath d='M3 0v8M.8 5.800 3 8l2.200-2.200' fill='none' stroke='%23000' stroke-width='1' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/100% 100% no-repeat}
 #strip{transition:height .25s var(--ease-out)}#stripIn{transition:transform .25s var(--ease-out)}
 #sheet.glide #strip,#sheet.glide #stripIn{transition:none}
 #sheet.glide .slab,#sheet.glide .sdest,#sheet.glide .sgap,#sheet.glide .sbus{opacity:var(--labA,1)!important;transition:none}
@@ -332,7 +339,7 @@ setTimeout(function(){ if(window.__appStarted) return; var d=document.createElem
 <script>if(!window.L)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <script>
 "use strict";
-const VERSION="v204"; window.__appStarted=true;
+const VERSION="v205"; window.__appStarted=true;
 const PAGE_LOADED=Date.now();
 // ---------- debug log ----------
 const LOG=[];
