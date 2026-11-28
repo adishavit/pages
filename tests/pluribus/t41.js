@@ -1,13 +1,13 @@
 // v157: a refresh still running when the direction switches must not add old-direction buses (DIR_GEN guard)
 const {JSDOM}=require("jsdom"); const fs=require("fs");
-let html=fs.readFileSync(require("path").join(__dirname,"../../bus484/index.html"),"utf8");
+let html=fs.readFileSync(require("path").join(__dirname,"../../pluribus/index.html"),"utf8");
 const leaflet=fs.readFileSync(require.resolve("leaflet/dist/leaflet.js"),"utf8");
 html=html.replace(/<script src="https:\/\/unpkg\.com\/leaflet@1\.9\.4\/dist\/leaflet\.js"[^>]*><\/script>/,()=>"<script>"+leaflet+"</script>");
 const now=Date.now(), py=ms=>new Date(ms+2*3600e3).toISOString().slice(0,19).replace("T"," ")+"+02:00";
 const stopQ=process.argv[2]||"";
 const routes=[{id:1,line_ref:19094,route_short_name:"484",route_long_name:"x-תל אביב יפו<->y-מבשרת ציון",route_mkt:"10484",agency_name:"A",route_direction:"1",route_alternative:"0"},
  {id:2,line_ref:19095,route_short_name:"484",route_long_name:"y-מבשרת ציון<->x-תל אביב יפו",route_mkt:"10484",agency_name:"A",route_direction:"2",route_alternative:"0"}];
-const dom=new JSDOM(html,{url:"http://videocortex.io/pages/bus484/"+stopQ,runScripts:"dangerously",pretendToBeVisual:true,beforeParse(w){try{w.localStorage.setItem("mapstyle3","osmL");}catch(_){}
+const dom=new JSDOM(html,{url:"http://videocortex.io/pages/pluribus/"+stopQ,runScripts:"dangerously",pretendToBeVisual:true,beforeParse(w){try{w.localStorage.setItem("mapstyle3","osmL");}catch(_){}
   w.SVGSVGElement.prototype.createSVGRect=()=>({});
   w.fetch=(u,o={})=>{ const ok=d=>Promise.resolve({ok:true,status:200,type:"cors",headers:{get:()=>null},json:async()=>d});
     if(/workers\.dev\/\d+$/.test(u)) return ok({errors:null,timestamp:py(now),visits:{"20750":[{line_id:19094,line_name:"484",vehicle_ref:"111",timestamp:py(now-30000),location:{lat:32.07,lon:34.79},eta:py(now+300000)}]}});

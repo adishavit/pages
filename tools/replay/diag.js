@@ -2,7 +2,7 @@
 // Usage: NODE_USE_ENV_PROXY=1 node diag.js <line> <ref> <fromISO> <toISO>
 const {JSDOM}=require("jsdom"), fs=require("fs"), path=require("path"), crypto=require("crypto");
 const [LINE,REF,FROM,TO]=process.argv.slice(2);
-const APP=path.join(__dirname,"../../bus484/index.html"), CACHE="/home/claude/lab/cache";
+const APP=path.join(__dirname,"../../pluribus/index.html"), CACHE="/home/claude/lab/cache";
 let html=fs.readFileSync(APP,"utf8");
 const leaflet=fs.readFileSync(require.resolve("leaflet/dist/leaflet.js"),"utf8");
 html=html.replace(/<script src="https:\/\/unpkg\.com\/leaflet@1\.9\.4\/dist\/leaflet\.js"[^>]*><\/script>/,()=>"<script>"+leaflet+"</script>");
@@ -13,7 +13,7 @@ async function cf(u,o={},raw){
   if(fs.existsSync(f)) body=fs.readFileSync(f,"utf8"); else { const r=await fetch(u,{method:o.method||"GET",body:o.body,headers:o.headers}); body=await r.text(); if(!r.ok) return {ok:false,status:r.status,headers:{get:()=>null},json:async()=>JSON.parse(body),text:async()=>body}; fs.writeFileSync(f,body); }
   return {ok:true,status:200,type:"cors",headers:{get:()=>null},json:async()=>JSON.parse(body),text:async()=>body};
 }
-const dom=new JSDOM(html,{url:`https://videocortex.io/pages/bus484/?line=${LINE}&ref=${REF}`,runScripts:"dangerously",pretendToBeVisual:true,
+const dom=new JSDOM(html,{url:`https://videocortex.io/pages/pluribus/?line=${LINE}&ref=${REF}`,runScripts:"dangerously",pretendToBeVisual:true,
   beforeParse(w){ w.SVGSVGElement.prototype.createSVGRect=()=>({}); w.fetch=cf; w.console.log=()=>{}; }});
 const w=dom.window, E=s=>w.eval(s), sleep=ms=>new Promise(r=>setTimeout(r,ms));
 (async()=>{

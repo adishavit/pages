@@ -1,4 +1,4 @@
-# bus484 – roadmap and parked ideas
+# pluribus – roadmap and parked ideas
 
 Last updated: 2026-11-24 (v53)
 
@@ -109,7 +109,7 @@ Findings:
 - New repo `adishavit/pluribus` with GitHub Pages → served at `videocortex.io/pluribus/` (project repos inherit the
   user site's custom domain, as `pages` does today). Same origin, so localStorage (saved stops, recent lines, traffic
   cache) carries over; no migration needed.
-- Rename in the app: `<title>`, header/About text, manifest/home-screen name if any. Keep `bus484/` as a redirect
+- Rename in the app: `<title>`, header/About text, manifest/home-screen name if any. Keep `pluribus/` as a redirect
   stub (meta refresh + JS that keeps the query string) so bookmarks and home-screen icons keep working.
 - Name clash to accept: Apple TV+ series "Pluribus" (2025) dominates search results.
 - HTTPS is a separate fix (domain level, not repo level): see below.
@@ -123,7 +123,7 @@ Findings:
 - Does not by itself fix the live relay being blocked on some networks (that's the workers.dev domain).
 
 ## Code review follow-up (2026-11-27)
-Done: push guard (tests/bus484/check.sh as pre-push hook + GitHub Actions), dead code removed (v148), shared
+Done: push guard (tests/pluribus/check.sh as pre-push hook + GitHub Actions), dead code removed (v148), shared
 predictions memoised per second (v149), duplicated helpers merged (v150), long-session pruning (v151-152).
 Open, only if measured slow on a phone:
 - Lens frames rebuild the whole strip (desktop: ~4 ms/frame for 34 stations, full render ~13 ms). Move existing

@@ -8,7 +8,7 @@ def get(path, **q):
     url = f"{API}/{path}?" + urllib.parse.urlencode(q, safe=",")
     for k in range(4):
         try:
-            with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "bus484-replay"}), timeout=60) as r: return json.load(r)
+            with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "pluribus-replay"}), timeout=60) as r: return json.load(r)
         except Exception as e:
             if k == 3: raise
             time.sleep(2 * (k + 1))

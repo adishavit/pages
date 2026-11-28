@@ -1,5 +1,5 @@
-tests/bus484/node_modules
-bus484/agent-bias-report.md
+tests/pluribus/node_modules
+pluribus/agent-bias-report.md
 tools/replay/raw/
 tools/replay/out/
 tools/replay/cache/

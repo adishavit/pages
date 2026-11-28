@@ -1,11 +1,11 @@
 #!/bin/bash
-# Pre-push / CI guard for bus484/index.html:
+# Pre-push / CI guard for pluribus/index.html:
 #  1. every inline <script> must parse (catches e.g. a // comment that swallowed the rest of a line)
 #  2. the jsdom harnesses must run without page errors
 # Exit code != 0 blocks the push (git pre-push hook) or fails the CI run.
 set -u
 cd "$(dirname "$0")"
-HTML=../../bus484/index.html
+HTML=../../pluribus/index.html
 fail=0
 TMP=$(mktemp -d)
 node -e '

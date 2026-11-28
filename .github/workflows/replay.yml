@@ -1,4 +1,4 @@
-# Every-station replay of the bus484 prediction model (tools/replay). Triggered by editing tools/replay/RUN.
+# Every-station replay of the pluribus prediction model (tools/replay). Triggered by editing tools/replay/RUN.
 name: every-station replay
 on:
   push:

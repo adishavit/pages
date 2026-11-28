@@ -1,5 +1,5 @@
 const {JSDOM,VirtualConsole}=require("jsdom"); const fs=require("fs");
-let html=fs.readFileSync(require("path").join(__dirname,"../../bus484/index.html"),"utf8");
+let html=fs.readFileSync(require("path").join(__dirname,"../../pluribus/index.html"),"utf8");
 const leaflet=fs.readFileSync(require.resolve("leaflet/dist/leaflet.js"),"utf8");
 html=html.replace(/<script src="https:\/\/unpkg\.com\/leaflet@1\.9\.4\/dist\/leaflet\.js"[^>]*><\/script>/,()=>"<script>"+leaflet+"</script>");
 const OLD_RELAY=process.argv[2]==="old";
@@ -17,7 +17,7 @@ for(let v=0;v<45;v++){ let a=(v/45)*LEN*0.97+200; const dir=v%9===0?-1:1; const 
   probes.push(...pts);}
 const st={probeReqs:0,direct:0};
 const vc=new VirtualConsole(); vc.on("jsdomError",e=>{ if(!/navigation/i.test(e.message)) console.log("jsdomError:",e.message.slice(0,200)); });
-const dom=new JSDOM(html,{url:"http://videocortex.io/pages/bus484/",runScripts:"dangerously",pretendToBeVisual:true,virtualConsole:vc,beforeParse(w){try{w.localStorage.setItem("mapstyle3","osmL");}catch(_){}
+const dom=new JSDOM(html,{url:"http://videocortex.io/pages/pluribus/",runScripts:"dangerously",pretendToBeVisual:true,virtualConsole:vc,beforeParse(w){try{w.localStorage.setItem("mapstyle3","osmL");}catch(_){}
   w.SVGSVGElement.prototype.createSVGRect=function(){return {x:0,y:0,width:0,height:0}};
   w.fetch=async(u)=>{const ok=d=>({ok:true,status:200,type:"cors",headers:{get:()=>null},json:async()=>d}); const bad=c=>({ok:false,status:c,type:"cors",headers:{get:()=>null},json:async()=>({})});
     if(u.includes("lat__greater_or_equal")){ st.probeReqs++; if(u.includes("workers.dev")&&OLD_RELAY) return bad(400); if(!u.includes("workers.dev")) st.direct++;
@@ -33,16 +33,14 @@ const dom=new JSDOM(html,{url:"http://videocortex.io/pages/bus484/",runScripts:"
     return ok([]);};
 }});
 const w=dom.window,d=w.document,txt=id=>d.getElementById(id).textContent.replace(/\s+/g," ").trim();
-const FAIL=[]; (async()=>{await new Promise(r=>setTimeout(r,3000));
- const d=w.document, el=d.getElementById("strip"); d.getElementById("stripIn").getBoundingClientRect=()=>({left:16,top:0,width:343,height:84,right:359,bottom:84});
- const ev=(t,x,y=40)=>el.dispatchEvent(new w.MouseEvent(t,{clientX:x,clientY:y,bubbles:true,cancelable:true}));
- const sleep=ms=>new Promise(r=>setTimeout(r,ms));
- ev("pointerdown",200); await sleep(250); console.log("down: lensK",w.eval("lensK").toFixed(2),"F",w.eval("lensF").toFixed(1));
- ev("pointermove",420,140); await sleep(50); console.log("slid past right end & 100px below: still on?",w.eval("lensK")>0.99,"F",w.eval("lensF").toFixed(1));
- ev("pointermove",-50,-30); await sleep(50); console.log("slid past left end & above: still on?",w.eval("lensK")>0.99,"F",w.eval("lensF").toFixed(1));
- ev("pointerup",-50,-30); await sleep(400); console.log("released -> lensK",w.eval("lensK"),"| my stop unchanged:",w.eval("MY_STOP"));
- // tap on the 8th station
- const x8=16+343*w.eval("SX(7)")/100; ev("pointerdown",x8+3); await sleep(80); ev("pointerup",x8+3); await sleep(50);
- const c8=w.eval("stops[7].code"), tapOk=[w.eval("MY_STOP"),w.eval("TO_STOP")].includes(c8); if(!tapOk) FAIL.push("tap on station 8 did not select it"); console.log("tap near station 8 -> from",w.eval("MY_STOP"),"to",w.eval("TO_STOP"),"(expect",c8,"in one)",tapOk?"OK":"FAIL");
- ev("pointerdown",x8); ev("pointermove",x8+60); ev("pointerup",x8+60); await sleep(50); console.log("slide is not a tap -> still",w.eval("MY_STOP"));
- console.log("ERRORS:",JSON.stringify(w.eval("LOG").filter(l=>/JS error|Unhandled/.test(l)).concat(FAIL)));process.exit(0);})();
+(async()=>{await new Promise(r=>setTimeout(r,3000));
+ const pos=()=>JSON.parse(w.eval("JSON.stringify(stops.map((s,i)=>+SX(i).toFixed(1)))"));
+ const a=pos(); for(const f of [97,3,50]){ w.eval(`lensF=${f};lensK=1;renderStrip(lastModel)`); const x=pos(); console.log(`finger@${f}%:`,x.join(" "),"| first/last moved:",(x[0]-a[0]).toFixed(1),(x[x.length-1]-a[a.length-1]).toFixed(1),"| order kept:",x.every((v,i)=>i===0||v>x[i-1]),"| in 0..100:",x[0]>=0&&x[x.length-1]<=100); } w.eval("lensF=20;lensK=1;renderStrip(lastModel)"); const b=pos();
+ const gaps=x=>x.slice(1).map((v,i)=>+(v-x[i]).toFixed(1));
+ console.log("no lens  :",a.join(" ")); console.log("lens @20%:",b.join(" "));
+ console.log("gaps before:",gaps(a).join(" ")); console.log("gaps after :",gaps(b).join(" "));
+ console.log("order kept:",b.every((v,i)=>i===0||v>b[i-1]),"| ends fixed:",b[0]>=0&&b[b.length-1]<=100);
+ const ok=[...w.document.querySelectorAll("#stripIn .sd")].map(e=>parseFloat(e.style.left).toFixed(1)).join(" ")===b.map(v=>v.toFixed(1)).join(" ");
+ console.log("DOM uses lens positions:",ok,"| title chip:",w.document.getElementById("lineChip").innerHTML.replace(/<span class="num">.*?<\/span>/,""));
+ w.eval("lensK=0;renderStrip(lastModel)"); console.log("after release == original:",JSON.stringify(pos())===JSON.stringify(a));
+ console.log("ERRORS:",w.eval("LOG").filter(l=>/JS error|Unhandled/.test(l)));process.exit(0);})();

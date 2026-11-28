@@ -1,5 +1,5 @@
 const {JSDOM,VirtualConsole}=require("jsdom"); const fs=require("fs");
-let html=fs.readFileSync(require("path").join(__dirname,"../../bus484/index.html"),"utf8");
+let html=fs.readFileSync(require("path").join(__dirname,"../../pluribus/index.html"),"utf8");
 const leaflet=fs.readFileSync(require.resolve("leaflet/dist/leaflet.js"),"utf8");
 html=html.replace(/<script src="https:\/\/unpkg\.com\/leaflet@1\.9\.4\/dist\/leaflet\.js"[^>]*><\/script>/,()=>"<script>"+leaflet+"</script>");
 const OLD_RELAY=process.argv[2]==="old";
@@ -12,20 +12,22 @@ const cum=[0];for(let i=1;i<P.length;i++)cum.push(cum[i-1]+hav(P[i-1],P[i]));con
 const at=a=>{a=Math.max(0,Math.min(LEN,a));let i=1;while(i<cum.length-1&&cum[i]<a)i++;const f=(a-cum[i-1])/(cum[i]-cum[i-1]);return[P[i-1][0]+(P[i][0]-P[i-1][0])*f,P[i-1][1]+(P[i][1]-P[i-1][1])*f];};
 const KARL=cum[4]; const speedAt=a=>(a>KARL-900&&a<KARL+600)?1.8:(a<cum[6]?7:20);   // jam around Karliback
 const probes=[]; // {veh,t,lat,lon,bearing}
+for(let v=0;v<60;v++){ let a=200+(v/60)*4800; const pts=[]; for(let k=0;k<16;k++){const t=now-(15-k)*60000-8*60000; const p=at(a); pts.push({veh:'C'+v,t,lat:p[0],lon:p[1],bearing:0}); a+=speedAt(a)*60;} probes.push(...pts);}
 for(let v=0;v<45;v++){ let a=(v/45)*LEN*0.97+200; const dir=v%9===0?-1:1; const cross=v%11===0;
   const pts=[]; for(let k=0;k<16;k++){ const t=now-(15-k)*60000-8*60000; const p=at(a); pts.push({veh:"P"+v,t,lat:p[0]+(cross?0.003:0),lon:p[1],bearing:dir>0?90:270}); a+=dir*speedAt(a)*60; }
   probes.push(...pts);}
 const DW=[]; for(let v=0;v<12;v++){ const sa=v%2?cum[2]:3800; const t0=now-(14-v)*60000; const p=at(sa), q=at(sa+400);
-  DW.push({veh:'D'+v,t:t0,lat:p[0],lon:p[1],bearing:90,ds:4},{veh:'D'+v,t:t0+60000,lat:p[0],lon:p[1],bearing:90,ds:4},{veh:'D'+v,t:t0+120000,lat:q[0],lon:q[1],bearing:90,ds:300}); }
+  DW.push({veh:'D'+v,t:t0,lat:p[0],lon:p[1],bearing:0,ds:4},{veh:'D'+v,t:t0+60000,lat:p[0],lon:p[1],bearing:0,ds:4},{veh:'D'+v,t:t0+120000,lat:q[0],lon:q[1],bearing:90,ds:300}); }
 probes.push(...DW);
 const st={probeReqs:0,direct:0};
 const vc=new VirtualConsole(); vc.on("jsdomError",e=>{ if(!/navigation/i.test(e.message)) console.log("jsdomError:",e.message.slice(0,200)); });
-const dom=new JSDOM(html,{url:"http://videocortex.io/pages/bus484/",runScripts:"dangerously",pretendToBeVisual:true,virtualConsole:vc,beforeParse(w){try{w.localStorage.setItem("mapstyle3","osmL");}catch(_){}
+const dom=new JSDOM(html,{url:"http://videocortex.io/pages/pluribus/",runScripts:"dangerously",pretendToBeVisual:true,virtualConsole:vc,beforeParse(w){try{w.localStorage.setItem("mapstyle3","osmL");}catch(_){}
   w.SVGSVGElement.prototype.createSVGRect=function(){return {x:0,y:0,width:0,height:0}};
   w.fetch=async(u)=>{const ok=d=>({ok:true,status:200,type:"cors",headers:{get:()=>null},json:async()=>d}); const bad=c=>({ok:false,status:c,type:"cors",headers:{get:()=>null},json:async()=>({})});
     if(u.includes("lat__greater_or_equal")){ st.probeReqs++; if(u.includes("workers.dev")&&OLD_RELAY) return bad(400); if(!u.includes("workers.dev")) st.direct++;
       const q=new URL(u).searchParams, b=["lat__greater_or_equal","lat__lower_or_equal","lon__greater_or_equal","lon__lower_or_equal"].map(k=>+q.get(k));
-      {const rows=probes.filter(p=>p.lat>=b[0]&&p.lat<=b[1]&&p.lon>=b[2]&&p.lon<=b[3]); return u.includes("workers.dev")?ok({compact:1,rows:rows.map(p=>[p.veh,Math.round(p.t/1000),p.lat,p.lon,p.bearing,p.ds??null])}):ok(rows.map((p,i)=>({id:i,recorded_at_time:iso(p.t),lat:p.lat,lon:p.lon,bearing:p.bearing,siri_ride__vehicle_ref:p.veh})));} }
+      {const rows=probes.filter(p=>p.lat>=b[0]&&p.lat<=b[1]&&p.lon>=b[2]&&p.lon<=b[3]); return u.includes("workers.dev")?ok({compact:1,rows:rows.map(p=>[p.veh,Math.round(p.t/1000),p.lat,p.lon,p.bearing,null])}):ok(rows.map((p,i)=>({id:i,recorded_at_time:iso(p.t),lat:p.lat,lon:p.lon,bearing:p.bearing,siri_ride__vehicle_ref:p.veh})));} }
+    if(u.includes("gtfs_stops/list")){const p=at(3800),q=at(cum[2]);return ok([{lat:p[0]+0.0001,lon:p[1],code:1,city:"x"},{lat:q[0],lon:q[1],code:2,city:"x"},{lat:31.5,lon:34.6,code:3,city:"x"}]);}
     if(u.includes("gtfs_routes")) return ok([{id:1,line_ref:19094,route_short_name:"484",route_long_name:"a-תל אביב יפו<->b-מבשרת ציון-20",agency_name:"תנופה",route_mkt:"11484",route_direction:"2",route_alternative:"0"}]);
     if(u.includes("gtfs_rides")){const r=[];for(let k=-6;k<=4;k++){const s=hourStart+k*H;r.push({id:100+k,start_time:iso(s),end_time:iso(s+3053e3),journey_ref:`58${100+k}_231126`});}return ok(r);}
     if(u.includes("gtfs_ride_stops")) return ok(S.map((s,i)=>({stop_sequence:i+1,gtfs_stop__name:"stop"+(i+1)+(i===4?" קרליבך":""),gtfs_stop__city:"x",gtfs_stop__lat:s[1],gtfs_stop__lon:s[2],gtfs_stop__code:s[0],arrival_time:iso(hourStart+offs[i]*1000)})));
@@ -37,7 +39,7 @@ const dom=new JSDOM(html,{url:"http://videocortex.io/pages/bus484/",runScripts:"
 }});
 const w=dom.window,d=w.document,txt=id=>d.getElementById(id).textContent.replace(/\s+/g," ").trim();
 (async()=>{ await new Promise(r=>setTimeout(r,3000));
-  w.eval("vehicles.clear();buildProfile()");
+  await new Promise(r=>setTimeout(r,500)); w.eval("vehicles.clear();buildProfile()"); console.log("ZONES:",w.eval("zoneAlong.length"),"near 3800:",w.eval("nearZone(3800)"));
   console.log("PROBEINFO:",w.eval("probeInfo"));
   const lv=a=>w.eval(`cellLevel(Math.floor(${a}/prof.C))`), sp=a=>w.eval(`Math.round(3.6/prof.pace[Math.floor(${a}/prof.C)])`), pl=a=>w.eval(`Math.round(3.6/prof.plan[Math.floor(${a}/prof.C)])`);
   console.log("at our stop3 (",Math.round(cum[2]),"m): speed",sp(cum[2]),"plan(running)",pl(cum[2]),"level",lv(cum[2]));

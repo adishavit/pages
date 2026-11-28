@@ -1,6 +1,6 @@
 # Every-station replay
 
-Tests the bus484 arrival predictions against what buses really did, using the app's own code (`bus484/index.html`).
+Tests the pluribus arrival predictions against what buses really did, using the app's own code (`pluribus/index.html`).
 
 1. `fetchraw.py <days>`: downloads Hasadna's raw per-minute feed (kept ~7 days) and keeps the TLV-Jerusalem corridor.
 2. `replay.js <line> <line_ref> <days>`: for each trip, as the bus passes each station (and the midpoint of stretches over 3 km), rebuilds the traffic profile from what was published

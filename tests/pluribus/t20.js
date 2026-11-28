@@ -1,5 +1,5 @@
 const {JSDOM,VirtualConsole}=require("jsdom"); const fs=require("fs");
-let html=fs.readFileSync(require("path").join(__dirname,"../../bus484/index.html"),"utf8");
+let html=fs.readFileSync(require("path").join(__dirname,"../../pluribus/index.html"),"utf8");
 const leaflet=fs.readFileSync(require.resolve("leaflet/dist/leaflet.js"),"utf8");
 html=html.replace(/<script src="https:\/\/unpkg\.com\/leaflet@1\.9\.4\/dist\/leaflet\.js"[^>]*><\/script>/,()=>"<script>"+leaflet+"</script>");
 const OLD_RELAY=process.argv[2]==="old";
@@ -12,16 +12,15 @@ const cum=[0];for(let i=1;i<P.length;i++)cum.push(cum[i-1]+hav(P[i-1],P[i]));con
 const at=a=>{a=Math.max(0,Math.min(LEN,a));let i=1;while(i<cum.length-1&&cum[i]<a)i++;const f=(a-cum[i-1])/(cum[i]-cum[i-1]);return[P[i-1][0]+(P[i][0]-P[i-1][0])*f,P[i-1][1]+(P[i][1]-P[i-1][1])*f];};
 const KARL=cum[4]; const speedAt=a=>(a>KARL-900&&a<KARL+600)?1.8:(a<cum[6]?7:20);   // jam around Karliback
 const probes=[]; // {veh,t,lat,lon,bearing}
-for(let v=0;v<60;v++){ let a=200+(v/60)*4800; const pts=[]; for(let k=0;k<16;k++){const t=now-(15-k)*60000-8*60000; const p=at(a); pts.push({veh:'C'+v,t,lat:p[0],lon:p[1],bearing:0}); a+=speedAt(a)*60;} probes.push(...pts);}
 for(let v=0;v<45;v++){ let a=(v/45)*LEN*0.97+200; const dir=v%9===0?-1:1; const cross=v%11===0;
   const pts=[]; for(let k=0;k<16;k++){ const t=now-(15-k)*60000-8*60000; const p=at(a); pts.push({veh:"P"+v,t,lat:p[0]+(cross?0.003:0),lon:p[1],bearing:dir>0?90:270}); a+=dir*speedAt(a)*60; }
   probes.push(...pts);}
 const DW=[]; for(let v=0;v<12;v++){ const sa=v%2?cum[2]:3800; const t0=now-(14-v)*60000; const p=at(sa), q=at(sa+400);
-  DW.push({veh:'D'+v,t:t0,lat:p[0],lon:p[1],bearing:0,ds:4},{veh:'D'+v,t:t0+60000,lat:p[0],lon:p[1],bearing:0,ds:4},{veh:'D'+v,t:t0+120000,lat:q[0],lon:q[1],bearing:90,ds:300}); }
+  DW.push({veh:'D'+v,t:t0,lat:p[0],lon:p[1],bearing:90,ds:4},{veh:'D'+v,t:t0+60000,lat:p[0],lon:p[1],bearing:90,ds:4},{veh:'D'+v,t:t0+120000,lat:q[0],lon:q[1],bearing:90,ds:300}); }
 probes.push(...DW);
 const st={probeReqs:0,direct:0};
 const vc=new VirtualConsole(); vc.on("jsdomError",e=>{ if(!/navigation/i.test(e.message)) console.log("jsdomError:",e.message.slice(0,200)); });
-const dom=new JSDOM(html,{url:"http://videocortex.io/pages/bus484/",runScripts:"dangerously",pretendToBeVisual:true,virtualConsole:vc,beforeParse(w){try{w.localStorage.setItem("mapstyle3","osmL");}catch(_){}
+const dom=new JSDOM(html,{url:"http://videocortex.io/pages/pluribus/",runScripts:"dangerously",pretendToBeVisual:true,virtualConsole:vc,beforeParse(w){try{w.localStorage.setItem("mapstyle3","osmL");}catch(_){}
   w.SVGSVGElement.prototype.createSVGRect=function(){return {x:0,y:0,width:0,height:0}};
   w.fetch=async(u)=>{const ok=d=>({ok:true,status:200,type:"cors",headers:{get:()=>null},json:async()=>d}); const bad=c=>({ok:false,status:c,type:"cors",headers:{get:()=>null},json:async()=>({})});
     if(u.includes("lat__greater_or_equal")){ st.probeReqs++; if(u.includes("workers.dev")&&OLD_RELAY) return bad(400); if(!u.includes("workers.dev")) st.direct++;

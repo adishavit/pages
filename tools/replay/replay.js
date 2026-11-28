@@ -1,11 +1,11 @@
-// Every-station replay of the bus484 congestion model, using the app's own code (bus484/index.html) in jsdom.
+// Every-station replay of the pluribus congestion model, using the app's own code (pluribus/index.html) in jsdom.
 // For each trip of the line, as the bus passes each station (and the midpoint of long stretches): rebuild the traffic profile from the positions published by then
 // (raw feed, 1 min publishing delay), predict the bus's arrival at every later station (+ extra points on long gaps),
 // and compare with when it actually got there (interpolated between its own fixes). Writes out/<line>.jsonl
 // Usage: NODE_USE_ENV_PROXY=1 node replay.js <line> <ref> <day> [<day> ...]
 const {JSDOM}=require("jsdom"), fs=require("fs"), zlib=require("zlib"), path=require("path"), crypto=require("crypto");
 const [LINE,REF,...DAYS]=process.argv.slice(2);
-const APP=process.env.APP||path.join(__dirname,"../../bus484/index.html");
+const APP=process.env.APP||path.join(__dirname,"../../pluribus/index.html");
 const LAG=60e3, WIN=25*60e3, MAXGAP=180e3, MIDGAP=3000, HORIZON=90*60e3;
 const DATA=process.env.DATA||__dirname, CACHE=path.join(DATA,"cache"); fs.mkdirSync(CACHE,{recursive:true}); fs.mkdirSync(path.join(DATA,"out"),{recursive:true});
 
@@ -25,7 +25,7 @@ async function cachedFetch(u,o={}){
     fs.writeFileSync(f,body); }
   return {ok:true,status:200,type:"cors",headers:{get:()=>null},json:async()=>JSON.parse(body),text:async()=>body};
 }
-const dom=new JSDOM(html,{url:`https://videocortex.io/pages/bus484/?line=${LINE}&ref=${REF}`,runScripts:"dangerously",pretendToBeVisual:true,
+const dom=new JSDOM(html,{url:`https://videocortex.io/pages/pluribus/?line=${LINE}&ref=${REF}`,runScripts:"dangerously",pretendToBeVisual:true,
   beforeParse(w){ w.SVGSVGElement.prototype.createSVGRect=()=>({}); w.fetch=cachedFetch; w.console.log=()=>{}; }});
 const w=dom.window, E=s=>w.eval(s);
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
