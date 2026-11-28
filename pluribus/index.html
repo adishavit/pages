@@ -156,6 +156,7 @@ body.tload #strip.loop #stripIn svg polyline:not(.past){animation:spulse 1s ease
 #sheet.peek #heroTop,#sheet.peek #heroNext,#sheet.peek #panes{display:none}
 /* names, bus tags etc. fade (not vanish) when switching between the minimal and the normal layout */
 .slab,.sdest,.sgap,.sbus{transition:opacity .25s var(--ease-out)}
+.sbus{transition:left 1s linear,opacity .25s var(--ease-out)}   /* the 1-s position steps chain into a steady glide (the rule above had dropped the left transition) */
 #sheet.peek .slab,#sheet.peek .sdest,#sheet.peek .sgap,#sheet.peek .sbus.up{opacity:0!important;pointer-events:none}
 /* Peek: each live bus is a tiny side-view bus right above its own line (the bottom bar's ride inside the U), facing the way it travels, with a thin faint lilac tick to the line */
 .pkb{display:none}
@@ -343,7 +344,7 @@ setTimeout(function(){ if(window.__appStarted) return; var d=document.createElem
 <script>if(!window.L)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <script>
 "use strict";
-const VERSION="v209"; window.__appStarted=true;
+const VERSION="v210"; window.__appStarted=true;
 const PAGE_LOADED=Date.now();
 // ---------- debug log ----------
 const LOG=[];
