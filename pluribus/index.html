@@ -332,7 +332,7 @@ setTimeout(function(){ if(window.__appStarted) return; var d=document.createElem
 <script>if(!window.L)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <script>
 "use strict";
-const VERSION="v203"; window.__appStarted=true;
+const VERSION="v204"; window.__appStarted=true;
 const PAGE_LOADED=Date.now();
 // ---------- debug log ----------
 const LOG=[];
@@ -1679,7 +1679,7 @@ function renderTitle(){
                    :`<span class="num">${esc(title.num)}</span><bdi>${esc(title.from||"")}</bdi>`;
   const pk=dirPick();   // quick direction switch at the right end of the chip
   $("lineChip").innerHTML=`<span class="lt">${txt}</span>`+(pk?`<span id="swap" role="button" aria-label="Switch direction: to ${esc(prettyRoute(pk).to||"")}" title="Switch direction"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 8h15m-4-4 4 4-4 4M20 16H5m4-4-4 4 4 4"/></svg></span>`:"");
-  document.title=`${title.num} ${title.loop?"↺ "+title.from:title.to?"→ "+title.to:""} · live`;
+  document.title=`${title.num} ${title.loop?"↺ "+title.from:title.to?"→ "+title.to:""} · PluriBus`;
   rememberLine();
 }
 // recent lines (for the picker); may not persist in browsers that drop localStorage
