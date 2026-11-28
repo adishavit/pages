@@ -48,11 +48,12 @@ button{font:inherit;color:inherit;cursor:pointer}
 #stripIn{position:absolute;inset:0}
 .ssweep{display:none;position:absolute;left:0;right:0;top:49px;height:6px;border-radius:3px;overflow:hidden;pointer-events:none;z-index:1}
 body.tload #strip:not(.loop) .ssweep{display:block}
-.ssweep::before{content:"";position:absolute;top:0;bottom:0;width:32%;background:repeating-linear-gradient(115deg,rgba(79,95,194,0) 0 3px,rgba(79,95,194,.6) 3px 6px);animation:ssw 1.5s ease-in-out infinite alternate}
+.ssweep::before{content:"";position:absolute;top:0;bottom:0;width:32%;background:linear-gradient(90deg,rgba(79,95,194,0),rgba(79,95,194,.55) 50%,rgba(79,95,194,0));animation:ssw 1.5s ease-in-out infinite alternate}
 @keyframes ssw{from{left:-32%}to{left:100%}}
-.rloading{stroke-dasharray:3 11;animation:rsw 1.2s ease-in-out infinite alternate}
-@keyframes rsw{from{stroke-dashoffset:0}to{stroke-dashoffset:28}}
-@media (prefers-reduced-motion:reduce){.ssweep::before{animation:none;left:0;width:100%;opacity:.5}.rloading{animation:none}}
+.rglow{stroke-dasharray:24 76;stroke-dashoffset:24;stroke-linecap:round;animation:rsw 1.6s ease-in-out infinite}
+.rglow.w{opacity:.28}
+@keyframes rsw{from{stroke-dashoffset:24}to{stroke-dashoffset:-76}}
+@media (prefers-reduced-motion:reduce){.ssweep::before{animation:none;left:0;width:100%;opacity:.5}.rglow{animation:none;stroke-dasharray:none;opacity:.2}}
 #strip::before{content:"";position:absolute;left:-16px;right:-16px;top:0;bottom:-22px}   /* larger touch area */
 .sl{position:absolute;top:52px;height:5px;border-radius:3px;margin-top:-2px}
 .sl.slow{height:6px;margin-top:-3px}.sl.jam{height:8px;margin-top:-4px}
@@ -326,7 +327,7 @@ setTimeout(function(){ if(window.__appStarted) return; var d=document.createElem
 <script>if(!window.L)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <script>
 "use strict";
-const VERSION="v194"; window.__appStarted=true;
+const VERSION="v195"; window.__appStarted=true;
 const PAGE_LOADED=Date.now();
 // ---------- debug log ----------
 const LOG=[];
@@ -1045,8 +1046,12 @@ function restoreSavedProf(){   // the last congestion picture of this direction 
 function updateLoading(){   // waiting for the first congestion picture: sweeping stripes on the strip and along the route
   const on=probeState!=="disabled"&&!haveTraffic()&&(probeBusy||(!probeAt&&sections.length>0));
   document.body.classList.toggle("tload",on);
-  try{ const el=routeLine&&routeLine.getElement&&routeLine.getElement(); if(el) el.classList.toggle("rloading",on); }catch(_){}
+  try{ glowLines.forEach(g=>g.remove()); glowLines=[];
+    if(on&&routeLine&&routePts.length>1&&stopLayer) [[11,"rglow w"],[6,"rglow"]].forEach(([w,c])=>{
+      const g=L.polyline(routePts,{color:"#fff",weight:w,opacity:c==="rglow"?.75:1,interactive:false,className:c}).addTo(stopLayer);
+      const el=g.getElement&&g.getElement(); if(el) el.setAttribute("pathLength","100"); glowLines.push(g); }); }catch(_){}
 }
+let glowLines=[];
 function buildSections(){   // map boxes used only to FETCH positions
   const L=routeLen(), sig=routePts.length+":"+Math.round(L);
   if(sig===sectionSig) return; sectionSig=sig; sections=[]; prof=null; computeZones();
