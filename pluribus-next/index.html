@@ -2107,7 +2107,7 @@ function renderLoopStrip(model){
   { const q=loopAt(0); for(const t of upcomingTrips(model)) h+=`<span class="sbus up ${pc(q.x)<50?"upL":"upR"}" data-y="${q.y}" style="left:${pc(q.x)}%" title="scheduled, not on the road yet">${hm(t)}<small>dep</small></span>`; }
   el.innerHTML=`<svg class="strk" width="${G.W}" height="240" aria-hidden="true">${svg}${chev}</svg>`+h; stackTags();
 }
-function faceLeft(b){ const a=busNowAlong(b), q0=stripPos(a), q1=stripPos(a+40); return q1.x<q0.x-.01||(Math.abs(q1.x-q0.x)<=.01&&q0.row===1); }   // the tiny bus faces the way it travels
+function faceLeft(b){ const a=busNowAlong(b), q0=stripPos(a); let d=stripPos(a+40).x-q0.x; if(Math.abs(d)<=.01) d=q0.x-stripPos(a-40).x; return d<-.01; }   // the tiny bus faces the way it travels
 function tickStrip(){ if(document.hidden||!stripX0) return;
   for(const b of lastModel){const e=document.getElementById("sb-"+b.ref); if(e){ const q=stripPos(busNowAlong(b)); e.style.left=q.x+"%"; e.classList.toggle("lo",q.row===1); e.classList.toggle("fl",faceLeft(b)); if(q.y!=null) e.dataset.y=q.y; }}
   stackTags(); }
