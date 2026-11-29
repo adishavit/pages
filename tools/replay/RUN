@@ -1,5 +1,4 @@
-days=auto5
+days=2026-11-26
 lines=484:19094 480:7020 19:10802
-maxtrips=40
-run=4
-run=4
+maxtrips=6
+run=paired-1

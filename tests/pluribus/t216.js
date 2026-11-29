@@ -75,6 +75,17 @@ async function check() {
     merge(probeRows); buildProfile();`);
   assert.equal(run("prof.veh"),1);
   assert.equal(run("prof.obs"),1);
+  run(`vehicles.clear(); window.queueClock=Date.now();
+    probeRows=[0,1,2].flatMap(i=>[0,1,2,3,4].map(j=>({
+      lat:32,lon:34.015+i*.0003,recorded_at_time:new Date(queueClock-(4-j)*60000).toISOString(),
+      bearing:90,siri_ride__vehicle_ref:String(i)
+    })));
+    buildProfile(queueClock);`);
+  assert.equal(run('prof.conf.some((_,k)=>cellLevel(k)===2)'),true);
+  run('buildProfile(queueClock+20*60000)');
+  assert.equal(run('haveTraffic()'),false);
+  run('probeRows=probeRows.filter(r=>r.siri_ride__vehicle_ref==="0"); buildProfile(queueClock)');
+  assert.equal(run('haveTraffic()'),false);
 
   run(`render=()=>{}; fetchStride=async()=>[{...probeRows[0],id:99,siri_ride__vehicle_ref:"fast"}];
     fetchLive=()=>new Promise(resolve=>window.releaseRelay=resolve);

@@ -23,6 +23,13 @@ for f in sorted(glob.glob("out/*.jsonl")):
     if not R: continue
     trips = len({(r["day"], r["trip"]) for r in R})
     S = {"predictions": len(R), "trips": trips, "days": sorted({r["day"] for r in R})}
+    paired={}
+    for horizon in [5,15,30]:
+        group=[r for r in R if r.get("stop") and abs(r["h"]-horizon)<=2 and r.get("errOwn") is not None]
+        paired[horizon]={"all":agg([r["err"] for r in group]),"own":agg([r["errOwn"] for r in group]),
+                         "trips":len({(r["day"],r["trip"]) for r in group})}
+    S["pairedStopMAE"]=paired
+    print("PAIRED",line,json.dumps(paired),flush=True)
     # by horizon, three methods
     by = collections.defaultdict(lambda: collections.defaultdict(list))
     for r in R:

@@ -344,7 +344,7 @@ setTimeout(function(){ if(window.__appStarted) return; var d=document.createElem
 <script>if(!window.L)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <script>
 "use strict";
-const VERSION="v219"; window.__appStarted=true;
+const VERSION="v220"; window.__appStarted=true;
 const PAGE_LOADED=Date.now();
 // ---------- debug log ----------
 const LOG=[];
@@ -1080,15 +1080,12 @@ const DWELL=20;   // expected seconds stopped at each intermediate station (incl
 // Where a cell's pace is measured, stopping is already in the measured pace (probe pairs include braking, the stop and
 // pulling away), so only this share of DWELL is added there. Replay of 23-26 Nov 2026 (484, 480, 19): 0 was best.
 const DWELL_MEASURED=0;
-// A probe vehicle that stays within PARK_M for more than PARK_S is laid over or parked, not in traffic: its fixes in
-// that run are dropped (on 484 the evening terminus layovers made the last km look jammed).
-const PARK_M=30, PARK_S=180;
 const ASM={C:100, sigmaSec:25, sigmaMin:150, sigmaMax:600, tau:300, cFree:60/3.6, cCong:-15/3.6, prior:75, minConf:0.35, iter:2};
 function routeBearing(a){const p=pointAt(a),q=pointAt(Math.min(routeLen(),a+40));return brgOf({lat:p[0],lon:p[1]},{lat:q[0],lon:q[1]});}
 const angDiff=(a,b)=>{const d=Math.abs(a-b)%360;return d>180?360-d:d;};
 function restoreSavedProf(){   // the last congestion picture of this direction (saved by the last probe run), while fresh data is on its way
-  try{ const c=JSON.parse(load("prof:"+REF)||"null");
-    if(!prof&&c&&Date.now()-c.t<15*60000&&Math.abs(c.L-routeLen())<50){ prof=c.p; log(`traffic: showing saved picture from ${hm(c.t)}`); return true; } }catch(_){}
+  try{ const c=JSON.parse(load("prof220:"+REF)||"null");
+    if(!prof&&c&&Date.now()-c.p.tRef<CARRY_MS&&Math.abs(c.L-routeLen())<50){ prof=c.p; for(let k=0;k<prof.n;k++) if(Date.now()-prof.mt[k]>=CARRY_MS){prof.conf[k]=0;prof.pace[k]=prof.plan[k];prof.nv[k]=0;} log(`traffic: showing saved picture from ${hm(c.t)}`); return true; } }catch(_){}
   return false; }
 function staggerStrip(){   // loading: each piece of the loop track pulses a little later than the one before -> a wave along the line
   if(!document.body.classList.contains("tload")) return;
@@ -1156,13 +1153,9 @@ function probePairs(rows){
   for(const r of rows){const t=tms(r);if(!Number.isFinite(r.lat)||!Number.isFinite(r.lon)||!Number.isFinite(t))continue;
     const v=String(r.siri_ride__vehicle_ref??r.siri_ride__id??"");if(!v)continue;const key=v+"|"+Math.round(t/1000);if(seen.has(key))continue;seen.add(key);
     if(!byV.has(v))byV.set(v,[]);byV.get(v).push({t,lat:r.lat,lon:r.lon,brg:r.bearing,ds:r.distance_from_siri_ride_stop_meters});}
-  const out=[]; let veh=0, dwellPairs=0;
+  const out=[], stationary=[]; let dwellPairs=0;
   for(let[vid,arr]of byV){
-    arr.sort((x,y)=>x.t-y.t); let used=false;
-    { const bad=new Array(arr.length).fill(false);           // laid over / parked: drop the whole standing run
-      for(let i=0;i<arr.length;i++){ let j=i; while(j+1<arr.length&&dist(arr[i].lat,arr[i].lon,arr[j+1].lat,arr[j+1].lon)<PARK_M) j++;
-        if(arr[j].t-arr[i].t>PARK_S*1000) for(let k=i;k<=j;k++) bad[k]=true; }
-      if(bad.includes(true)) arr=arr.filter((_,i)=>!bad[i]); }
+    arr.sort((x,y)=>x.t-y.t);
     // heading from its own movement (else reported bearing); a fix with no pass of our road in that direction is dropped
     for(let k=0;k<arr.length;k++){ const p=arr[k], nx=arr[k+1], pv=arr[k-1];
       const brg=nx&&dist(p.lat,p.lon,nx.lat,nx.lon)>15?brgOf(p,nx):pv&&dist(pv.lat,pv.lon,p.lat,p.lon)>15?brgOf(pv,p):(Number.isFinite(p.brg)&&p.brg>0?p.brg:null);
@@ -1175,40 +1168,58 @@ function probePairs(rows){
       const moved=dist(p.lat,p.lon,q.lat,q.lon);
       if(moved<30&&Number.isFinite(q.brg)&&q.brg>0&&angDiff(q.brg,routeBearing(q.a))>60) continue;
       if(moved<25&&(atStopPoint(p)||atStopPoint(q))){dwellPairs++;continue;}   // standing at a stop: dwell, not traffic
-      out.push({a0:p.a,a1:Math.max(p.a,q.a),t0:p.t,t1:q.t,v:vid}); used=true;
+      const pair={a0:p.a,a1:Math.max(p.a,q.a),t0:p.t,t1:q.t,v:vid};
+      if(moved<25) stationary.push(pair); else out.push(pair);
     }
-    if(used) veh++;
+
   }
-  return {pairs:out,veh,dwellPairs};
+  // Require independent vehicles stopped nearby at approximately the same time.
+  const buckets=new Map();
+  for(const p of stationary){
+    const cell=Math.floor(p.a0/200);
+    if(!buckets.has(cell)) buckets.set(cell,[]);
+    buckets.get(cell).push(p);
+  }
+  for(const p of stationary){
+    const cell=Math.floor(p.a0/200), supporters=new Set();
+    for(let k=cell-1;k<=cell+1&&supporters.size<MIN_JAM_BUSES;k++){
+      for(const other of buckets.get(k)||[]){
+        if(Math.abs(other.a0-p.a0)<=200&&Math.abs(other.t1-p.t1)<=120000) supporters.add(other.v);
+        if(supporters.size>=MIN_JAM_BUSES) break;
+      }
+    }
+    if(supporters.size>=MIN_JAM_BUSES) out.push({...p,queued:true});
+  }
+  return {pairs:out,veh:new Set(out.map(p=>p.v)).size,dwellPairs};
 }
 const CARRY_MS=12*60000;   // a cell with no fresh data keeps its last picture this long (buses move on, boxes fail: the colours must not blink)
-function buildProfile(){
+function buildProfile(now=Date.now()){
   const L=routeLen(); if(L<500||!stops.length){prof=null;return;}
   const old=prof;
+  const own=[]; for(const [ref,m] of vehicles) for(const f of m.values()) own.push({...f,siri_ride__vehicle_ref:ref});
+  const fresh=probeRows.concat(own).filter(f=>{const t=tms(f);return t<=now&&now-t<CARRY_MS;});
+  const input=probePairs(fresh);
   let prior=null;
-  for(let it=0;it<ASM.iter;it++) prior=profilePass(prior);
+  for(let it=0;it<ASM.iter;it++) prior=profilePass(prior,input,now);
   prof=prior;
   // per cell: when it was last measured (>= minConf and >= MIN_JAM_BUSES buses); cells that lost their data keep the previous picture for CARRY_MS
-  const now=Date.now(), mt=new Float64Array(prof.n);
+  const mt=prof.mt;
   const good=(P,k)=>P.conf[k]>=ASM.minConf&&(!P.nv||P.nv[k]>=MIN_JAM_BUSES);
   for(let k=0;k<prof.n;k++){
-    if(good(prof,k)) mt[k]=now;
-    else if(old&&old.mt&&old.n===prof.n&&good(old,k)&&now-old.mt[k]<CARRY_MS){ prof.pace[k]=old.pace[k]; prof.conf[k]=old.conf[k]; if(prof.nv) prof.nv[k]=old.nv?old.nv[k]:MIN_JAM_BUSES; mt[k]=old.mt[k]; } }
+    if(!good(prof,k)&&old&&old.mt&&old.n===prof.n&&good(old,k)&&now-old.mt[k]<CARRY_MS){ prof.pace[k]=old.pace[k]; prof.conf[k]=old.conf[k]; if(prof.nv) prof.nv[k]=old.nv?old.nv[k]:MIN_JAM_BUSES; mt[k]=old.mt[k]; } }
   prof.mt=mt;
 }
-function profilePass(prev){
+function profilePass(prev,input,now){
   const L=routeLen();
   const C=ASM.C, n=Math.ceil(L/C), plan=new Float64Array(n);
   for(let k=0;k<n;k++) plan[k]=planPace((k+.5)*C);
   const split=prev?prev.pace:plan;        // how to split a pair's time over its cells
-  // our own buses' fixes (incl. live, ~1 min old) are probes too
-  const own=[]; for(const[ref,m]of vehicles) for(const[,f]of m) own.push({...f,siri_ride__vehicle_ref:ref});
-  const {pairs,veh,dwellPairs}=probePairs(probeRows.concat(own));
+  const {pairs,veh,dwellPairs}=input;
   // 1) split each pair's time over cells, proportional to planned time
   const obs=[]; let tRef=0;
   for(const o of pairs){
     const dt=(o.t1-o.t0)/1000; tRef=Math.max(tRef,o.t1);
-    if(o.a1-o.a0<1){ const k=Math.min(n-1,Math.floor(o.a0/C)); obs.push({x:(k+.5)*C,t:(o.t0+o.t1)/2,dist:0,time:dt}); continue; }   // standing still
+    if(o.queued||o.a1-o.a0<1){ const k=Math.min(n-1,Math.floor(o.a0/C)); obs.push({x:(k+.5)*C,t:(o.t0+o.t1)/2,dist:0,time:dt,queued:o.queued}); continue; }   // standing still
     const k0=Math.floor(o.a0/C), k1=Math.min(n-1,Math.floor(o.a1/C)), parts=[]; let planned=0;
     for(let k=k0;k<=k1;k++){const ov=Math.min(o.a1,(k+1)*C)-Math.max(o.a0,k*C); if(ov>0){const pt=ov*split[k];planned+=pt;parts.push([k,ov,pt]);}}
     let cum=0;
@@ -1216,28 +1227,30 @@ function profilePass(prev){
   }
   obs.sort((a,b)=>a.x-b.x);
   // 2) adaptive smoothing at the time of the newest data (no extrapolation: jams at bottlenecks stay put)
-  const pace=new Float64Array(n), conf=new Float64Array(n);
+  const pace=new Float64Array(n), conf=new Float64Array(n), mt=new Float64Array(n);
   let lo=0;
   for(let k=0;k<n;k++){
-    const x=(k+.5)*C, sigma=Math.min(ASM.sigmaMax,Math.max(ASM.sigmaMin,ASM.sigmaSec/plan[k])), reach=4*sigma; let Tf=0,Df=0,Tc=0,Dc=0;
+    const x=(k+.5)*C, sigma=Math.min(ASM.sigmaMax,Math.max(ASM.sigmaMin,ASM.sigmaSec/plan[k])), reach=4*sigma; let Tf=0,Df=0,Tc=0,Dc=0,queueSupport=0;
     // The search window can widen at a highway entrance. Reinclude those observations.
     while(lo>0&&obs[lo-1].x>=x-reach) lo--;
     while(lo<obs.length&&obs[lo].x<x-reach) lo++;
-    for(let i=lo;i<obs.length&&obs[i].x<=x+reach;i++){const ob=obs[i],dx=ob.x-x,dt=(ob.t-tRef)/1000;
+    for(let i=lo;i<obs.length&&obs[i].x<=x+reach;i++){const ob=obs[i],dx=ob.x-x,dt=(ob.t-now)/1000;
       const sx=Math.abs(dx)/sigma;
       const wf=Math.exp(-sx-Math.abs(dt-dx/ASM.cFree)/ASM.tau), wc=Math.exp(-sx-Math.abs(dt-dx/ASM.cCong)/ASM.tau);
+      if(ob.queued&&Math.abs(dx)<=200) queueSupport+=Math.max(wf,wc)*Math.min(C,ob.time/plan[k]);
       Tf+=wf*ob.time;Df+=wf*ob.dist;Tc+=wc*ob.time;Dc+=wc*ob.dist;}
     const P=ASM.prior, pf=(Tf+P*plan[k])/(Df+P), pc=(Tc+P*plan[k])/(Dc+P);   // timetable as a weak prior
     const vStar=Math.min(1/pf,1/pc), vPlan=1/plan[k];
     const w=0.5*(1+Math.tanh((0.6*vPlan-vStar)/(0.2*vPlan)));             // congested where speed < ~60% of planned
     pace[k]=Math.min(2,Math.max(1/35,w*pc+(1-w)*pf));
-    conf[k]=Math.max(Df,Dc)/(Math.max(Df,Dc)+P);
+    const support=Math.max(Df,Dc)+queueSupport;
+    conf[k]=support/(support+P);
   }
   // distinct buses behind each cell (within 200 m): a jam needs several, one bus is not traffic
   const nvS=Array.from({length:n},()=>new Set());
-  for(const o of pairs){ const k0=Math.max(0,Math.floor(o.a0/C)-2), k1=Math.min(n-1,Math.floor(o.a1/C)+2); for(let k=k0;k<=k1;k++) nvS[k].add(o.v); }
+  for(const o of pairs){ const k0=Math.max(0,Math.floor(o.a0/C)-2), k1=Math.min(n-1,Math.floor(o.a1/C)+2); for(let k=k0;k<=k1;k++){nvS[k].add(o.v); mt[k]=Math.max(mt[k],o.t1);} }
   const nv=Int16Array.from(nvS,x=>x.size);
-  return {C,n,pace,conf,plan,nv,tRef,obs:pairs.length,veh,dwellPairs};
+  return {C,n,pace,conf,plan,nv,mt,tRef,obs:pairs.length,veh,dwellPairs};
 }
 const haveTraffic=()=>!!prof&&prof.conf.some(c=>c>=ASM.minConf);
 const MIN_JAM_BUSES=3, PLAN_V_MAX=40/3.6;
@@ -1330,7 +1343,7 @@ async function fetchProbes(){
   const t0=performance.now(); buildProfile(); const ms=Math.round(performance.now()-t0);
   const cov=prof?Math.round(prof.conf.filter(c=>c>=ASM.minConf).length*prof.C/100)/10:0;
   probeState=haveTraffic()?"ok":"no data";
-  if(prof&&haveTraffic()) store("prof:"+REF,JSON.stringify({t:Date.now(),L:Math.round(routeLen()),p:{C:prof.C,n:prof.n,pace:[...prof.pace],nv:[...prof.nv],mt:[...(prof.mt||[])],conf:[...prof.conf],plan:[...prof.plan],tRef:prof.tRef,obs:prof.obs,veh:prof.veh,dwellPairs:prof.dwellPairs}}));
+  if(prof&&haveTraffic()) store("prof220:"+REF,JSON.stringify({t:Date.now(),L:Math.round(routeLen()),p:{C:prof.C,n:prof.n,pace:[...prof.pace],nv:[...prof.nv],mt:[...(prof.mt||[])],conf:[...prof.conf],plan:[...prof.plan],tRef:prof.tRef,obs:prof.obs,veh:prof.veh,dwellPairs:prof.dwellPairs}}));
   probeInfo=`${prof?prof.obs:0} running measurements from ${prof?prof.veh:0} buses (${prof?prof.dwellPairs:0} at-stop excluded, ${zoneAlong.length} stops on route) · ${cov} km of ${(routeLen()/1000).toFixed(1)} covered · ${all.length} positions · ${fails} failed${probeDirect?" · direct (old relay)":""} · model ${ms} ms`;
   log("probes: "+probeInfo); render();
 }

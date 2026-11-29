@@ -72,7 +72,8 @@ function loadDay(day,keep){   // only rows that pass keep(), parsed line by line
       (trips.get(k)||trips.set(k,[]).get(k)).push(r); }
     const ttf=path.join(DATA,"tt",`${REF}-${day}.json`), TT=fs.existsSync(ttf)?JSON.parse(fs.readFileSync(ttf,"utf8")):null; if(!TT) process.stderr.write(`${day}: no timetable file ${ttf}: errSched left empty\n`);
     let nTrips=0, nPred=0;
-    const MAXT=+(process.env.MAXTRIPS||1e9), keys=[...trips.keys()].sort((a,b)=>+a.split("|")[1]-+b.split("|")[1]), every=Math.max(1,Math.ceil(keys.length/MAXT));
+    const runLimit=fs.readFileSync(path.join(__dirname,"RUN"),"utf8").match(/^maxtrips=(\d+)$/m);
+    const MAXT=Math.min(+(process.env.MAXTRIPS||1e9),runLimit?Number(runLimit[1]):Infinity), keys=[...trips.keys()].sort((a,b)=>+a.split("|")[1]-+b.split("|")[1]), every=Math.max(1,Math.ceil(keys.length/MAXT));
     const pick=new Set(keys.filter((_,i)=>i%every===0));
     for(const[k,fx0]of trips){ if(!pick.has(k)) continue;
       const fx=fx0.slice().sort((a,b)=>a._t-b._t); if(fx.length<10) continue;
@@ -103,10 +104,13 @@ function loadDay(day,keep){   // only rows that pass keep(), parsed line by line
         }
         w.__own=own; w.__probe=probe; w.__q=ahead.map(o=>o.tg.along); w.__a0=me._a;
         const res=JSON.parse(E(`(()=>{ probeRows=__probe; vehicles.clear(); newestMs=null; strideNewestMs=null;
-           merge(__own); prof=null; buildProfile();
+           merge(__own); prof=null; buildProfile(${T});
           const m=__q.map(x=>travelTime(__a0,x).t), cov=__q.map(x=>runTime(__a0,x).probe);
-          const P=prof; prof=null; const plan=__q.map(x=>travelTime(__a0,x).t); prof=P;
-          return JSON.stringify({m,plan,cov,p:prof.pace.map(x=>+x.toFixed(3)),q:prof.conf.map(c=>c>=ASM.minConf?1:0).join("")}); })()`));
+          const P=prof;
+          probeRows=[]; prof=null; buildProfile(${T});
+          const ownTimes=__q.map(x=>travelTime(__a0,x).t);
+          probeRows=__probe; prof=null; const plan=__q.map(x=>travelTime(__a0,x).t); prof=P;
+          return JSON.stringify({m,ownTimes,plan,cov,p:prof.pace.map(x=>+x.toFixed(3)),q:prof.conf.map(c=>c>=ASM.minConf?1:0).join("")}); })()`));
         snap.write(JSON.stringify({day,T,p:res.p,q:res.q})+"\n");   // the profile as it was at T (p = pace s/m per 100 m cell, q = 1 where measured): history for the forecast
         const hourIL=(new Date(T).getUTCHours()+2)%24;
         // when the bus sets off: the app's goTime rule (still within 300 m of the start: waits for its departure time,
@@ -117,7 +121,7 @@ function loadDay(day,keep){   // only rows that pass keep(), parsed line by line
           const sched=o.tg.stop&&TT&&TT[tripStart]&&TT[tripStart][o.tg.code]!=null?TT[tripStart][o.tg.code]:null;   // the trip's own scheduled time (ttfetch.py); none = not scored
           out.write(JSON.stringify({line:LINE,day,trip:k,T,hour:hourIL,at:Math.round(targets[mo.i].along),from:Math.round(me._a),to:Math.round(o.tg.along),stop:o.tg.stop,
             h:+((o.tr-T)/60e3).toFixed(2),age:Math.round((T-me._t)/1e3),
-            atStart,err:+((go+res.m[i]*1000-o.tr)/60e3).toFixed(3),errPlan:+((go+res.plan[i]*1000-o.tr)/60e3).toFixed(3),
+            atStart,errOwn:(go+res.ownTimes[i]*1000-o.tr)/60e3,err:+((go+res.m[i]*1000-o.tr)/60e3).toFixed(3),errPlan:+((go+res.plan[i]*1000-o.tr)/60e3).toFixed(3),
             errSched:sched!=null?+((sched-o.tr)/60e3).toFixed(3):null,measured:res.cov[i]})+"\n"); nPred++; np++;
         }); nm++;
       }
