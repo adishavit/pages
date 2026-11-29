@@ -48,4 +48,4 @@ const w=dom.window,d=w.document,txt=id=>d.getElementById(id).textContent.replace
   console.log("travelTime 3.1->4.4 km (no stop between):",w.eval("Math.round(travelTime(3100,4400).t)"),"| 0.5->1.4 km (1 stop between):",w.eval("Math.round(travelTime(500,1400).t)"),"vs run only",w.eval("Math.round(runTime(500,1400).t)"));
   const s2=w.eval("stops[1].along"); console.log("advance from 50 m before stop2 by 5/15/30 s:",[5,15,30].map(t=>Math.round(w.eval(`advance(${s2-50},${t})`)-s2)).join(", "),"m relative to stop (pauses at 0 for 20 s)");
   console.log("TRAFFIC:",txt("traffic"));
-  console.log("ERRORS:",w.eval("LOG").filter(l=>/JS error|Unhandled/.test(l)));process.exit(0);})();
+  require("./finish")(w.eval("LOG").filter(l=>/JS error|Unhandled/.test(l)));})();

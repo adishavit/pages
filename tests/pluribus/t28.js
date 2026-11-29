@@ -13,4 +13,4 @@ const dom=new JSDOM(html,{url:"http://videocortex.io/pages/pluribus/",runScripts
   };}});
 const w=dom.window,t=id=>w.document.getElementById(id).textContent.replace(/\s+/g," ").trim();
 setTimeout(()=>{console.log("after 1.5 s: status:",t("status"),"| strip stations:",w.document.querySelectorAll("#stripIn .sd").length,"| strip buses:",w.document.querySelectorAll(".sbus").length,"| hero:",t("heroTxt"));
-  console.log("errors:",w.eval("LOG").filter(l=>/JS error|Unhandled/.test(l))); process.exit(0);},1500);
+  require("./finish")(w.eval("LOG").filter(l=>/JS error|Unhandled/.test(l)));},1500);

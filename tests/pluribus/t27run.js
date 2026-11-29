@@ -45,4 +45,4 @@ const FAIL=[]; (async()=>{await new Promise(r=>setTimeout(r,3000));
  console.log("release after hold: my stop still",w.eval("MY_STOP"),"| lensK",w.eval("lensK"));
  ev("pointerdown",x3); ev("pointermove",x3+20); await sleep(30); console.log("slide 20px quickly: lens on:",w.eval("lensK")>0); ev("pointerup",x3+20); await sleep(350);
  console.log("after slide: my stop still",w.eval("MY_STOP"));
- console.log("ERRORS:",JSON.stringify(w.eval("LOG").filter(l=>/JS error|Unhandled/.test(l)).concat(FAIL)));process.exit(0);})();
+ require("./finish")(w.eval("LOG").filter(l=>/JS error|Unhandled/.test(l)).concat(FAIL));})();

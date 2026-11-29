@@ -6,7 +6,7 @@
 const {JSDOM}=require("jsdom"), fs=require("fs"), zlib=require("zlib"), path=require("path"), crypto=require("crypto");
 const [LINE,REF,...DAYS]=process.argv.slice(2);
 const APP=process.env.APP||path.join(__dirname,"../../pluribus/index.html");
-const LAG=60e3, WIN=25*60e3, MAXGAP=180e3, MIDGAP=3000, HORIZON=90*60e3;
+const LAG=60e3, MAXGAP=180e3, MIDGAP=3000, HORIZON=90*60e3;
 const DATA=process.env.DATA||__dirname, CACHE=path.join(DATA,"cache"); fs.mkdirSync(CACHE,{recursive:true}); fs.mkdirSync(path.join(DATA,"out"),{recursive:true});
 
 // ---------- boot the app with real network for timetable / stops / road shape, cached on disk ----------
@@ -89,11 +89,21 @@ function loadDay(day,keep){   // only rows that pass keep(), parsed line by line
         let me=null; for(const r of fx) if(r._av<=T) me=r; if(!me||T-me._t>5*60e3) continue;
         const ahead=targets.map((tg,i)=>({tg,tr:truth[i]})).filter((o,i)=>i>mo.i&&o.tr!=null&&o.tr>T&&o.tg.along>me._a+100&&o.tr-T<=HORIZON);
         if(!ahead.length) continue;
-        // probes published by T, recorded in the last WIN (all lines, our corridor)
-        let lo=0,hi=rows.length; while(lo<hi){const m=(lo+hi)>>1; if(rows[m]._av<=T) lo=m+1; else hi=m;}
-        const probe=[]; for(let i=lo-1;i>=0;i--){ const r=rows[i]; if(r._av<T-WIN-10*60e3) break; if(r._t>=T-WIN) probe.push(r); }
-        w.__probe=probe; w.__q=ahead.map(o=>o.tg.along); w.__a0=me._a;
-        const res=JSON.parse(E(`(()=>{ probeRows=__probe; vehicles.clear(); prof=null; buildProfile();
+        // The archive supplies the same two inputs as the client: area probes and own-line history.
+        let lo=0,hi=rows.length;
+        while(lo<hi){const m=(lo+hi)>>1; if(rows[m]._av<=T) lo=m+1; else hi=m;}
+        const window=E(`probeWindow(${T})`), historyStart=T-E("HISTORY_MIN")*60000;
+        const probe=[], own=[];
+        for(let i=lo-1;i>=0;i--){
+          const row=rows[i];
+          if(row._av<historyStart) break;
+          if(row._t>=window.from && row._t<=Math.min(T,window.to)) probe.push(row);
+          if(String(row._line)===String(REF) && row._t>=historyStart && row._t<=T)
+            own.push({...row,id:i});
+        }
+        w.__own=own; w.__probe=probe; w.__q=ahead.map(o=>o.tg.along); w.__a0=me._a;
+        const res=JSON.parse(E(`(()=>{ probeRows=__probe; vehicles.clear(); newestMs=null; strideNewestMs=null;
+           merge(__own); prof=null; buildProfile();
           const m=__q.map(x=>travelTime(__a0,x).t), cov=__q.map(x=>runTime(__a0,x).probe);
           const P=prof; prof=null; const plan=__q.map(x=>travelTime(__a0,x).t); prof=P;
           return JSON.stringify({m,plan,cov,p:prof.pace.map(x=>+x.toFixed(3)),q:prof.conf.map(c=>c>=ASM.minConf?1:0).join("")}); })()`));

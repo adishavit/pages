@@ -24,4 +24,4 @@ setTimeout(()=>{
   console.log("traffic:",JSON.stringify(d.getElementById("traffic").textContent.trim()),"| lineHint shown:",d.getElementById("lineHint").style.display!=="none");
   const sd=d.querySelector("#stripIn .sd:not(.mine)"); console.log("sd role:",sd.getAttribute("role"),sd.getAttribute("aria-label"));
   sd.dispatchEvent(new w.MouseEvent("click",{bubbles:true,detail:0})); console.log("AT click set stop:",w.eval("MY_STOP")===sd.dataset.code);
-  console.log("errors:",w.eval("LOG").filter(l=>/JS error|Unhandled/.test(l))); process.exit(0);},2500);
+  require("./finish")(w.eval("LOG").filter(l=>/JS error|Unhandled/.test(l)));},2500);

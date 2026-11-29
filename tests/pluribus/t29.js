@@ -22,4 +22,4 @@ const w=dom.window,t=id=>(w.document.getElementById(id)||{textContent:"(removed)
 setTimeout(()=>{console.log("STATUS:",t("status")); console.log("HERO:",t("heroStop"),"|",t("heroMin"),"|",t("heroTxt"),"|",t("heroNext"));
  console.log("BUSES:",t("buses")); console.log("expected tomorrow at Karliback:",new Date(tmrFirst+446000).toLocaleTimeString("he-IL",{timeZone:"Asia/Jerusalem",hour:"2-digit",minute:"2-digit"}));
  const want=new Date(tmrFirst+446000).toLocaleTimeString("he-IL",{timeZone:"Asia/Jerusalem",hour:"2-digit",minute:"2-digit"}), FAIL=t("hero").includes(want)?[]:["hero does not show tomorrow's first bus "+want];
- console.log("strip buses:",w.document.querySelectorAll(".sbus").length); console.log("ERRORS:",JSON.stringify(w.eval("LOG").filter(l=>/JS error|Unhandled/.test(l)).concat(FAIL))); process.exit(0);},2000);
+ console.log("strip buses:",w.document.querySelectorAll(".sbus").length); require("./finish")(w.eval("LOG").filter(l=>/JS error|Unhandled/.test(l)).concat(FAIL));},2000);

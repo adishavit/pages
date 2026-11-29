@@ -45,4 +45,4 @@ const FAIL=[]; (async()=>{await new Promise(r=>setTimeout(r,3000));
  const x8=16+343*w.eval("SX(7)")/100; ev("pointerdown",x8+3); await sleep(80); ev("pointerup",x8+3); await sleep(50);
  const c8=w.eval("stops[7].code"), tapOk=[w.eval("MY_STOP"),w.eval("TO_STOP")].includes(c8); if(!tapOk) FAIL.push("tap on station 8 did not select it"); console.log("tap near station 8 -> from",w.eval("MY_STOP"),"to",w.eval("TO_STOP"),"(expect",c8,"in one)",tapOk?"OK":"FAIL");
  ev("pointerdown",x8); ev("pointermove",x8+60); ev("pointerup",x8+60); await sleep(50); console.log("slide is not a tap -> still",w.eval("MY_STOP"));
- console.log("ERRORS:",JSON.stringify(w.eval("LOG").filter(l=>/JS error|Unhandled/.test(l)).concat(FAIL)));process.exit(0);})();
+ require("./finish")(w.eval("LOG").filter(l=>/JS error|Unhandled/.test(l)).concat(FAIL));})();

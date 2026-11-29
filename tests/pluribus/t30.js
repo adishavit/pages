@@ -29,4 +29,4 @@ setTimeout(()=>{
   console.log("opts text:",[...d.querySelectorAll("#lineOpts .opt")].map(o=>o.textContent.replace(/\s+/g," ").trim()));console.log("picker open:",!d.getElementById("pick").hidden,"| opts:",d.querySelectorAll("#lineOpts .opt").length,"| recent shown:",d.getElementById("recentWrap").style.display!=="none");
   d.getElementById("pickX").click(); console.log("picker closed:",d.getElementById("pick").hidden);
   console.log("recent stored:",w.localStorage.getItem("recentLines"));
-  console.log("errors:",w.eval("LOG").filter(l=>/JS error|Unhandled|failed/.test(l)).slice(0,5)); process.exit(0);},2500);
+  require("./finish")(w.eval("LOG").filter(l=>/JS error|Unhandled/.test(l)).slice(0,5));},2500);

@@ -1,0 +1,58 @@
+// Run the real timetable, pagination, prediction and refresh functions with controlled feeds.
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const { JSDOM } = require("jsdom");
+const html = fs.readFileSync(path.join(__dirname, "../../pluribus/index.html"), "utf8");
+const dom = new JSDOM(html.slice(0, html.indexOf("// ---------- start ----------")) + "</script>", {
+  url: "https://example.org/?line=484&ref=19094", runScripts: "dangerously", pretendToBeVisual: true
+});
+const w = dom.window;
+const run = code => w.eval(code);
+async function check() {
+  const offsets = [];
+  w.page = async (_, url) => {
+    const offset = Number(new URL(url).searchParams.get("offset"));
+    offsets.push(offset);
+    return [{id:1},{id:2},{id:3}].slice(offset,offset+2);
+  };
+  run("getJSON=window.page");
+  assert.equal((await run('getPages("positions","https://example.org/?limit=2")')).length, 3);
+  assert.deepEqual(offsets, [0,2]);
+
+  run('getPages=async(label,url)=>{ if(label!=="routes") throw Error("unexpected lookup"); return []; }; useBuiltin();');
+  assert.equal(await run("loadLine()"), false);
+  assert.equal(run("rides.length"), 0);
+  assert.match(run("LINE_FAIL"), /today/);
+  const boarding = run("stops[0].code");
+  run('getPages=async(label)=>label==="routes"?[{id:2,line_ref:19095}]:label==="rides"?[{id:4,start_time:new Date().toISOString()}]:[];');
+  assert.equal(await run("loadLine(19095)"), false);
+  assert.equal(run("REF"),19094);
+  assert.equal(run("stops[0].code"),boarding);
+
+  run('prof={C:100,n:10,pace:Array(10).fill(0.1),conf:[1,...Array(9).fill(0)]}');
+  assert.equal(run("runTime(0,1000).probe"),false);
+  assert.equal(run("runTime(0,100).probe"),true);
+  run('methodPreds=()=>({traffic:Date.now()+600000,ETA:Date.now()+120000}); methodRank=()=>["ETA","traffic"];');
+  assert.equal(run("rankedPrediction({},{}).src"),"ETA");
+
+  // A physical bus reported through both feeds contributes one pair and one vehicle.
+  run(`setRoute([[32,34],[32,34.05]]);
+    stops=[{along:0,off:0},{along:routeLen(),off:400}];
+    probeRows=[0,1].map(i=>({id:i,lat:32,lon:34.01+i*.005,
+      recorded_at_time:new Date(Date.now()-(1-i)*60000).toISOString(),siri_ride__vehicle_ref:"42"}));
+    merge(probeRows); buildProfile();`);
+  assert.equal(run("prof.veh"),1);
+  assert.equal(run("prof.obs"),1);
+
+  run(`render=()=>{}; fetchStride=async()=>[{...probeRows[0],id:99,siri_ride__vehicle_ref:"fast"}];
+    fetchLive=()=>new Promise(resolve=>window.releaseRelay=resolve);
+    refresh.backfill=true; detectPasses=()=>{}; recordPredictions=()=>{};`);
+  const refreshing = run("refresh()");
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(run('vehicles.has("fast")'),true);
+  w.releaseRelay([]);
+  await refreshing;
+  require("./finish")([]);
+}
+check().catch(error=>{ console.error(error); process.exit(1); });

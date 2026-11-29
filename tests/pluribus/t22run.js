@@ -41,4 +41,4 @@ const w=dom.window,d=w.document,txt=id=>d.getElementById(id).textContent.replace
  console.log("LINE: pieces",q("#stripIn .sl").length,"jam(striped)",q(".sl.jam").length,"slow",q(".sl.slow").length,"past",q(".sl.past").length);
  console.log("DOTS past/next/mine:",q(".sd.past").length,q(".sd.next").length,q(".sd.mine").length,"| focus bus:",q(".sbus.focus").map(e=>e.id).join(","));
  console.log("MAP trail lines:",w.eval("trailLayer.getLayers().length"),"pts:",w.eval("trailLayer.getLayers().map(l=>l.getLatLngs().length).join(',')"));
- console.log("ERRORS:",w.eval("LOG").filter(l=>/JS error|Unhandled/.test(l)));process.exit(0);})();
+ require("./finish")(w.eval("LOG").filter(l=>/JS error|Unhandled/.test(l)));})();

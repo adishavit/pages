@@ -318,7 +318,7 @@ details#diag{margin-top:16px;border-top:1px solid var(--line);padding-top:10px}
       <select id="mapStyle" style="font:inherit;padding:8px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--fg);max-width:100%"></select>
       <label id="alignRow" style="display:none;gap:8px;align-items:center;margin-top:10px;font-size:14px"><input type="checkbox" id="alignFacing"> Line up facing stops (out-and-back loop lines)</label>
       <h3>About</h3>
-      <div class="mut" style="font-size:12px">Positions: <b>green</b> = live (~1 min old), <b>red</b> = recent (a few minutes old), <b>grey</b> = no recent update, dashed = estimate. ETAs are the operator's own predictions. Delays compare with today's timetable.</div>
+      <div class="mut" style="font-size:12px">Positions: <b>green</b> = live (~1 min old), <b>red</b> = recent (a few minutes old), <b>grey</b> = no recent update, dashed = estimate. Arrival times may come from the operator, traffic measurements, recent bus speed, or the timetable. Delays compare with today's timetable.</div>
       <details id="diag" hidden><summary>Diagnostics</summary>
       <h3>Version</h3>
       <div id="ver" class="mut" style="font-size:12px"></div>
@@ -344,7 +344,7 @@ setTimeout(function(){ if(window.__appStarted) return; var d=document.createElem
 <script>if(!window.L)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <script>
 "use strict";
-const VERSION="v215"; window.__appStarted=true;
+const VERSION="v216"; window.__appStarted=true;
 const PAGE_LOADED=Date.now();
 // ---------- debug log ----------
 const LOG=[];
@@ -418,6 +418,19 @@ async function getJSON(label,url,ms=TIMEOUT_MS,wantArray=true,headers={}){
   }finally{clearTimeout(t);ACTIVE.delete(c);}
 }
 
+async function getPages(label,url){
+  const size=Number(new URL(url).searchParams.get("limit"));
+  if(!(size>0)) throw new Error("Pagination requires a positive limit");
+  const rows=[], seen=new Set();
+  for(let offset=0;;offset+=size){
+    const page=await getJSON(label,offset?url+"&offset="+offset:url);
+    if(page.length===size && seen.has(page[0].id)) throw new Error(label+": repeated page");
+    if(page.length===size) seen.add(page[0].id);
+    rows.push(...page);
+    if(page.length<size) return rows;
+  }
+}
+
 // ---------- line data ----------
 // stop: {seq,name,city,lat,lon,code,off (s from ride start),along}
 let stops=[], routeOpts=[], route=null, rides=[], title={num:LINE,from:"",to:""};
@@ -434,68 +447,49 @@ function useBuiltin(){
 }
 const todayIL=()=>new Date().toLocaleDateString("sv",{timeZone:TZ});
 const dayIL=k=>new Date(Date.now()+k*86400000).toLocaleDateString("sv",{timeZone:TZ});
-// Open Bus publishes each day's timetable some time after midnight. Until then, use the most recent comparable day
-// (Sun–Thu: latest earlier Sun–Thu; Fri/Sat: same day last week), times shifted to today.
-let ttDate=null, ttShift=0;
-function fallbackDays(){ const wd=new Date(todayIL()+"T12:00:00Z").getUTCDay();   // 0 Sun … 6 Sat
-  if(wd===5||wd===6) return [7];
-  const out=[]; for(let k=1;k<=7;k++){ const w=(wd-k+7)%7; if(w<=4) out.push(k); } return out; }
+let ttDate=null;
 const jnum=j=>String(j||"").split("_")[0];       // journey ref without its date suffix
-let NEXT_DAY="";   // set when today has no service and the timetable is the next service day's
 let LINE_FAIL="", lineRetry=0, lineRetryT=null;   // timetable lookup failed (Stride slow/down): retry with backoff
 const routesUrl=(d,line=LINE)=>`${API}/gtfs_routes/list?route_short_name=${encodeURIComponent(line)}&date_from=${d}&date_to=${d}&limit=50`;
 function step(t){ if(!stops.length){ const h=$("heroTxt"); h.textContent=t; h.classList.add("msg"); } else if(switching) toast(t); }
-async function loadLine(){
-  if(REF===19094) useBuiltin();
-  LINE_FAIL="";
-  const d=todayIL(); ttDate=d; ttShift=0;
+async function loadLine(requestedRef=REF){
+  const generation=DIR_GEN, d=todayIL();
+  let candidateRef=requestedRef;
   try{
     step("Finding line "+LINE+"…");
-    let rt=await getJSON("routes",routesUrl(d));
-    if(!rt.length){ for(const k of fallbackDays()){ const dd=dayIL(-k);
-        rt=await getJSON("routes-"+dd,routesUrl(dd));
-        if(rt.length){ ttDate=dd; ttShift=k; log(`no timetable for ${d} yet: using ${dd}, shifted ${k} day(s)`); break; } } }
-    // no service today (e.g. Shabbat): use the next day that has it, with its real times (shown with the day name)
-    NEXT_DAY="";
-    if(!rt.length){ for(let k=1;k<=3;k++){ const dd=dayIL(k), ra=await routesAhead(k); rt=ra.rt;
-        if(rt.length){ ttDate=dd; ttShift=ra.shift/86400000; NEXT_DAY=new Date(Date.now()+k*86400000).toLocaleDateString("en-GB",{weekday:"short",timeZone:TZ}); log(`no service today: next on ${dd}`); break; } } }
-    routeOpts=rt;
-    if(!REF){   // no direction/route chosen: if this number means several different lines, don't guess
-      const lines=new Set(rt.map(r=>r.route_mkt||r.agency_name)), rec=recentLines().find(x=>String(x.line)===String(LINE)&&rt.some(r=>String(r.line_ref)===String(x.ref)));
-      if(rec) REF=+rec.ref;
-      else if(lines.size>1){ log(`line ${LINE}: ${rt.length} routes in ${lines.size} lines, asking`); title={num:LINE,from:"",to:""};
-        pickOpts=rt; renderLineOpts(); openPicker(true); $("heroTxt").textContent=`Several lines are numbered ${LINE}: choose yours above.`; return; } }
-    route=rt.find(r=>r.line_ref===REF)||(!REF?rt[0]:null);
-    if(!route){ log(`line_ref ${REF} not in today's routes for ${LINE}`); renderLineOpts(); return; }
-    REF=route.line_ref;
+    const options=await getPages("routes",routesUrl(d));
+    if(genStale(generation)) return false;
+    if(!options.length) throw new Error("No published timetable for today");
+    if(!candidateRef){
+      const recent=recentLines().find(x=>String(x.line)===String(LINE)&&options.some(r=>String(r.line_ref)===String(x.ref)));
+      if(recent) candidateRef=+recent.ref;
+      else if(new Set(options.map(r=>r.route_mkt||r.agency_name)).size>1){
+        routeOpts=options; openPicker(true); $("heroTxt").textContent="Choose your line above."; return false;
+      }
+    }
+    const candidate=options.find(r=>r.line_ref===candidateRef)||(!candidateRef&&options[0]);
+    if(!candidate) throw new Error("Direction missing from today's timetable");
     step("Loading timetable…");
-    rides=(await getJSON("rides",`${API}/gtfs_rides/list?gtfs_route_id=${route.id}&limit=200`)).sort((a,b)=>Date.parse(a.start_time)-Date.parse(b.start_time));
-    if(ttShift){ const sh=t=>t?new Date(Date.parse(t)+ttShift*86400000).toISOString():t; rides=rides.map(r=>({...r,start_time:sh(r.start_time),end_time:sh(r.end_time)})); }
-    // Open Bus may publish a day's trips before their times (seen 2026-11-25 06:30: all start_time null) -> use an earlier day
-    const timed=x=>x.some(r=>Number.isFinite(Date.parse(r.start_time)));
-    if(rides.length&&!timed(rides)&&!ttShift){
-      log(`today's timetable has no times yet (${rides.length} trips): using an earlier day`);
-      for(const k of fallbackDays()){ const dd=dayIL(-k);
-        const r2=(await getJSON("routes-"+dd,routesUrl(dd))).find(r=>r.line_ref===REF); if(!r2) continue;
-        const rd=await getJSON("rides-"+dd,`${API}/gtfs_rides/list?gtfs_route_id=${r2.id}&limit=200`); if(!timed(rd)) continue;
-        const sh=t=>t?new Date(Date.parse(t)+k*86400000).toISOString():t;
-        rides=rd.map(r=>({...r,start_time:sh(r.start_time),end_time:sh(r.end_time)})).sort((a,b)=>Date.parse(a.start_time)-Date.parse(b.start_time));
-        route=r2; ttDate=dd; ttShift=k; log(`using ${dd}'s timetable, shifted ${k} day(s)`); break; } }
+    let trips=(await getPages("rides",`${API}/gtfs_rides/list?gtfs_route_id=${candidate.id}&limit=200`))
+      .filter(r=>Number.isFinite(Date.parse(r.start_time))).sort((a,b)=>Date.parse(a.start_time)-Date.parse(b.start_time));
+    if(!trips.length) throw new Error("No published departure times");
     // just after midnight, the evening's last trips belong to yesterday's timetable (times like 24:30): add those
     // that started in the last 4 hours
-    if(!ttShift&&!NEXT_DAY&&+new Date().toLocaleString("en-GB",{hour:"2-digit",hour12:false,timeZone:TZ})<4){ try{
-      const dd=dayIL(-1), r0=(await getJSON("routes-"+dd,routesUrl(dd))).find(r=>r.line_ref===REF);
-      if(r0){ const have=new Set(rides.map(x=>x.id)), cut=Date.now()-4*3600000;
-        const late=(await getJSON("rides-"+dd,`${API}/gtfs_rides/list?gtfs_route_id=${r0.id}&limit=200`)).filter(x=>!have.has(x.id)&&Date.parse(x.start_time)>=cut);
-        if(late.length){ rides=rides.concat(late).sort((a,b)=>Date.parse(a.start_time)-Date.parse(b.start_time)); log(`after midnight: +${late.length} trips from ${dd}`); } }
+    if(+new Date().toLocaleString("en-GB",{hour:"2-digit",hour12:false,timeZone:TZ})<4){ try{
+      const dd=dayIL(-1), r0=(await getPages("routes-"+dd,routesUrl(dd))).find(r=>r.line_ref===candidate.line_ref);
+      if(r0){ const have=new Set(trips.map(x=>x.id)), cut=Date.now()-4*3600000;
+        const late=(await getPages("rides-"+dd,`${API}/gtfs_rides/list?gtfs_route_id=${r0.id}&limit=200`)).filter(x=>!have.has(x.id)&&Date.parse(x.start_time)>=cut);
+        if(late.length){ trips=trips.concat(late).sort((a,b)=>Date.parse(a.start_time)-Date.parse(b.start_time)); log(`after midnight: +${late.length} trips from ${dd}`); } }
     }catch(e){ log("yesterday's late trips: "+e.message); } }
-    log(`rides today: ${rides.length}`);
-    if(!rides.length){ renderLineOpts(); return; }
-    const ref=rides[Math.floor(rides.length/2)];   // a mid-day ride as the timing reference
+    const ref=trips[Math.floor(trips.length/2)];   // a mid-day ride as the timing reference
     step("Loading stops…");
-    const rs=(await getJSON("stops",`${API}/gtfs_ride_stops/list?gtfs_ride_ids=${ref.id}&limit=200`)).sort((a,b)=>a.stop_sequence-b.stop_sequence);
+    const rs=(await getPages("stops",`${API}/gtfs_ride_stops/list?gtfs_ride_ids=${ref.id}&limit=200`)).sort((a,b)=>a.stop_sequence-b.stop_sequence);
     const ok=rs.filter(r=>Number.isFinite(r.gtfs_stop__lat)&&Number.isFinite(r.gtfs_stop__lon));
-    if(ok.length>1){
+    if(ok.length<2) throw new Error("No published stops");
+    if(genStale(generation)) return false;
+    {
+      REF=candidate.line_ref; route=candidate; routeOpts=options; rides=trips; ttDate=d; LINE_FAIL="";
+
       const st0=Date.parse(ok[0].arrival_time)||Date.parse(ref.start_time);   // offsets from the first stop
       stops=ok.map(r=>({seq:r.stop_sequence,name:r.gtfs_stop__name,city:r.gtfs_stop__city,lat:r.gtfs_stop__lat,lon:r.gtfs_stop__lon,code:String(r.gtfs_stop__code),pu:r.pickup_type,dof:r.drop_off_type,   // 1 = no boarding / no getting off here (timetable)
         off:Math.round((Date.parse(r.arrival_time)-st0)/1000)}));
@@ -505,10 +499,13 @@ async function loadLine(){
         title={num:route.route_short_name||LINE,from:same?shortName(ok[0].gtfs_stop__name||c0):c0,to:same?shortName(ok[ok.length-1].gtfs_stop__name||c1):c1,city:same?c0:"",loop}; }
       log(`stops: ${stops.length} (timing from ride ${ref.id})`);
     }
-  }catch(e){ log("line lookup failed: "+e.message+(stops.length?" (using built-in stops)":"")); LINE_FAIL=e.message; }
-  renderLineOpts();
-  if(LINE_FAIL&&!rides.length) scheduleLineRetry(); else lineRetry=0;
-  if(rides.length) loadTwins();
+  }catch(e){
+    if(genStale(generation)) return false;
+    log("Timetable: "+e.message);
+    if(!switching){ LINE_FAIL=e.message; scheduleLineRetry(); }
+    return false;
+  }
+  lineRetry=0; renderLineOpts(); return true;
 }
 // "Twins": the same line entered as several routes that differ only by hours (seen on 863: "direction" 1 runs
 // 06:00–10:45, "direction" 2 11:00–22:45, same stops in the same order). They are one line: their timetables are joined
@@ -523,13 +520,13 @@ async function loadTwins(){
   if(!cand.length) return;
   const add=[], g=DIR_GEN;
   for(const r of cand){ try{
-    const rd=(await getJSON("rides-twin",`${API}/gtfs_rides/list?gtfs_route_id=${r.id}&limit=200`)).filter(x=>Number.isFinite(Date.parse(x.start_time)));
+    const rd=(await getPages("rides-twin",`${API}/gtfs_rides/list?gtfs_route_id=${r.id}&limit=200`)).filter(x=>Number.isFinite(Date.parse(x.start_time)));
     if(!rd.length) continue;
-    const rs=(await getJSON("stops-twin",`${API}/gtfs_ride_stops/list?gtfs_ride_ids=${rd[Math.floor(rd.length/2)].id}&limit=200`))
+    const rs=(await getPages("stops-twin",`${API}/gtfs_ride_stops/list?gtfs_ride_ids=${rd[Math.floor(rd.length/2)].id}&limit=200`))
       .filter(x=>Number.isFinite(x.gtfs_stop__lat)&&Number.isFinite(x.gtfs_stop__lon)).sort((a,b)=>a.stop_sequence-b.stop_sequence);
     if(rs.map(x=>String(x.gtfs_stop__code)).join(",")!==codes){ log(`route ${r.line_ref}: same ends, different stops: kept apart`); continue; }
-    const sh=t=>t&&ttShift?new Date(Date.parse(t)+ttShift*86400000).toISOString():t;
-    TWINS.push(r); add.push(...rd.map(x=>({...x,start_time:sh(x.start_time),end_time:sh(x.end_time)})));
+    if(genStale(g)) return;
+    TWINS.push(r); add.push(...rd);
     log(`route ${r.line_ref} (dir ${r.route_direction}) has the same stops: joined, +${rd.length} trips`);
   }catch(e){ log("twin check failed: "+e.message); } }
   if(!add.length||genStale(g)) return;
@@ -538,7 +535,7 @@ async function loadTwins(){
 }
 function scheduleLineRetry(){ clearTimeout(lineRetryT);
   const ms=Math.min(120000,15000*2**lineRetry++); log(`timetable retry in ${ms/1000}s`);
-  lineRetryT=setTimeout(async()=>{ await loadLine(); if(rides.length){ log("timetable loaded on retry"); setUrl(); drawStops(); renderTitle(); render(); loadRoad(); } else render(); },ms); }
+  lineRetryT=setTimeout(async()=>{ if(await loadLine()){ loadTwins(); log("timetable loaded on retry"); setUrl(); drawStops(); renderTitle(); render(); loadRoad(); } else render(); },ms); }
 function dirOptions(){ // same marketing number, other direction(s)
   if(!route) return [];
   const refs=lineRefs(); return routeOpts.filter(r=>!refs.includes(r.line_ref)&&r.route_mkt===route.route_mkt&&r.agency_name===route.agency_name);
@@ -563,20 +560,21 @@ let DIR_GEN=0; const genStale=g=>g!==DIR_GEN;
 async function switchDirInPlace(ref){
   if(switching){ toast("Still switching…"); return; } switching=true;
   try{
-    const prevRef=REF; REF=+ref; DIR_GEN++; abortStale(); probeBusy=false; loadTracedRoad.busy=false;
-    await loadLine();
-    if(!stops.length){ REF=prevRef; throw new Error("no timetable"); }
+    clearTimeout(lineRetryT); clearTimeout(timer); DIR_GEN++; abortStale(); probeBusy=false; loadTracedRoad.busy=false;
+    if(!await loadLine(+ref)){ toast("Direction unavailable. Keeping current direction."); return; }
+    TWINS=[];
     MY_STOP=load("mystop:"+LINE+":"+REF)||""; TO_STOP=load("tostop:"+LINE+":"+REF)||""; SEL_BUS=null; CARD_OPEN=false;
     for(const m of [vehicles,rideStart,vehTrip,liveEta]) m.clear(); newestMs=null; strideNewestMs=null; liveTurn=0; liveRetryAt=0;
     predLog.clear(); passed.clear(); tomorrow=null; lastModel=[]; refresh.backfill=false; loadAcc();
     prof=null; sectionSig=""; probeRows=[]; probeAt=0; zoneStops=[]; zoneAlong=[];
     road=null; roadFailed=false;
-    await loadRoad();                       // cached road: instant; else fetched (drawStops runs inside)
+    setUrl(); drawStops(); render();
+    await loadRoad();
     probeState="off"; restoreSavedProf();   // this direction's last picture at once (if recent); the sweep shows while waiting
-    setUrl(); drawStops(); renderTitle(); render(); loadStopZones(); fetchProbes(); if(!inFlight) refresh();
+    render(); loadTwins(); loadStopZones(); fetchProbes();
     log(`switched to line_ref ${REF} in place`);
   }catch(e){ log("in-place switch failed ("+e.message+"): reloading"); switchTo(ref,LINE); }
-  finally{ switching=false; } }
+  finally{ switching=false; if(!inFlight) refresh(); } }
 function switchTo(ref,line){   // keep the map where it is across the reload; the new line then glides into view
   try{ if(HAVE_MAP){ const c=map.getCenter(); sessionStorage.setItem("mapView",JSON.stringify({lat:c.lat,lng:c.lng,z:map.getZoom()})); } }catch(_){}
   const p=new URLSearchParams();p.set("line",line||LINE);p.set("ref",ref);
@@ -885,24 +883,17 @@ async function loadRoad(){
 }
 
 // ---------- next service day (when today's buses are done) ----------
-// routes for day k ahead (k>=1). Stride holds a day's timetable only from that day on, so for future days use the same
-// weekday a week earlier and shift its times by 7 days. -> {rt, shift(ms)}
-async function routesAhead(k){
-  let rt=await getJSON("routes+"+k,routesUrl(dayIL(k)));
-  if(rt.length) return {rt,shift:0};
-  rt=await getJSON("routes"+(k-7),routesUrl(dayIL(k-7)));
-  return {rt,shift:7*86400000}; }
 let tomorrow=null;   // {first: ms of first departure, rides:[ms...]} or {none:true}
 async function loadTomorrow(){
   if(tomorrow||!REF) return; tomorrow={loading:true}; const g=DIR_GEN;
   try{
     // the next day with service: tomorrow, or up to 3 days ahead (Friday evening -> Saturday night / Sunday)
-    for(let k=1;k<=3;k++){ const {rt,shift}=await routesAhead(k);
+    for(let k=1;k<=3;k++){ const rt=await getPages("routes+"+k,routesUrl(dayIL(k)));
       const refs=lineRefs(), rr=rt.filter(x=>refs.includes(x.line_ref)); if(!rr.length) continue;
-      const rs=[]; for(const r of rr) rs.push(...(await getJSON("rides+"+k,`${API}/gtfs_rides/list?gtfs_route_id=${r.id}&limit=200`)).map(x=>Date.parse(x.start_time)+shift).filter(Number.isFinite));
+      const rs=[]; for(const r of rr) rs.push(...(await getPages("rides+"+k,`${API}/gtfs_rides/list?gtfs_route_id=${r.id}&limit=200`)).map(x=>Date.parse(x.start_time)).filter(Number.isFinite));
       rs.sort((a,b)=>a-b); if(genStale(g)) return;
       if(rs.length){ tomorrow={first:rs[0],rides:rs,k,day:new Date(Date.now()+k*86400000).toLocaleDateString("en-GB",{weekday:"short",timeZone:TZ})}; break; } }
-    if(tomorrow.loading) tomorrow={none:true};
+    if(!genStale(g)&&tomorrow?.loading) tomorrow={none:true};
   }catch(e){ if(genStale(g)) return; log("tomorrow lookup failed: "+e.message); tomorrow=null; }
   if(genStale(g)) return; render();
 }
@@ -966,9 +957,9 @@ let refreshErr="", inFlight=false, timer=null, lastRun=0, nextAt=0, okCount=0, f
 
 function q(from,to,ref=REF){return `${API}/siri_vehicle_locations/list?siri_routes__line_ref=${ref}&recorded_at_time_from=${encodeURIComponent(new Date(from).toISOString())}&recorded_at_time_to=${encodeURIComponent(new Date(to).toISOString())}&limit=${LIMIT}`;}
 // Stride filters by one route id: a line made of several routes (TWINS) needs one query each
-async function strideGet(label,from,to){ const refs=lineRefs(); if(refs.length===1) return getJSON(label,q(from,to));
-  const r=await Promise.allSettled(refs.map((x,i)=>getJSON(label+(i?"/"+x:""),q(from,to,x))));
-  if(r.every(z=>z.status==="rejected")) throw r[0].reason; return r.flatMap(z=>z.status==="fulfilled"?z.value:[]); }
+async function strideGet(label,from,to){ const refs=lineRefs(); if(refs.length===1) return getPages(label,q(from,to));
+  const pages=await Promise.all(refs.map((x,i)=>getPages(label+(i?"/"+x:""),q(from,to,x))));
+  return pages.flat(); }
 async function fetchStride(){
   const now=Date.now(),to=now+5*60000;
   if(strideNewestMs) return strideGet("stride+",Math.max(strideNewestMs-60000,now-FIRST_WINDOW_MIN*60000),to);
@@ -987,11 +978,13 @@ function liveStopCode(){
   return others[Math.floor(turn/2)%others.length];
 }
 async function fetchLive(){
+  const generation=DIR_GEN;
   if(Date.now()<liveRetryAt) return null;
   const code=liveStopCode(); if(!code) return null;
   let d;
   try{ d=await getJSON(`live-${code}`,`${LIVE_BASE}/${code}`,25000,false,{Accept:"application/json"}); }
   catch(e){
+    if(genStale(generation)) return null;
     const lim=/HTTP 429/.test(e.message), blocked=/CORS|network/.test(e.message); liveFails++;
     if(lim||blocked||liveFails>=3){   // one-off server errors (e.g. curlbus 500 for one stop) just skip a turn
       liveState=lim?"rate-limited":blocked?"blocked":"error"; liveRetryAt=Date.now()+(lim?5:2)*60000;
@@ -999,6 +992,7 @@ async function fetchLive(){
     } else { if(liveState==="ok") liveState="ok-warn"; log(`live stop ${code} failed (${e.message}); keeping last data`); }
     return null;
   }
+  if(genStale(generation)) return null;
   const respMs=parseTs(d&&d.timestamp), best=new Map(); let total=0,noLoc=0;
   for(const sc in (d&&d.visits)||{}) for(const v of d.visits[sc]||[]){
     total++;
@@ -1135,7 +1129,7 @@ function atStopPoint(p){ return (Number.isFinite(p.ds)&&p.ds<=30)||(zoneAlong.le
 function probePairs(rows){
   const byV=new Map(), seen=new Set(), L=routeLen();
   for(const r of rows){const t=tms(r);if(!Number.isFinite(r.lat)||!Number.isFinite(r.lon)||!Number.isFinite(t))continue;
-    const v=String(r.siri_ride__vehicle_ref??r.siri_ride__id??"");if(!v)continue;const key=v+"|"+t;if(seen.has(key))continue;seen.add(key);
+    const v=String(r.siri_ride__vehicle_ref??r.siri_ride__id??"");if(!v)continue;const key=v+"|"+Math.round(t/1000);if(seen.has(key))continue;seen.add(key);
     if(!byV.has(v))byV.set(v,[]);byV.get(v).push({t,lat:r.lat,lon:r.lon,brg:r.bearing,ds:r.distance_from_siri_ride_stop_meters});}
   const out=[]; let veh=0, dwellPairs=0;
   for(let[vid,arr]of byV){
@@ -1183,7 +1177,7 @@ function profilePass(prev){
   for(let k=0;k<n;k++) plan[k]=planPace((k+.5)*C);
   const split=prev?prev.pace:plan;        // how to split a pair's time over its cells
   // our own buses' fixes (incl. live, ~1 min old) are probes too
-  const own=[]; for(const[ref,m]of vehicles) for(const[,f]of m) own.push({...f,siri_ride__vehicle_ref:"own:"+ref});
+  const own=[]; for(const[ref,m]of vehicles) for(const[,f]of m) own.push({...f,siri_ride__vehicle_ref:ref});
   const {pairs,veh,dwellPairs}=probePairs(probeRows.concat(own));
   // 1) split each pair's time over cells, proportional to planned time
   const obs=[]; let tRef=0;
@@ -1238,9 +1232,9 @@ function travelTime(a0,a1){ // seconds: running time from the profile (timetable
 }
 function runTime(a0,a1){
   if(!prof){ let t=0; for(let a=a0;a<a1;a+=100) t+=Math.min(100,a1-a)*planPace(a); return {t,probe:false}; }
-  const C=prof.C; let t=0,probe=false;
-  for(let k=Math.floor(a0/C);k<prof.n&&k*C<a1;k++){const ov=Math.min(a1,(k+1)*C)-Math.max(a0,k*C); if(ov<=0) continue; t+=ov*prof.pace[k]; if(prof.conf[k]>=ASM.minConf) probe=true;}
-  return {t,probe};
+  const C=prof.C; let t=0,measuredMetres=0;
+  for(let k=Math.floor(a0/C);k<prof.n&&k*C<a1;k++){const ov=Math.min(a1,(k+1)*C)-Math.max(a0,k*C); if(ov<=0) continue; t+=ov*prof.pace[k]; if(prof.conf[k]>=ASM.minConf) measuredMetres+=ov;}
+  return {t,probe:measuredMetres>=(a1-a0)/2};
 }
 function advance(a0,sec){ // where the bus is after sec seconds: runs at the profile speed, pauses at each station (DWELL rule)
   if(!prof) return a0;
@@ -1274,19 +1268,25 @@ function runName(r){ // plain words: "near X" when the jam's head is close to a 
   const mid=(r.a0+r.a1)/2; let i=0; while(i<stops.length-2&&stops[i+1].along<mid) i++;
   return `between ${shortName(stops[i].name)} and ${shortName(stops[i+1].name)}`;
 }
+function probeWindow(now){
+  const bucket=Math.floor(now/PROBE_MS)*PROBE_MS;
+  return {from:bucket-15*60000,to:bucket+PROBE_MS};
+}
 async function fetchProbes(){
   if(probeBusy||!sections.length||probeState==="disabled") return;
   probeBusy=true; probeAt=Date.now(); const g=DIR_GEN; updateLoading();
-  const B=Math.floor(Date.now()/PROBE_MS)*PROBE_MS;     // same window for every viewer -> shared relay cache
+  const window=probeWindow(Date.now());
   const iso=ms=>new Date(ms).toISOString().slice(0,16)+":00Z";
-  const from=iso(B-15*60000), to=iso(B+PROBE_MS);
+  const from=iso(window.from), to=iso(window.to);
   let all=[], outside=0, fails=0;
   const qOf=s=>`lat__greater_or_equal=${s.box[0].toFixed(5)}&lat__lower_or_equal=${s.box[1].toFixed(5)}&lon__greater_or_equal=${s.box[2].toFixed(5)}&lon__lower_or_equal=${s.box[3].toFixed(5)}&recorded_at_time_from=${from}&recorded_at_time_to=${to}&limit=1000`;
   const one=async s=>{
     let rows; const viaRelay=!probeDirect;
     try{rows=await getJSON(`probe-${s.i}`,viaRelay?`${LIVE_BASE}/stride/siri_vehicle_locations/list?${qOf(s)}`:`${API}/siri_vehicle_locations/list?${qOf(s)}`,30000,false);
       if(rows&&rows.compact) rows=rows.rows.map(([v,t,lat,lon,b,ds])=>({siri_ride__vehicle_ref:v,recorded_at_time:new Date(t*1000).toISOString(),lat,lon,bearing:b,distance_from_siri_ride_stop_meters:ds}));
-      if(!Array.isArray(rows)) throw new Error(`probe-${s.i}: unexpected reply`);}
+      if(!Array.isArray(rows)) throw new Error(`probe-${s.i}: unexpected reply`);
+      // Older deployed relays omit IDs and ignore offset. Re-read full boxes directly in ID order.
+      if(rows.length>=1000) rows=await getPages("probe-pages-"+s.i,`${API}/siri_vehicle_locations/list?${qOf(s)}`);}
     catch(e){ if(viaRelay&&/HTTP 40[04]/.test(e.message)){ if(!probeDirect){probeDirect=true;log("relay has no probe endpoint (update the relay) -> asking Stride directly");} return one(s);} fails++; return; }
     for(const r of rows) if(r.lat<s.box[0]-0.002||r.lat>s.box[1]+0.002||r.lon<s.box[2]-0.002||r.lon>s.box[3]+0.002) outside++;
     all=all.concat(rows);
@@ -1334,7 +1334,7 @@ function methodPreds(b,s){ // every method's prediction for bus b at stop s (ms)
   // physical floor: a bus with a position can't reach the stop sooner than its remaining distance at 90 km/h
   // (stops a timetable- or delay-based time from saying "now" for a bus that is still 30 km away)
   if(!b.stale&&Number.isFinite(s.along)&&s.along>b.along){ const floor=goT(b)+(s.along-b.along)/25*1000;
-    for(const k in out) if(out[k]<floor) out[k]=floor; }
+    for(const k in out) if(k!=="ETA"&&out[k]<floor) out[k]=floor; }
   return out;
 }
 // OUR estimate: congestion model (speeds of all buses on the way), else the bus's own recent speed
@@ -1345,10 +1345,14 @@ function altTxt(b,s,x){ if(!b) return "";
   return x.src!=="est"?oursTxt(ourPred(b,s),x.t):""; }
 function oursTxt(t,ref){ return t!=null&&(ref==null||Math.abs(t-ref)>=60000)?` · <span title="our congestion-model estimate">ours ~<b>${hm(t)}</b></span>`:""; }
 // selected bus at stop s: {t} (our estimate, else best method), "passed", or null
-function bestPred(b,s){ const o=ourPred(b,s); if(o!=null) return o; const mp=methodPreds(b,s), k=methodRank().find(m=>mp[m]!=null); return k?mp[k]:null; }
+function rankedPrediction(b,s){
+  const predictions=methodPreds(b,s);
+  const src=methodRank().find(k=>Number.isFinite(predictions[k]));
+  return src?{src,t:Math.max(Date.now(),predictions[src])}:null;
+}
+function bestPred(b,s){ return rankedPrediction(b,s)?.t??null; }
 function selAt(sb,s){ if(!sb||!s) return null; if(busNowAlong(sb)>=s.along-30) return "passed";
-  let t=bestPred(sb,s); if(t!=null) t=Math.max(Date.now(),t);
-  return t==null?null:{t}; }
+  return rankedPrediction(sb,s); }
 // waiting time until t: "now" / "N min" / "1 h 25 min" / the clock time once it's 2 h or more away
 function waitTxt(t,short){ const m=Math.max(0,Math.round((t-Date.now())/60000));
   if(m===0) return "now"; if(m<60) return short?m+"′":m+" min";
@@ -1498,11 +1502,10 @@ function myStopPredictions(model){
   const s=myStop(); if(!s) return [];
   const now=Date.now(), preds=[], seen=new Set();
   const pos=new Map(model.map(b=>[b.ref,b]));
-  const rank=methodRank();
   for(const b of model){                                      // buses with a position: congestion model, else best-ranked method
     if(b.stale||b.along>s.along-30) continue;                 // not past my stop as of its last fix
-    const mp=methodPreds(b,s); const m=mp.traffic!=null?"traffic":rank.find(k=>mp[k]!=null); if(!m) continue;
-    preds.push({t:Math.max(now,mp[m]),src:m,ref:b.ref}); seen.add(b.ref);
+    const prediction=rankedPrediction(b,s); if(!prediction) continue;
+    preds.push({...prediction,ref:b.ref}); seen.add(b.ref);
   }
   for(const[ref,m]of liveEta){const e=m.get(s.code), b=pos.get(ref);  // buses without a position (not moving yet)
     if(seen.has(ref)||(b&&!b.stale&&b.along>s.along+150)) continue;
@@ -1630,7 +1633,7 @@ function renderBoard(model){
   h+=`<div class="nowln"><span>now ${hm(now)}</span></div>`;
   if(here) h+=`<div class="brow"><div class="bmin">●</div><div class="binfo"><div><b>At your stop now</b> <span class="badge b-live">live</span></div><div class="mut">seen ${hm(tms(here.r))}</div></div></div>`;
   if(!p.length){const ns=nextServiceText();
-    if(LINE_FAIL&&!rides.length){ el.innerHTML=h+`<div class="card">Timetable server not responding. Retrying…</div>`; return; }
+    if(LINE_FAIL&&!rides.length){ el.innerHTML=h+`<div class="card">Timetable unavailable. Retrying…</div>`; return; }
     el.innerHTML=h+`<div class="card">No more ${esc(title.num)} buses today at <span class="rtl">${esc(s.name)}</span>.${ns?`<br>${ns}`:""}</div>`;return;}
   // buses on a later day (e.g. after Shabbat) get a day heading, so their times aren't read as today's
   const dkey=t=>new Date(t).toLocaleDateString("sv",{timeZone:TZ}); let lastDay=dkey(now);
@@ -1672,18 +1675,18 @@ function renderHero(model){
   if(sb&&(s||ts)){   // a bus is selected: every number is about it; "--" once it has passed
     const bus=`<b>${esc(title.num)}${sb.start!=null?" "+hm(sb.start):""}</b>`;
     const aF=selAt(sb,s), aT=selAt(sb,ts);
-    if(s&&aF&&aF!=="passed") return set(waitTxt(aF.t),{html:`to ${sn(s)}`},`${bus} · ${hm(aF.t)}`,"","on",{ref:sb.ref},aT&&aT!=="passed"?at(ts,aT.t):"");
-    if(ts&&aT&&aT!=="passed") return set(waitTxt(aT.t),{html:`to ${sn(ts)}`},`${bus} · ${hm(aT.t)}`,"","to",{ref:sb.ref});
+    if(s&&aF&&aF!=="passed") return set(waitTxt(aF.t),{html:`to ${sn(s)}`},`${bus} · ${hm(aF.t)} · ${METHODS[aF.src]}`,"","on",{ref:sb.ref},aT&&aT!=="passed"?at(ts,aT.t):"");
+    if(ts&&aT&&aT!=="passed") return set(waitTxt(aT.t),{html:`to ${sn(ts)}`},`${bus} · ${hm(aT.t)} · ${METHODS[aT.src]}`,"","to",{ref:sb.ref});
     if(aF==="passed"&&(!ts||aT==="passed")) return set("--",{html:`${bus} passed ${sn(ts||s)}`,msg:1},"","","off");
   }
+  if(!s&&LINE_FAIL&&!stops.length) return set("–",{html:"Timetable unavailable. Retrying…",msg:1},"","","off");
   if(!s) return set("–",{html:"👆 <b>Tap your station</b> on the line above",msg:1},"","","off");
   const p=myStopPredictions(model);
   if(!p.length){ const loading=(refreshErr||!rides.length)&&!lastModel.length;
-    return set("–",{html:LINE_FAIL&&!rides.length?`Timetable server not responding. Retrying…`:loading?`Loading…`:`No more ${esc(title.num)} buses today at ${sn(s)}.`,msg:1},"",
+    return set("–",{html:LINE_FAIL&&!rides.length?`Timetable unavailable. Retrying…`:loading?`Loading…`:`No more ${esc(title.num)} buses today at ${sn(s)}.`,msg:1},"",
       loading?"":`<div>${nextServiceText()}</div>`,"off"); }
-  const far=NEXT_DAY&&p[0].t>Date.now()+12*3600000;
   const nb0=p[0].ref&&model.find(b=>b.ref===p[0].ref);
-  const line=[(NEXT_DAY?"No service today · ":"")+(far?NEXT_DAY+" ":"")+hm(p[0].t)+(p[0].src==="tt"?" scheduled":"")+altTxt(nb0,s,p[0]),
+  const line=[hm(p[0].t)+" · "+METHODS[p[0].src]+altTxt(nb0,s,p[0]),
               p.slice(1,3).length?"then "+p.slice(1,3).map(x=>hm(x.t)).join(", "):""].filter(Boolean).join(" · ");
   // a bus that passed my stop in the last 10 minutes
   const ps=passedMyStop(), g=[...ps].reverse().find(x=>!x.before), gb=ps[ps.length-1], ago=g?Math.round((Date.now()-g.t)/60000):null;
@@ -1692,10 +1695,10 @@ function renderHero(model){
   // estimated arrival at the getting-off stop for the next bus: live methods if it has a position, else the timetable gap
   let arr="";
   if(ts&&ts.along>s.along){ const nb=p[0].ref&&model.find(b=>b.ref===p[0].ref); let ta=null;
-    if(nb&&!nb.stale){ ta=ourPred(nb,ts); if(ta==null){ const mp=methodPreds(nb,ts), mk=methodRank().find(k=>mp[k]!=null); if(mk) ta=mp[mk]; } }
+    if(nb&&!nb.stale){ ta=bestPred(nb,ts); }
     if(ta==null&&Number.isFinite(ts.off)&&Number.isFinite(s.off)) ta=p[0].t+(ts.off-s.off)*1000;
     if(ta!=null) arr=at(ts,ta); }
-  set(far?`${NEXT_DAY} ${hm(p[0].t)}`:waitTxt(p[0].t),{html:`to ${sn(s)}`},line,missed?`<div class="missed">${missed}</div>`:"","on",p[0].src==="tt"||!p[0].ref?{tt:1}:{ref:p[0].ref},arr);
+  set(waitTxt(p[0].t),{html:`to ${sn(s)}`},line,missed?`<div class="missed">${missed}</div>`:"","on",p[0].src==="tt"||!p[0].ref?{tt:1}:{ref:p[0].ref},arr);
 }
 // route as one right-to-left Hebrew phrase: origin ← destination (destination emphasised, no English in between)
 // one weight for both names: <b> inside the 600-weight chip became 900, which Segoe UI lacks for Hebrew, so a fallback font was used
@@ -1751,7 +1754,7 @@ function render(){
   const active=model.filter(b=>!b.stale);
   st.innerHTML=active.length?`${active.length} bus${active.length===1?"":"es"} on the road · positions from ${hm(Math.max(...active.map(b=>tms(b.r))))}${lv?` · ${lv}`:""}`
                             :`No ${esc(title.num)} buses on the road right now`;   // details in ⚙︎ debug log
-  if(ttShift) st.innerHTML+=` · <span title="Today's timetable isn't published yet">timetable from ${esc(ttDate)}</span>`;
+  if(LINE_FAIL) st.textContent+=" · Timetable unavailable";
   st.innerHTML+=` · ${VERSION}${lastRun?` · updated ${hm(lastRun)}`:""}`;
 }
 
@@ -2164,31 +2167,30 @@ function pollInterval(){
 }
 function schedule(ms){clearTimeout(timer);nextAt=Date.now()+ms;timer=setTimeout(refresh,ms);}
 async function refresh(){
+  if(switching) return;
   if(inFlight){log("refresh skipped (running)");return;}
   inFlight=true;clearTimeout(timer);nextAt=0;lastRun=Date.now(); const g=DIR_GEN;
   try{
-    const sp=fetchStride(), lp=fetchLive();
-    const [lr]=await Promise.allSettled([lp]);
+    let added=0;
+    function publish(rows){
+      if(genStale(g)||!rows) return [];
+      added+=merge(rows); render(); return rows;
+    }
+    const [sr,lr]=await Promise.allSettled([fetchStride().then(publish),fetchLive().then(rows=>rows===null?null:publish(rows))]);
     if(genStale(g)) return;
-    const live=lr.status==="fulfilled"&&lr.value?lr.value:[];
-    if(live.length||liveEta.size){ merge(live); render(); }          // show live buses without waiting for the slower source
-    const [sr]=await Promise.allSettled([sp]);
-    if(genStale(g)) return;
-    if(sr.status==="rejected"&&!live.length&&!liveEta.size) throw sr.reason;
+    if(sr.status==="rejected"&&(lr.status==="rejected"||lr.value===null)) throw sr.reason;
     if(sr.status==="rejected") log("Stride failed: "+sr.reason.message);
-    const rows=(sr.status==="fulfilled"?sr.value:[]).concat(live);
-    if(rows.length>=LIMIT) log(`WARNING: hit limit ${LIMIT}`);
-    const added=merge(rows); okCount++;
+    okCount++;
     if(!refresh.backfill&&sr.status==="fulfilled"){ refresh.backfill=true; const t0=Date.now();   // older positions, once, in the background
       strideGet("stride-history",t0-HISTORY_MIN*60000,t0-FIRST_WINDOW_MIN*60000+60000)
         .then(r=>{ if(genStale(g)) return; const n=merge(r); log(`history: ${r.length} rows, ${n} new`); render(); })
         .catch(e=>{ log("history fetch failed: "+e.message); refresh.backfill=false; }); }
     try{ if(added&&probeAt&&probeState!=="disabled") buildProfile(); }catch(e){ log("profile failed: "+e.message); }
     try{ detectPasses(); recordPredictions(buildModel()); }catch(e){ log("accuracy step failed: "+e.message); }
-    log(`refresh ok: ${rows.length} rows, ${added} new, ${vehicles.size} vehicles`);
+    log(`refresh ok: ${added} new, ${vehicles.size} vehicles`);
     refreshErr="";
   }catch(e){failCount++;refreshErr=e.message;log("refresh failed: "+e.message);}
-  finally{inFlight=false; if(genStale(g)){ log("refresh was for the old direction: dropped"); refresh(); return; } render();if(!document.hidden)schedule(pollInterval());}
+  finally{inFlight=false; if(genStale(g)){ if(!switching) refresh(); return; } render();if(!document.hidden)schedule(pollInterval());}
 }
 if(document.fonts&&document.fonts.ready) document.fonts.ready.then(()=>{ labWc.clear(); if(lastModel) render(); });   // label widths were measured with the fallback font
 setInterval(()=>{ // ticking clocks + countdown
@@ -2403,7 +2405,7 @@ $("btnFit").addEventListener("click",fitRoute);
 $("accReset").addEventListener("click",()=>{acc={};store(accKey(),null);renderAccuracy();toast("Accuracy stats reset");});
 $("lineOpts").addEventListener("click",e=>{const b=e.target.closest(".opt");if(b)switchTo(b.dataset.ref,b.dataset.line);});
 $("lineForm").addEventListener("submit",async e=>{e.preventDefault();const n=$("lineIn").value.trim();if(!n)return;
-  const d=todayIL();try{const rt=await getJSON("routes",routesUrl(d,n));
+  const d=todayIL();try{const rt=await getPages("routes",routesUrl(d,n));
     if(!rt.length){toast(`No line ${n} today`);return;} pickOpts=rt; renderLineOpts();}catch(err){toast("Search failed");}});
 $("copyLog").addEventListener("click",()=>{const txt=$("ver").textContent+"\n"+LOG.join("\n");
   const sel=()=>{const r=document.createRange();r.selectNodeContents($("dbg"));const w=getSelection();w.removeAllRanges();w.addRange(r);toast("Selected: use Copy");};
@@ -2438,7 +2440,7 @@ const refitSheet=()=>{ if(!sheetTouched&&sheetIdx===1) setSheet(1); };
 if(document.fonts&&document.fonts.ready) document.fonts.ready.then(refitSheet);
 (async()=>{
   if(REF===19094){useBuiltin();drawStops();renderTitle();render();refresh();}   // known line: draw at once, start polling
-  await loadLine(); setUrl(); drawStops(); render(); requestAnimationFrame(refitSheet); await loadRoad(); loadStopZones(); refitSheet(); setTimeout(refitSheet,1500);
+  if(await loadLine()) loadTwins(); setUrl(); drawStops(); render(); requestAnimationFrame(refitSheet); await loadRoad(); loadStopZones(); refitSheet(); setTimeout(refitSheet,1500);
   if(restoreSavedProf()) render();   // last congestion picture, until fresh data arrives
   fetchProbes();
   if(!okCount&&!inFlight) refresh();

@@ -43,4 +43,4 @@ const w=dom.window,d=w.document,txt=id=>d.getElementById(id).textContent.replace
  const ok=[...w.document.querySelectorAll("#stripIn .sd")].map(e=>parseFloat(e.style.left).toFixed(1)).join(" ")===b.map(v=>v.toFixed(1)).join(" ");
  console.log("DOM uses lens positions:",ok,"| title chip:",w.document.getElementById("lineChip").innerHTML.replace(/<span class="num">.*?<\/span>/,""));
  w.eval("lensK=0;renderStrip(lastModel)"); console.log("after release == original:",JSON.stringify(pos())===JSON.stringify(a));
- console.log("ERRORS:",w.eval("LOG").filter(l=>/JS error|Unhandled/.test(l)));process.exit(0);})();
+ require("./finish")(w.eval("LOG").filter(l=>/JS error|Unhandled/.test(l)));})();

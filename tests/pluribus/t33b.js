@@ -29,4 +29,4 @@ setTimeout(()=>{
   console.log("BOARD:",[...d.querySelectorAll("#board .brow, #board .nowln")].map(e=>e.textContent.replace(/\s+/g," ").trim()).join("\n       "));
   console.log("HERO:",t("heroMin"),"|",t("heroTxt"),"|",t("heroNext"));
   console.log("strip gone pills:",d.querySelectorAll(".sbus.gone").length,"| map gone markers:",d.querySelectorAll(".bm.gone").length);
-  console.log("errors:",w.eval("LOG").filter(l=>/JS error|Unhandled/.test(l))); process.exit(0);},2500);
+  require("./finish")(w.eval("LOG").filter(l=>/JS error|Unhandled/.test(l)));},2500);

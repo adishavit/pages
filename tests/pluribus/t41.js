@@ -28,5 +28,5 @@ setTimeout(async()=>{
   const got=w.eval("[...vehicles.keys()].sort().join(',')");
   console.log("vehicles after switch:",got);
   const errs=got==="NEW_DIR_BUS"?[]:["old direction bus kept: "+got];
-  console.log("ERRORS:",JSON.stringify(errs)); process.exit(0);
+  require("./finish")(errs);
 },2500);

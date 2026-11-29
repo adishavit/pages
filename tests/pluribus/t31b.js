@@ -13,14 +13,20 @@ const dom=new JSDOM(html,{url:"http://videocortex.io/pages/pluribus/"+stopQ,runS
     if(/workers\.dev\/\d+$/.test(u)) return ok({errors:null,timestamp:py(now),visits:{"20750":[{line_id:19094,line_name:"484",vehicle_ref:"111",timestamp:py(now-30000),location:{lat:32.07,lon:34.79},eta:py(now+300000)}]}});
     if(u.includes("version.json")) return ok({version:"v42"});
     if(u.includes("gtfs_routes/list")) return ok(routes);
+    if(u.includes("gtfs_rides/list")) return ok([{id:10,start_time:py(now)}]);
+    if(u.includes("gtfs_ride_stops/list")) return ok([0,1].map(i=>({
+      stop_sequence:i+1,gtfs_stop__code:20750+i,gtfs_stop__name:"Stop "+i,gtfs_stop__city:"city",
+      gtfs_stop__lat:32.06+i*.01,gtfs_stop__lon:34.78+i*.01,arrival_time:py(now+i*60000)
+    })));
     return new Promise((res,rej)=>{ if(o.signal) o.signal.addEventListener("abort",()=>rej(Object.assign(new Error("aborted"),{name:"AbortError"}))); });
   };}});
 const w=dom.window,d=w.document,t=id=>d.getElementById(id).textContent.replace(/\s+/g," ").trim();
 setTimeout(()=>{
   const sw=d.getElementById("swap"); console.log("swap present:",!!sw,"|",sw&&sw.getAttribute("aria-label"),"| chip text:",d.querySelector("#lineChip .lt").textContent.trim());
-  let went=null; w.eval("switchTo=(r,l)=>{window.__went=r+'/'+l}");
+  w.eval("switchDirInPlace=r=>{window.__went=r}");
   sw.dispatchEvent(new w.MouseEvent("click",{bubbles:true}));
+  require("node:assert/strict").equal(w.__went,19095);
   console.log("switch ->",w.__went,"| picker stayed closed:",d.getElementById("pick").hidden);
   d.querySelector("#lineChip .lt").dispatchEvent(new w.MouseEvent("click",{bubbles:true}));
   console.log("text tap opens picker:",!d.getElementById("pick").hidden);
-  console.log("errors:",w.eval("LOG").filter(l=>/JS error|Unhandled/.test(l))); process.exit(0);},2500);
+  require("./finish")(w.eval("LOG").filter(l=>/JS error|Unhandled/.test(l)));},2500);

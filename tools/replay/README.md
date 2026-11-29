@@ -8,6 +8,8 @@ Tests the pluribus arrival predictions against what buses really did, using the 
    the bus passed, interpolated between its own reports (only where two reports <= 3 min apart bracket the point).
 3. `score.py`: average error and bias by how far ahead, by stretch, hour and day; model vs timetable pace vs timetable.
 
+The replay uses the production probe window, vehicle merge, deduplication and profile builder. Its archive simulates publishing lag. It measures the congestion method in isolation. It does not recreate relay outages, cached profiles, operator ETAs or the rider-facing method selection.
+
 Runs on GitHub Actions (`.github/workflows/replay.yml`), triggered by editing `RUN`.
 
 ## Findings log (Nov 2026 research round; replay of 22-26 Nov, local runs, MAXTRIPS 8-14 per day)
