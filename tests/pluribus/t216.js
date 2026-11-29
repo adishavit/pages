@@ -48,6 +48,22 @@ async function check() {
   run('prof={C:100,n:10,pace:Array(10).fill(0.1),conf:[1,...Array(9).fill(0)]}');
   assert.equal(run("runTime(0,1000).probe"),false);
   assert.equal(run("runTime(0,100).probe"),true);
+  run(`updateIdentity("bus",2000,1000,"new"); updateIdentity("bus",1000,500,"old");`);
+  assert.equal(run('startOf("bus")'),1000);
+  assert.equal(run('vehTrip.get("bus")'),"new");
+  run(`{
+    const now=Date.now();
+    predLog.set("bus|stop",Array.from({length:10},(_,i)=>({m:"traffic",at:now-(5+i)*60000,t:now})));
+    scorePass("bus",{code:"stop"},now);
+  }`);
+  assert.equal(run('acc.traffic["5-15"].n'),1);
+  run(`{
+    const now=Date.now();
+    MY_STOP=stops[0].code; stops[0].off=0;
+    rides=[10,14].map(m=>({start_time:new Date(now+m*60000).toISOString()}));
+  }`);
+  assert.equal(run('myStopPredictions([]).filter(x=>x.src==="tt").length'),2);
+
   run('methodPreds=()=>({traffic:Date.now()+600000,ETA:Date.now()+120000}); methodRank=()=>["ETA","traffic"];');
   assert.equal(run("rankedPrediction({},{}).src"),"ETA");
 

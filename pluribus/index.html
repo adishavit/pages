@@ -344,7 +344,7 @@ setTimeout(function(){ if(window.__appStarted) return; var d=document.createElem
 <script>if(!window.L)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <script>
 "use strict";
-const VERSION="v218"; window.__appStarted=true;
+const VERSION="v219"; window.__appStarted=true;
 const PAGE_LOADED=Date.now();
 // ---------- debug log ----------
 const LOG=[];
@@ -584,7 +584,7 @@ async function switchDirInPlace(ref){
     if(!await loadLine(+ref)){ toast("Direction unavailable. Keeping current direction."); return; }
     TWINS=[];
     MY_STOP=load("mystop:"+LINE+":"+REF)||""; TO_STOP=load("tostop:"+LINE+":"+REF)||""; SEL_BUS=null; CARD_OPEN=false;
-    for(const m of [vehicles,rideStart,vehTrip,liveEta]) m.clear(); newestMs=null; strideNewestMs=null; liveTurn=0; liveRetryAt=0;
+    for(const m of [vehicles,rideStart,vehTrip,identityTime,liveEta]) m.clear(); newestMs=null; strideNewestMs=null; liveTurn=0; liveRetryAt=0;
     predLog.clear(); passed.clear(); tomorrow=null; lastModel=[]; refresh.backfill=false; loadAcc();
     prof=null; sectionSig=""; probeRows=[]; probeAt=0; zoneStops=[]; zoneAlong=[];
     road=null; roadFailed=false;
@@ -969,6 +969,7 @@ function setMyStop(code){
 // ---------- data state ----------
 const vehicles=new Map();          // ref -> Map(fix id -> row)
 const rideStart=new Map();         // ref -> scheduled ride start (ms)
+const identityTime=new Map();
 const vehTrip=new Map();           // ref -> journey number (no date)
 const liveEta=new Map();           // ref -> Map(stop code -> {eta, seen})
 let newestMs=null, strideNewestMs=null;
@@ -1018,22 +1019,26 @@ async function fetchLive(){
     total++;
     if(!lineRefs().some(x=>String(x)===String(v.line_id))) continue;
     const vr=String(v.vehicle_ref??("trip:"+v.trip_id)), eta=parseTs(v.eta);
-    if(v.trip_id) vehTrip.set(vr,jnum(v.trip_id));
+    if(v.trip_id) updateIdentity(vr,parseTs(v.timestamp),NaN,jnum(v.trip_id));
     if(Number.isFinite(eta)){ if(!liveEta.has(vr)) liveEta.set(vr,new Map()); liveEta.get(vr).set(String(sc),{eta,seen:Date.now()}); }
     if(!v.location){noLoc++;continue;}
-    // position time: the visit's own timestamp. Whole-hour slips (time zone) are corrected; a position that is
-    // genuinely old stays old (never re-stamped as fresh); one without a usable time is dropped (its ETA is kept).
-    let ms=parseTs(v.timestamp);
-    if(Number.isFinite(ms)&&Number.isFinite(respMs)){
-      const h=Math.round((respMs-ms)/3600e3); if(h!==0&&Math.abs(respMs-ms-h*3600e3)<10*60000) ms+=h*3600e3;
-      if(ms>respMs+60000) ms=respMs; }
-    if(!Number.isFinite(ms)){noLoc++;continue;}
+    const ms=parseTs(v.timestamp);
+    if(!Number.isFinite(ms)||ms>Math.min(Date.now(),Number.isFinite(respMs)?respMs:Infinity)+60000){noLoc++;continue;}
     const row={id:`L:${vr}:${ms}`,live:true,recorded_at_time:new Date(ms).toISOString(),lat:+v.location.lat,lon:+v.location.lon,velocity:null,bearing:null,siri_ride__vehicle_ref:vr};
     if(!best.has(vr)||ms>tms(best.get(vr))) best.set(vr,row);
   }
   liveState="ok"; liveFails=0;
   log(`live ${code}: ${total} visits; this line: ${best.size} with position, ${noLoc} without`);
   return [...best.values()];
+}
+function updateIdentity(ref,observed,start,journey){
+  if(!Number.isFinite(observed)||observed<(identityTime.get(ref)??-Infinity)) return;
+  if(!journey&&!Number.isFinite(start)) return;
+  if(journey&&vehTrip.has(ref)&&journey!==vehTrip.get(ref)) rideStart.delete(ref);
+  if(Number.isFinite(start)&&rideStart.has(ref)&&start!==rideStart.get(ref)) vehTrip.delete(ref);
+  if(journey) vehTrip.set(ref,journey);
+  if(Number.isFinite(start)) rideStart.set(ref,start);
+  identityTime.set(ref,observed);
 }
 function merge(rows){
   let added=0;
@@ -1045,8 +1050,8 @@ function merge(rows){
     if(newestMs===null||tms(r)>newestMs) newestMs=tms(r);
     if(!r.live){
       if(strideNewestMs===null||tms(r)>strideNewestMs) strideNewestMs=tms(r);
-      const st=Date.parse(r.siri_ride__scheduled_start_time); if(Number.isFinite(st)) rideStart.set(ref,st);
-      if(r.siri_ride__journey_ref) vehTrip.set(ref,jnum(r.siri_ride__journey_ref));
+      const st=Date.parse(r.siri_ride__scheduled_start_time); 
+      updateIdentity(ref,tms(r),st,jnum(r.siri_ride__journey_ref));
     }
   }
   if(newestMs!==null){const cut=newestMs-HISTORY_MIN*60000;
@@ -1215,6 +1220,8 @@ function profilePass(prev){
   let lo=0;
   for(let k=0;k<n;k++){
     const x=(k+.5)*C, sigma=Math.min(ASM.sigmaMax,Math.max(ASM.sigmaMin,ASM.sigmaSec/plan[k])), reach=4*sigma; let Tf=0,Df=0,Tc=0,Dc=0;
+    // The search window can widen at a highway entrance. Reinclude those observations.
+    while(lo>0&&obs[lo-1].x>=x-reach) lo--;
     while(lo<obs.length&&obs[lo].x<x-reach) lo++;
     for(let i=lo;i<obs.length&&obs[i].x<=x+reach;i++){const ob=obs[i],dx=ob.x-x,dt=(ob.t-tRef)/1000;
       const sx=Math.abs(dx)/sigma;
@@ -1330,14 +1337,14 @@ async function fetchProbes(){
 
 // ---------- prediction accuracy (learned on this device) ----------
 const METHODS={ETA:"Ministry ETA",traffic:"Bus-traffic model",est:"Linear estimate",sched:"Timetable + delay",tt:"Timetable"};
-const accKey=()=>"acc:"+REF;   // per direction (REF changes on an in-place direction switch)
+const accKey=()=>"accPass2:"+REF;   // per direction (REF changes on an in-place direction switch)
 let acc={}; function loadAcc(){ try{acc=JSON.parse(load(accKey()))||{};}catch(_){acc={};} } loadAcc();
 const predLog=new Map(), passed=new Set();
 // a phone may keep the page open all day: forget bookkeeping older than 3 hours (every 10 minutes)
 setInterval(()=>{ const cutH=Math.round((Date.now()-3*3600e3)/1800000), cut=Date.now()-3*3600e3;
   for(const k of passed){ if(+k.split("|").pop()<cutH) passed.delete(k); }
   for(const [k,a] of predLog){ if(!a.length||a[a.length-1].at<cut) predLog.delete(k); }
-  for(const m of [rideStart,vehTrip]) for(const k of m.keys()) if(!vehicles.has(k)) m.delete(k);
+  for(const m of [rideStart,vehTrip,identityTime]) for(const k of m.keys()) if(!vehicles.has(k)) m.delete(k);
   for(const [k,m] of liveEta){ for(const [c,e] of m) if(e.seen<cut) m.delete(c); if(!m.size) liveEta.delete(k); } },600000);   // live ETAs: by age (a bus may be known only from them)
 function logPred(ref,code,m,t){
   if(!Number.isFinite(t)) return;
@@ -1367,7 +1374,7 @@ function oursTxt(t,ref){ return t!=null&&(ref==null||Math.abs(t-ref)>=60000)?` �
 // selected bus at stop s: {t} (our estimate, else best method), "passed", or null
 function rankedPrediction(b,s){
   const predictions=methodPreds(b,s);
-  const src=methodRank().find(k=>Number.isFinite(predictions[k]));
+  const src=methodRank(predictions)[0];
   return src?{src,t:Math.max(Date.now(),predictions[src])}:null;
 }
 function bestPred(b,s){ return rankedPrediction(b,s)?.t??null; }
@@ -1398,18 +1405,42 @@ function detectPasses(){
   if(n){ store(accKey(),JSON.stringify(acc)); log(`accuracy: scored ${n} predictions`); }
 }
 function scorePass(ref,s,tp){
-  const a=predLog.get(ref+"|"+s.code)||[]; let n=0;
-  for(const x of a){ const h=(tp-x.at)/60000; if(h<1||h>45) continue;
-    const bk=h<5?"0-5":h<15?"5-15":"15-45", e=(x.t-tp)/60000;
-    const M=acc[x.m]||(acc[x.m]={}), B=M[bk]||(M[bk]={n:0,abs:0,sgn:0}); B.n++; B.abs+=Math.abs(e); B.sgn+=e; n++; }
-  if(n) log(`passed ${s.name} at ${hms(tp)} (vehicle ${ref})`);
+  const entries=predLog.get(ref+"|"+s.code)||[];
+  let n=0;
+  for(const [low,high,target,bucket] of [[1,5,3,"0-5"],[5,15,10,"5-15"],[15,45.001,30,"15-45"]]){
+    let anchor=null, nearest=Infinity;
+    for(const x of entries){
+      const horizon=(tp-x.at)/60000, d=Math.abs(horizon-target);
+      if(horizon>=low&&horizon<high&&d<nearest){ nearest=d; anchor=x.at; }
+    }
+    if(anchor===null) continue;
+    const errors={};
+    for(const x of entries) if(Math.abs(x.at-anchor)<1000) errors[x.m]=(x.t-tp)/60000;
+    for(const [m,e] of Object.entries(errors)){
+      const M=acc[m]||(acc[m]={}), B=M[bucket]||(M[bucket]={n:0,abs:0,sgn:0,pairs:{}});
+      B.n++; B.abs+=Math.abs(e); B.sgn+=e; n++;
+      for(const [other,f] of Object.entries(errors)){
+        if(other===m) continue;
+        const pair=B.pairs[other]||(B.pairs[other]={n:0,delta:0});
+        pair.n++; pair.delta+=Math.abs(e)-Math.abs(f);
+      }
+    }
+  }
   return n;
 }
-function methodRank(){ // best measured first (needs 10+ samples), then default order
-  const def=["ETA","traffic","sched","est","tt"], scored=[];
-  for(const m of def){const M=acc[m]||{};let n=0,abs=0;for(const k in M){n+=M[k].n;abs+=M[k].abs;} if(n>=10) scored.push({m,mae:abs/n});}
-  scored.sort((a,b)=>a.mae-b.mae);
-  return [...scored.map(x=>x.m),...def.filter(m=>!scored.some(x=>x.m===m))];
+function methodRank(predictions){
+  const order=["ETA","traffic","sched","est","tt"];
+  if(!predictions) return order;
+  const available=order.filter(k=>Number.isFinite(predictions[k]));
+  if(!available.length) return [];
+  let winner=available[0];
+  const h=(predictions[winner]-Date.now())/60000;
+  const bucket=h<5?"0-5":h<15?"5-15":h<=45?"15-45":null;
+  for(const m of available.slice(1)){
+    const pair=acc[m]?.[bucket]?.pairs?.[winner];
+    if(pair?.n>=10&&pair.delta<0) winner=m;
+  }
+  return [winner,...available.filter(k=>k!==winner)];
 }
 function renderAccuracy(){
   const el=$("accTable"); if(!el) return;
@@ -1417,7 +1448,7 @@ function renderAccuracy(){
   let h=`<table><tr><th>Method</th>${bks.map(b=>`<th>${b} min ahead</th>`).join("")}</tr>`;
   for(const m of rank){ const M=acc[m]||{};
     h+=`<tr><td>${METHODS[m]}</td>${bks.map(b=>{const B=M[b];return `<td>${B&&B.n?`<b>±${(B.abs/B.n).toFixed(1)}</b> <span class="mut">(${B.n}) ${B.sgn/B.n>=0?"+":""}${(B.sgn/B.n).toFixed(1)}</span>`:`<span class="mut">–</span>`}</td>`;}).join("")}</tr>`; }
-  el.innerHTML=h+`</table><div class="mut" style="font-size:11px;margin-top:4px">Average error in minutes (samples) and bias (+ = predicted too late). The countdown uses the best method once it has 10+ samples. Learned on this device only.</div>`;
+  el.innerHTML=h+`</table><div class="mut" style="font-size:11px;margin-top:4px">Average error in minutes (samples) and bias (+ = predicted too late). The countdown compares methods on at least 10 shared stop passages in the same horizon band. Learned on this device only.</div>`;
 }
 function renderTraffic(){
   const el=$("traffic"); if(!el) return;
@@ -1429,7 +1460,7 @@ function renderTraffic(){
     else hot.push({...r}); }
   for(let i=hot.length-1;i>=0;i--) if(hot[i].a1-hot[i].a0<(hot[i].lv===2?200:300)) hot.splice(i,1);
   const cov=prof?Math.round(prof.conf.filter(c=>c>=ASM.minConf).length*prof.C/100)/10:0;
-  if(!hot.length){ el.innerHTML=cov?`<div class="mut" style="font-size:13px;padding:4px 2px">🟢 Traffic is normal along the route</div>`:""; return; }
+  if(!hot.length){ el.innerHTML=cov?`<div class="mut" style="font-size:13px;padding:4px 2px">No sustained slowdown detected · ${cov} km with speed data out of ${(routeLen()/1000).toFixed(1)} km</div>`:""; return; }
   let h=`<div class="card"><h4>Traffic</h4>`;
   for(const r of hot) h+=`<div>${r.lv===2?"🔴 Heavy":"🟠 Slow"}: <span class="rtl">${esc(runName(r))}</span> <span class="mut">· ${Math.round(r.speed*3.6)} km/h, usually ${Math.round(r.plan*3.6)}</span></div>`;
   el.innerHTML=h+"</div>";
@@ -1532,7 +1563,7 @@ function myStopPredictions(model){
     if(e&&e.eta>=now-60000&&now-e.seen<15*60000){preds.push({t:e.eta,src:"ETA",ref});seen.add(ref);}}
   const runningStarts=new Set([...model.map(b=>b.start),...[...liveEta.keys()].map(startOf)].filter(x=>x!=null));
   for(const r of rides){const st=Date.parse(r.start_time); if(runningStarts.has(st)) continue;
-    const t=st+(s.off||0)*1000; if(t>=now-60000&&!preds.some(p=>Math.abs(p.t-t)<5*60000)) preds.push({t,src:"tt"});}
+    const t=st+(s.off||0)*1000; if(t>=now-60000) preds.push({t,src:"tt"});}
   return preds.filter(p=>p.t>=now-60000).sort((a,b)=>a.t-b.t);
 }
 
@@ -1759,7 +1790,7 @@ let modelSeq=0; const modelIds=new WeakMap(), mid=m=>{ if(!m||typeof m!=="object
 function memoSec(fn,keyFn,sec=1){ let k=null,v; return function(...a){ const key=keyFn(...a)+"|"+Math.floor(Date.now()/(sec*1000)); if(key!==k){ k=key; v=fn.apply(this,a); } return v; }; }
 myStopPredictions=memoSec(myStopPredictions,m=>[mid(m),MY_STOP,TO_STOP,SEL_BUS,rides.length,prof?prof.obs:0].join(","));
 passedMyStop=memoSec(passedMyStop,()=>[MY_STOP,newestMs,vehicles.size,stops.length].join(","));
-methodRank=memoSec(methodRank,()=>"",5);
+
 function render(){
   updateLoading();
   const model=buildModel(); lastModel=model;
@@ -1993,9 +2024,12 @@ function renderBusCard(model){ const el=$("busCard"); if(!el) return;
   const b=SEL_BUS?model.find(x=>x.ref===SEL_BUS):null;
   if(!b){ el.hidden=true; if(SEL_BUS&&model.length){ SEL_BUS=null; CARD_OPEN=false; } return; }
   if(!CARD_OPEN){ el.hidden=true; return; }
-  const now=Date.now(), a=busNowAlong(b), age=Math.round((now-tms(b.r))/60000), rank=methodRank();
-  const next=stops.filter(s=>s.along>a+30).slice(0,6).map(s=>{ const mp=methodPreds(b,s), m=rank.find(k=>mp[k]!=null), our=ourPred(b,s), main=m?Math.max(now,mp[m]):null;
-    return {s,t:our??main,other:our!=null&&main!=null&&Math.abs(main-our)>=60000?main:null}; });
+  const now=Date.now(), a=busNowAlong(b), age=Math.round((now-tms(b.r))/60000);
+  const next=stops.filter(s=>s.along>a+30).slice(0,6).map(s=>{
+    const prediction=rankedPrediction(b,s);
+    const operator=b.etas.find(e=>e.code===s.code)?.eta;
+    return {s,t:prediction?.t,other:prediction&&operator&&Math.abs(prediction.t-operator)>=60000?operator:null};
+  });
   el.innerHTML=`<div class="hd"><b>${esc(title.num)}${b.start!=null?` · departed ${hm(b.start)}`:""}</b><button class="chip icon" id="busX" aria-label="Hide">✕</button></div>
     <div class="mut">${b.stale?"no recent update":b.live?"live":"recent"} · position ${age<1?"under 1":age} min old ${delayHtml(b)}</div>
     ${next.length?`<table>${next.map(x=>`<tr><td><span class="rtl">${esc(x.s.name)}</span>${x.s.code===MY_STOP?" ⭐":x.s.code===TO_STOP?" 🏁":""}</td><td style="text-align:right;white-space:nowrap">${x.t?`<b>${hm(x.t)}</b> <span class="mut">${Math.max(0,Math.round((x.t-now)/60000))} min${x.other?` · op. ${hm(x.other)}`:""}</span>`:"–"}</td></tr>`).join("")}</table>`:`<div class="mut">At the end of the line.</div>`}`;
