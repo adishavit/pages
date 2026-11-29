@@ -76,6 +76,8 @@ function loadDay(day,keep){   // only rows that pass keep(), parsed line by line
       (trips.get(k)||trips.set(k,[]).get(k)).push(r); }
     const ttf=path.join(DATA,"tt",`${REF}-${day}.json`), TT=fs.existsSync(ttf)?JSON.parse(fs.readFileSync(ttf,"utf8")):null; if(!TT) process.stderr.write(`${day}: no timetable file ${ttf}: errSched left empty\n`);
     let nTrips=0, nPred=0;
+    const gateStats={stops:0, flips:0, paired:0, distanceError:0, timeError:0, gained:0, lost:0};
+    const changedTrips=new Set();
     const runLimit=fs.readFileSync(path.join(__dirname,"RUN"),"utf8").match(/^maxtrips=(\d+)$/m);
     const MAXT=Math.min(+(process.env.MAXTRIPS||1e9),runLimit?Number(runLimit[1]):Infinity), keys=[...trips.keys()].sort((a,b)=>+a.split("|")[1]-+b.split("|")[1]), every=Math.max(1,Math.ceil(keys.length/MAXT));
     const pick=new Set(keys.filter((_,i)=>i%every===0));
@@ -110,18 +112,47 @@ function loadDay(day,keep){   // only rows that pass keep(), parsed line by line
         const res=JSON.parse(E(`(()=>{ probeRows=__probe; vehicles.clear(); newestMs=null; strideNewestMs=null;
            merge(__own); prof=null; buildProfile(${T});
           const m=__q.map(x=>travelTime(__a0,x).t), cov=__q.map(x=>runTime(__a0,x).probe);
+          const timeGate=__q.map(end=>{
+            let measured=0,total=0;
+            for(let k=Math.floor(__a0/prof.C); k<prof.n && k*prof.C<end; k++){
+              const metres=Math.min(end,(k+1)*prof.C)-Math.max(__a0,k*prof.C);
+              const seconds=metres*prof.pace[k];
+              total+=seconds;
+              if(prof.conf[k]>=ASM.minConf) measured+=seconds;
+            }
+            return total>0 && 2*measured>=total;
+          });
           const P=prof;
           probeRows=[]; prof=null; buildProfile(${T});
           const ownTimes=__q.map(x=>travelTime(__a0,x).t);
           probeRows=__probe; prof=null; const plan=__q.map(x=>travelTime(__a0,x).t); prof=P;
-          return JSON.stringify({m,ownTimes,plan,cov,p:prof.pace.map(x=>+x.toFixed(3)),q:prof.conf.map(c=>c>=ASM.minConf?1:0).join("")}); })()`));
+          return JSON.stringify({m,ownTimes,plan,cov,timeGate,p:prof.pace.map(x=>+x.toFixed(3)),q:prof.conf.map(c=>c>=ASM.minConf?1:0).join("")}); })()`));
         snap.write(JSON.stringify({day,T,p:res.p,q:res.q})+"\n");   // the profile as it was at T (p = pace s/m per 100 m cell, q = 1 where measured): history for the forecast
         const hourIL=(new Date(T).getUTCHours()+2)%24;
         // when the bus sets off: the app's goTime rule (still within 300 m of the start: waits for its departure time,
         // or leaves now if it's late but still reporting there)
         const atStart=me._a<300, s0=tripStart||me._t;
         const go=!atStart?me._t:T<s0?s0:(T-me._t<3*60e3?T:Math.max(me._t,s0));
+        const old=fx.find(r=>r._av<=T && r._t<=me._t && me._t-r._t<=600000);
+        const dt=old?(me._t-old._t)/1000:0;
+        const speed=dt>=90?Math.min(25,(me._a-old._a)/dt):0;
         ahead.forEach((o,i)=>{
+          if(o.tg.stop && !atStart){
+            gateStats.stops++;
+            if(res.cov[i]!==res.timeGate[i]){
+              gateStats.flips++;
+              changedTrips.add(k);
+              const metres=o.tg.along-me._a;
+              const error=sec=>Math.abs(Math.max(T,go+1000*Math.max(sec,metres/25))-o.tr)/60000;
+              if(speed>2){
+                const traffic=error(res.m[i]), linear=error(metres/speed);
+                gateStats.distanceError+=res.cov[i]?traffic:linear;
+                gateStats.timeError+=res.timeGate[i]?traffic:linear;
+                gateStats.paired++;
+              }else if(res.timeGate[i]) gateStats.gained++;
+              else gateStats.lost++;
+            }
+          }
           const sched=o.tg.stop&&TT&&TT[tripStart]&&TT[tripStart][o.tg.code]!=null?TT[tripStart][o.tg.code]:null;   // the trip's own scheduled time (ttfetch.py); none = not scored
           out.write(JSON.stringify({line:LINE,day,trip:k,T,hour:hourIL,at:Math.round(targets[mo.i].along),from:Math.round(me._a),to:Math.round(o.tg.along),stop:o.tg.stop,
             h:+((o.tr-T)/60e3).toFixed(2),age:Math.round((T-me._t)/1e3),
@@ -131,6 +162,7 @@ function loadDay(day,keep){   // only rows that pass keep(), parsed line by line
       }
       process.stderr.write(`  ${day} trip ${nTrips}: ${nm} moments, ${np} predictions, ${((Date.now()-t0)/1000).toFixed(1)} s, probes/moment ~${w.__probe?w.__probe.length:0}\n`);
     }
+    console.log("COVERAGE_TEST",JSON.stringify({line:LINE,day,trips:nTrips,changedTrips:changedTrips.size,...gateStats}));
     process.stderr.write(`${day}: ${trips.size} trips seen, ${nTrips} scored, ${nPred} predictions\n`);
   }
   out.end(); snap.end(); setTimeout(()=>process.exit(0),500);
