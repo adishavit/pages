@@ -21,6 +21,9 @@ test("100 readers share one paginated position read and the published stop ETA",
       rows=Array.from({length:offset?1:500},(_,i)=>({id:offset+i,lat:32,lon:34+.004*(offset+i)/500,
         siri_ride__vehicle_ref:"42",siri_ride__scheduled_start_time:iso(now-300000),
         recorded_at_time:iso(now-180000+(offset+i)*310)}));
+    }else if(u.searchParams.has("lat__greater_or_equal")){
+      assert.ok(Number(u.searchParams.get("lat__lower_or_equal"))<32.01);
+      assert.ok(Number(u.searchParams.get("lon__greater_or_equal"))>33.99);
     }else if(/^\/\d+$/.test(u.pathname)) rows={timestamp:iso(now),visits:{}};
     return Response.json(rows);
   }
@@ -31,6 +34,7 @@ test("100 readers share one paginated position read and the published stop ETA",
     assert.equal(new Set(snapshots.map(s=>s.id)).size,1);
     const payload=JSON.stringify(snapshots[0]);
     assert.equal(JSON.parse(payload).rows.length,501);
+    assert.match(JSON.parse(payload).probeInfo,/0 failed/);
     const app=fs.readFileSync(path.join(__dirname,"../../pluribus/index.html"),"utf8");
     const html=app.slice(0,app.lastIndexOf("// ---------- start ----------"))
       .replace('name="pluribus-snapshots" content=""','name="pluribus-snapshots" content="/snapshot/v1"')+"</script>";
@@ -56,4 +60,36 @@ test("failed refresh preserves original timestamps, backs off, and expires",asyn
   await service.read("1","2"); assert.equal(calls,2);
   time+=120000; await assert.rejects(service.read("1","2"));
   time+=610000; service.sweep(); assert.equal(closed,1);
+});
+
+test("overlapping routes share pagination but keep their own exact positions",async()=>{
+  const {createTrafficStore}=require("./traffic");
+  const calls=[];
+  const points=Array.from({length:1003},(_,i)=>({id:i+1,lat:32,lon:i===0?34:i===1002?34.03:34.015}));
+  let now=1800000000000;
+  const store=createTrafficStore(async url=>{
+    const q=new URL(url).searchParams, offset=Number(q.get("offset"));
+    calls.push(offset);
+    const visible=points.filter(p=>p.lon>=Number(q.get("lon__greater_or_equal")) && p.lon<=Number(q.get("lon__lower_or_equal")));
+    return Response.json(visible.slice(offset,offset+1000));
+  },()=>now);
+  const a=[[31.99,34,32.01,34.02]], b=[[31.99,34.01,32.01,34.03]];
+  const win=()=>({from:now-900000,to:now+300000});
+  await store.collect("484",a,win());
+  await store.collect("480",b,win());
+  now+=300000; calls.length=0;
+  const [first,second]=await Promise.all([store.collect("484",a,win()),store.collect("480",b,win())]);
+  assert.deepEqual(calls,[0,1000]);
+  assert.deepEqual(first.rows.map(p=>p.id),points.slice(0,-1).map(p=>p.id));
+  assert.deepEqual(second.rows.map(p=>p.id),points.slice(1).map(p=>p.id));
+  assert.equal(first.failed+second.failed,0);
+});
+test("a failed second page never publishes a partial area",async()=>{
+  const {createTrafficStore}=require("./traffic");
+  const points=Array.from({length:1000},(_,i)=>({id:i,lat:32,lon:34}));
+  const store=createTrafficStore(async url=>new URL(url).searchParams.get("offset")==="0"
+    ?Response.json(points):new Response(null,{status:503}));
+  const result=await store.collect("484",[[31.99,33.99,32.01,34.01]],{from:Date.now()-900000,to:Date.now()+300000});
+  assert.equal(result.failed,1);
+  assert.deepEqual(result.rows,[]);
 });

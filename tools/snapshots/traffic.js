@@ -1,0 +1,96 @@
+// Share observations. Road matching, heading and congestion remain route-specific.
+const PAGE_SIZE=1000, WINDOW_MS=300000;
+const area=([south,west,north,east])=>(north-south)*(east-west);
+const contains=(a,b)=>a[0]<=b[0] && a[1]<=b[1] && a[2]>=b[2] && a[3]>=b[3];
+const inside=(p,b)=>p.lat>=b[0] && p.lon>=b[1] && p.lat<=b[2] && p.lon<=b[3];
+
+function planAreas(routes){
+  const groups=[];
+  for(const [route,boxes] of [...routes].sort(([a],[b])=>a.localeCompare(b))){
+    for(const box of boxes){
+      let best=null, bestGain=-1, bestBox;
+      for(const group of groups){
+        if(group.routes.size===1 && group.routes.has(route)) continue;
+        const a=group.box;
+        if(a[0]>box[2] || a[1]>box[3] || box[0]>a[2] || box[1]>a[3]) continue;
+        const union=[Math.min(a[0],box[0]),Math.min(a[1],box[1]),Math.max(a[2],box[2]),Math.max(a[3],box[3])];
+        const gain=area(a)+area(box)-area(union);
+        if(gain>=0 && gain>bestGain && union[2]-union[0]<=0.1 && union[3]-union[1]<=0.1){
+          best=group; bestBox=union; bestGain=gain;
+        }
+      }
+      if(best){best.box=bestBox; best.routes.add(route); best.members.push({route,box});}
+      else groups.push({box,routes:new Set([route]),members:[{route,box}]});
+    }
+  }
+  return groups;
+}
+
+async function readArea(box,window,upstream){
+  const params=new URLSearchParams({
+    lat__greater_or_equal:box[0],lon__greater_or_equal:box[1],lat__lower_or_equal:box[2],lon__lower_or_equal:box[3],
+    recorded_at_time_from:new Date(window.from).toISOString(),recorded_at_time_to:new Date(window.to).toISOString(),
+    order_by:"id asc",limit:PAGE_SIZE
+  });
+  const rows=[]; let pages=0, bytes=0;
+  for(let offset=0;;offset+=PAGE_SIZE){
+    params.set("offset",offset);
+    const response=await upstream("https://open-bus-stride-api.hasadna.org.il/siri_vehicle_locations/list?"+params,{signal:AbortSignal.timeout(30000)});
+    if(!response.ok) throw Error("Traffic query HTTP "+response.status);
+    const body=await response.text(), page=JSON.parse(body);
+    if(!Array.isArray(page) || page.length>PAGE_SIZE) throw Error("Invalid traffic page");
+    pages++; bytes+=Buffer.byteLength(body);
+    for(const row of page){
+      if(!Number.isSafeInteger(row.id) || (rows.length && row.id<=rows[rows.length-1].id)) throw Error("Unordered traffic page");
+      if(!inside(row,box)) throw Error("Traffic query returned an outside position");
+      const {id,lat,lon,recorded_at_time,bearing,distance_from_siri_ride_stop_meters,siri_ride__vehicle_ref,siri_ride__id}=row;
+      rows.push({id,lat,lon,recorded_at_time,bearing,distance_from_siri_ride_stop_meters,siri_ride__vehicle_ref,siri_ride__id});
+    }
+    if(page.length<PAGE_SIZE) break;
+  }
+  return {rows,pages,bytes};
+}
+
+function createTrafficStore(upstream=fetch,clock=Date.now){
+  const routes=new Map(), cache=new Map(), waiting=[];
+  let running=0;
+  async function limitedRead(box,window){
+    if(running===3) await new Promise(resolve=>waiting.push(resolve));
+    else running++;
+    try{return await readArea(box,window,upstream);}
+    finally{if(waiting.length) waiting.shift()(); else running--;}
+  }
+  function read(box,window){
+    // A late-arriving route can reuse an already fetched enclosing rectangle.
+    for(const entry of cache.values())
+      if(entry.from===window.from && entry.to===window.to && contains(entry.box,box)) return entry.result;
+    const key=[window.from,window.to,...box].join("/");
+    const entry={box,...window};
+    entry.result=limitedRead(box,window).then(data=>{
+      console.log(JSON.stringify({trafficBox:box,window:window.to,pages:data.pages,bytes:data.bytes}));
+      return data;
+    }).catch(error=>{cache.delete(key); throw error;});
+    cache.set(key,entry);
+    return entry.result;
+  }
+  function sweep(){
+    const now=clock();
+    for(const [k,v] of routes) if(now-v.used>2*WINDOW_MS) routes.delete(k);
+    for(const [k,v] of cache) if(v.to<=now-WINDOW_MS) cache.delete(k);
+  }
+  return {sweep,async collect(route,boxes,window){
+    sweep();
+    const now=clock();
+    routes.set(route,{boxes:boxes.map(b=>Array.from(b,n=>Number(n.toFixed(5)))),used:now});
+    const plan=planAreas([...routes].map(([key,v])=>[key,v.boxes])).filter(g=>g.routes.has(route));
+    const results=await Promise.allSettled(plan.map(g=>read(g.box,window)));
+    const rows=new Map(); let failed=0;
+    results.forEach((result,i)=>{
+      if(result.status==="rejected"){failed++;return;}
+      const boxes=plan[i].members.filter(m=>m.route===route).map(m=>m.box);
+      for(const row of result.value.rows) if(boxes.some(b=>inside(row,b))) rows.set(row.id,row);
+    });
+    return {rows:[...rows.values()].sort((a,b)=>a.id-b.id),failed,areas:plan.length};
+  }};
+}
+module.exports={createTrafficStore,planAreas};

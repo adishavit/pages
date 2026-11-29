@@ -1,6 +1,7 @@
 // Run the same timetable, map matching, traffic and prediction functions as the page.
 // Only a trusted, locally installed copy of the app is loaded. No external scripts run.
 const {JSDOM}=require("jsdom");
+const {createTrafficStore}=require("./traffic");
 const fs=require("node:fs");
 const path=require("node:path");
 const app=fs.readFileSync(path.join(__dirname,"../../pluribus/index.html"),"utf8");
@@ -21,8 +22,12 @@ window.collect=async()=>{
   if(positionResult.status==="rejected") throw positionResult.reason;
   const rows=positionResult.value, live=liveResult.status==="fulfilled" ? liveResult.value : null;
   merge(rows); if(live) merge(live);
-  if(now-probeAt>=PROBE_MS) await fetchProbes();
-  buildProfile();
+  if(!probeAt || probeWindow(now).from!==probeWindow(probeAt).from){
+    const observations=await window.readTraffic(sections.map(({box:[south,north,west,east]})=>[south,west,north,east]),probeWindow(now));
+    probeAt=now; probeRows=observations.rows;
+    probeInfo=probeRows.length+" positions · "+observations.areas+" traffic areas · "+observations.failed+" failed";
+  }
+  buildProfile(); probeState=haveTraffic()?"ok":"no data";
   detectPasses();
   const model=buildModel();
   recordPredictions(model);
@@ -38,10 +43,11 @@ window.collect=async()=>{
     live:[...liveEta].map(([bus,m])=>[bus,[...m]]),liveState};
 };
 </script></body></html>`;
-function createModel(line,ref,upstream=fetch){
+function createModel(line,ref,upstream=fetch,traffic=createTrafficStore(upstream)){
   let positionReads=0;
   const dom=new JSDOM(html,{url:"https://videocortex.io/pages/pluribus/?"+new URLSearchParams({line,ref}),
     runScripts:"dangerously",pretendToBeVisual:true,beforeParse(w){
+      w.readTraffic=(boxes,window)=>traffic.collect(ref,boxes,window);
       w.setInterval=()=>0; // The service refreshes on demand.
       w.fetch=(url,opts)=>{
         if(String(url).includes("/siri_vehicle_locations/list?") && String(url).includes("siri_routes__line_ref=")) positionReads++;

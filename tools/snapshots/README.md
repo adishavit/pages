@@ -14,3 +14,9 @@ The service executes the installed Pluribus model in jsdom. It polls one operato
 ## Test
 
 From this directory run `npm ci && npm test`. The integration test uses the real app model, two position pages, 100 concurrent readers and two browser histories. Network responses are fixtures.
+
+## Shared traffic observations
+
+The service groups overlapping road boxes from recently active directions. It combines two boxes only when the enclosing rectangle has at most their summed area. The first route to request an area in a five-minute window fetches all its pages. Concurrent readers await that same result. Each direction receives only observations inside its own original boxes and runs its own heading and road matching. Cold routes can require additional queries before their overlap is known. Failed areas contribute no partial pages. The service logs upstream pages and decoded response bytes per fetched area.
+
+On the Nov 26, 2026 archive, a warm-cache geometry comparison covered 484 in both directions and 480 in one direction. We reconstructed approximate 3 km sections from one observed trip per direction and added the app's 0.0012° padding. Across four 20-minute windows starting at 05:00, 08:00, 12:00 and 15:00 UTC, 48 separate rectangles required an estimated 230 pages. The production grouping function yielded 18 rectangles and 101 pages. Summed archive-row sizes fell from 8.66 MB to 5.22 MB. Fixed 0.03° tiles required 204 pages and 8.35 MB. These are modeled requests at 1,000 rows per page and archived payload sizes; actual Stride JSON, compression, cold starts and real route geometries differ.

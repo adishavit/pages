@@ -1,9 +1,13 @@
 const http=require("node:http");
 const {createModel}=require("./model");
+const {createTrafficStore}=require("./traffic");
 const FRESH=60000, MAX_AGE=180000, IDLE=600000;
-function createService(makeModel=createModel,clock=Date.now){
+function createService(makeModel,clock=Date.now){
+  const traffic=createTrafficStore(fetch,clock);
+  makeModel ??= (line,ref)=>createModel(line,ref,fetch,traffic);
   const routes=new Map();
   function sweep(){
+    traffic.sweep();
     for(const [key,e] of routes) if(!e.pending && clock()-e.used>=IDLE){
       e.model.close(); routes.delete(key);
     }
