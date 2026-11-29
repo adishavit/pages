@@ -344,7 +344,7 @@ setTimeout(function(){ if(window.__appStarted) return; var d=document.createElem
 <script>if(!window.L)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <script>
 "use strict";
-const VERSION="v221"; window.__appStarted=true;
+const VERSION="v222"; window.__appStarted=true;
 const PAGE_LOADED=Date.now();
 // ---------- debug log ----------
 const LOG=[];
@@ -701,7 +701,7 @@ function goTime(along,fixT,start,stale){ const now=Date.now();
 }
 const goT=b=>goTime(b.along,tms(b.r),b.start,b.stale);
 function estAlongNow(e){ const age=Math.max(0,(Date.now()-goTime(e.along,e.fixT,e.start,false))/1000);
-  return haveTraffic()?advance(e.along,age):Math.min(routeLen(),e.along+e.sp*age); }   // congestion-aware when bus speeds exist
+  return projectedAlong(e.along,e.sp,age); }   // congestion-aware when bus speeds exist
 function tickEst(jump){
   if(!HAVE_MAP||document.hidden) return;
   for(const[,e]of busMarkers){ if(e.along==null) continue;
@@ -1261,36 +1261,62 @@ function cellLevel(k){ // 0 green, 1 orange, 2 red, null = not enough data
   return r>=0.85?0:r>=0.55?1:2;
 }
 const LEVEL_COLOR=["#2e7d32","#f29900","#c62828"];
-function dwellBetween(a0,a1){ let t=0;
-  for(const s of intermediateStops()){ if(s.along<=a0+30||s.along>=a1-30) continue;
-    const measured=prof&&prof.conf[Math.min(prof.n-1,Math.floor(s.along/prof.C))]>=ASM.minConf;
-    t+=measured?DWELL*DWELL_MEASURED:DWELL; }
-  return t; }
-function travelTime(a0,a1){ // seconds: running time from the profile (timetable where none) + DWELL per station on the way
-  if(a1<=a0) return {t:0,probe:false};
-  const r=runTime(a0,a1); return {t:r.t+dwellBetween(a0,a1),probe:r.probe};
-}
-function runTime(a0,a1){
-  if(!prof){ let t=0; for(let a=a0;a<a1;a+=100) t+=Math.min(100,a1-a)*planPace(a); return {t,probe:false}; }
-  const C=prof.C; let t=0,measuredMetres=0;
-  for(let k=Math.floor(a0/C);k<prof.n&&k*C<a1;k++){const ov=Math.min(a1,(k+1)*C)-Math.max(a0,k*C); if(ov<=0) continue; t+=ov*prof.pace[k]; if(prof.conf[k]>=ASM.minConf) measuredMetres+=ov;}
-  return {t,probe:measuredMetres>=(a1-a0)/2};
-}
-function advance(a0,sec){ // where the bus is after sec seconds: runs at the profile speed, pauses at each station (DWELL rule)
-  if(!prof) return a0;
-  const C=prof.C, L=routeLen(), ahead=intermediateStops().map(s=>s.along).filter(x=>x>a0+30).sort((x,y)=>x-y);
-  let a=a0, rem=sec, si=0, guard=0;
-  while(a<L&&rem>0&&guard++<5000){
-    const k=Math.min(prof.n-1,Math.floor(a/C)); let end=Math.min((k+1)*C,L), stop=false;
-    if(si<ahead.length&&ahead[si]<=end){ end=ahead[si]; stop=true; }
-    const need=Math.max(0,end-a)*prof.pace[k];
-    if(need>=rem) return a+rem/prof.pace[k];
-    rem-=need; a=end;
-    if(stop){ si++; const dw=prof.conf[k]>=ASM.minConf?DWELL*DWELL_MEASURED:DWELL;   // same rule as dwellBetween
-      if(rem<=dw) return a; rem-=dw; }
-    else if(a>=(k+1)*C-1e-6&&Math.floor(a/C)===k) a=(k+1)*C;   // step into next cell
+// A leg runs at one pace and ends at a cell boundary, a stop, or the destination.
+// Arrival precedes dwell. A position fix within 30 m of a stop already accounts for it.
+function* routeLegs(from,to){
+  const ahead=intermediateStops().map(s=>s.along)
+    .filter(a=>a>from+30 && a<to).sort((a,b)=>a-b);
+  const cell=prof?.C ?? 100;
+  const origin=prof ? 0 : from;
+  let stop=0, at=from;
+  for(let k=Math.floor((at-origin)/cell); at<to; k++){
+    const end=Math.min(to,origin+(k+1)*cell);
+    const profiled=prof && k>=0 && k<prof.n;
+    const pace=profiled?prof.pace[k]:planPace(at);
+    const measured=!!profiled && prof.conf[k]>=ASM.minConf;
+    while(stop<ahead.length && ahead[stop]<=end){
+      const along=ahead[stop++];
+      // At a cell boundary, the stop belongs to the cell that starts there.
+      const observed=prof && prof.conf[Math.floor(along/cell)]>=ASM.minConf;
+      yield {from:at,to:along,pace,measured,dwell:observed?DWELL*DWELL_MEASURED:DWELL};
+      at=along;
+    }
+    if(at<end) yield {from:at,to:end,pace,measured,dwell:0};
+    at=end;
   }
-  return Math.min(a,L);
+}
+function journeyTime(from,to){
+  let running=0, dwell=0, measuredMetres=0, measuredSeconds=0;
+  for(const leg of routeLegs(from,to)){
+    const metres=leg.to-leg.from, seconds=metres*leg.pace;
+    running+=seconds;
+    dwell+=leg.dwell;
+    if(leg.measured){ measuredMetres+=metres; measuredSeconds+=seconds; }
+  }
+  return {running,dwell,measuredSeconds,probe:to>from && 2*measuredMetres>=to-from};
+}
+function travelTime(from,to){
+  const {running,dwell,probe}=journeyTime(from,to);
+  return {t:running+dwell,probe};
+}
+function runTime(from,to){
+  const {running,probe}=journeyTime(from,to);
+  return {t:running,probe};
+}
+function advance(from,seconds){
+  if(!prof || seconds<=0) return from;
+  const end=routeLen();
+  for(const leg of routeLegs(from,end)){
+    const running=(leg.to-leg.from)*leg.pace;
+    if(seconds<=running) return leg.from+seconds/leg.pace;
+    seconds-=running;
+    if(seconds<=leg.dwell) return leg.to;
+    seconds-=leg.dwell;
+  }
+  return end;
+}
+function projectedAlong(along,speed,seconds){
+  return haveTraffic()?advance(along,seconds):Math.min(routeLen(),along+(speed ?? 0)*seconds);
 }
 function trafficRuns(){ // contiguous stretches with the same level
   const runs=[]; if(!prof) return runs; let cur=null;
@@ -1539,7 +1565,7 @@ function buildModel(){
     if(prev) brg=brgOf(prev,r);
     else if(Number.isFinite(r.bearing)&&r.bearing>0) brg=r.bearing;
     const ageS=Math.max(0,(now-tms(r))/1000), moveS=Math.max(0,(now-goTime(sn.along,tms(r),start,stale))/1000);
-    const estAlong=stale?sn.along:(haveTraffic()?advance(sn.along,moveS):Math.min(routeLen(),sn.along+sp*moveS));   // traffic model if we have bus speeds
+    const estAlong=stale?sn.along:projectedAlong(sn.along,sp,moveS);   // traffic model if we have bus speeds
     const etas=upcomingEtas(ref).filter(u=>!Number.isFinite(u.s.along)||u.s.along>=sn.along-150);   // drop stops already passed
     let delay=null, delaySrc="";
     if(start!=null){
@@ -2035,7 +2061,7 @@ function placeLabels(cands){ const placed=[], out=new Map();
   return out; }
 const shortName=n=>String(n).split("/")[0].replace(/^ת\. ?רכבת /,"").replace(/^ת\.רק''ל /,"").replace(/^ת\. מרכזית /,"").trim();
 function busNowAlong(b){ const age=Math.max(0,(Date.now()-goT(b))/1000);
-  return b.stale?b.along:(haveTraffic()?advance(b.along,age):Math.min(routeLen(),b.along+b.sp*age)); }
+  return b.stale?b.along:projectedAlong(b.along,b.sp,age); }
 // selected bus (tap a bus tag on the strip or a bus on the map); null = automatic
 // Tapping a bus selects it and opens its panel; tapping the selected bus again unselects it. ✕ hides the panel but
 // keeps the selection.

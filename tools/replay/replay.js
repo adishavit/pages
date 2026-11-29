@@ -113,17 +113,9 @@ function loadDay(day,keep){   // only rows that pass keep(), parsed line by line
           .map(r=>({recorded_at_time:r.recorded_at_time,_sn:{along:r._a}}));
         const res=JSON.parse(E(`(()=>{ probeRows=__probe; vehicles.clear(); newestMs=null; strideNewestMs=null;
            merge(__own); prof=null; buildProfile(${T});
-          const m=__q.map(x=>travelTime(__a0,x).t), cov=__q.map(x=>runTime(__a0,x).probe);
-          const timeGate=__q.map(end=>{
-            let measured=0,total=0;
-            for(let k=Math.floor(__a0/prof.C); k<prof.n && k*prof.C<end; k++){
-              const metres=Math.min(end,(k+1)*prof.C)-Math.max(__a0,k*prof.C);
-              const seconds=metres*prof.pace[k];
-              total+=seconds;
-              if(prof.conf[k]>=ASM.minConf) measured+=seconds;
-            }
-            return total>0 && 2*measured>=total;
-          });
+          const journeys=__q.map(end=>journeyTime(__a0,end));
+          const m=journeys.map(j=>j.running+j.dwell), cov=journeys.map(j=>j.probe);
+          const timeGate=journeys.map(j=>j.running>0 && 2*j.measuredSeconds>=j.running);
           const speed=recentTripSpeed(__speedFixes,${tripStart});
           const fallback=__q.map(x=>fallbackSeconds(__a0,x,speed,${me._t},${tripStart}));
           const P=prof;
