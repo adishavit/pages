@@ -344,7 +344,7 @@ setTimeout(function(){ if(window.__appStarted) return; var d=document.createElem
 <script>if(!window.L)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <script>
 "use strict";
-const VERSION="v214"; window.__appStarted=true;
+const VERSION="v215"; window.__appStarted=true;
 const PAGE_LOADED=Date.now();
 // ---------- debug log ----------
 const LOG=[];
@@ -390,20 +390,32 @@ function setUrl(){const p=new URLSearchParams(location.search);if(typeof MAP_STY
 async function probe(url){const c=new AbortController(),t=setTimeout(()=>c.abort(),10000);
   try{await fetch(url,{mode:"no-cors",signal:c.signal,cache:"no-store"});log("probe: reachable with no-cors => CORS blocks reads");}
   catch(e){log("probe: no-cors failed too ("+e.message+") => network problem");}finally{clearTimeout(t);}}
+const ACTIVE=new Set();   // in-flight requests; a direction switch aborts them (they would hold the few connections the browser allows per server)
+function abortStale(){ for(const c of ACTIVE){ c.stale=true; c.abort(); } ACTIVE.clear(); }
+const TT_RE=/\/(gtfs_routes|gtfs_rides|gtfs_ride_stops)\/list/, TT_TTL=20*60000;   // timetable calls repeat on every reload / switch: keep 20 min
+function ttGet(url){ try{ const v=JSON.parse(localStorage.getItem("tt:"+url)||"null"); if(v&&Date.now()-v.t<TT_TTL) return v.d; }catch(_){} return null; }
+function ttPut(url,d){ if(!Array.isArray(d)||!d.length) return;
+  try{ localStorage.setItem("tt:"+url,JSON.stringify({t:Date.now(),d})); }
+  catch(_){ try{ for(const k of Object.keys(localStorage)) if(k.startsWith("tt:")) localStorage.removeItem(k); }catch(__){} } }
 async function getJSON(label,url,ms=TIMEOUT_MS,wantArray=true,headers={}){
-  const t0=performance.now();log(`-> ${label} ${url}`);
-  const c=new AbortController(),t=setTimeout(()=>c.abort(),ms);
+  const t0=performance.now(), tt=TT_RE.test(url);
+  if(tt){ const h=ttGet(url); if(h){ log(`<- ${label} cached`); return h; } }
+  log(`-> ${label} ${url}`);
+  const c=new AbortController(),t=setTimeout(()=>c.abort(),ms); ACTIVE.add(c);
   try{const r=await fetch(url,{signal:c.signal,cache:"no-store",headers});
     log(`<- ${label} HTTP ${r.status} ${Math.round(performance.now()-t0)}ms${r.headers&&r.headers.get?(" cache="+(r.headers.get("X-Relay-Cache")||"-")):""}`);
     if(!r.ok) throw new Error(`${label}: HTTP ${r.status}`);
     const d=await r.json();
     if(wantArray&&!Array.isArray(d)) throw new Error(`${label}: expected array`);
+    if(tt) ttPut(url,d);
     return d;
-  }catch(e){log(`!! ${label} ${e.name}: ${e.message}`);
+  }catch(e){
+    if(c.stale){ log(`xx ${label} cancelled (direction changed)`); throw new Error(`${label}: cancelled`); }
+    log(`!! ${label} ${e.name}: ${e.message}`);
     if(e.name==="AbortError") throw new Error(`${label}: timed out after ${ms/1000}s`);
     if(e.name==="TypeError"){probe(url);throw new Error(`${label}: ${e.message} (network error or blocked by CORS)`);}
     throw e;
-  }finally{clearTimeout(t);}
+  }finally{clearTimeout(t);ACTIVE.delete(c);}
 }
 
 // ---------- line data ----------
@@ -432,11 +444,13 @@ const jnum=j=>String(j||"").split("_")[0];       // journey ref without its date
 let NEXT_DAY="";   // set when today has no service and the timetable is the next service day's
 let LINE_FAIL="", lineRetry=0, lineRetryT=null;   // timetable lookup failed (Stride slow/down): retry with backoff
 const routesUrl=(d,line=LINE)=>`${API}/gtfs_routes/list?route_short_name=${encodeURIComponent(line)}&date_from=${d}&date_to=${d}&limit=50`;
+function step(t){ if(!stops.length){ const h=$("heroTxt"); h.textContent=t; h.classList.add("msg"); } else if(switching) toast(t); }
 async function loadLine(){
   if(REF===19094) useBuiltin();
   LINE_FAIL="";
   const d=todayIL(); ttDate=d; ttShift=0;
   try{
+    step("Finding line "+LINE+"…");
     let rt=await getJSON("routes",routesUrl(d));
     if(!rt.length){ for(const k of fallbackDays()){ const dd=dayIL(-k);
         rt=await getJSON("routes-"+dd,routesUrl(dd));
@@ -454,6 +468,7 @@ async function loadLine(){
     route=rt.find(r=>r.line_ref===REF)||(!REF?rt[0]:null);
     if(!route){ log(`line_ref ${REF} not in today's routes for ${LINE}`); renderLineOpts(); return; }
     REF=route.line_ref;
+    step("Loading timetable…");
     rides=(await getJSON("rides",`${API}/gtfs_rides/list?gtfs_route_id=${route.id}&limit=200`)).sort((a,b)=>Date.parse(a.start_time)-Date.parse(b.start_time));
     if(ttShift){ const sh=t=>t?new Date(Date.parse(t)+ttShift*86400000).toISOString():t; rides=rides.map(r=>({...r,start_time:sh(r.start_time),end_time:sh(r.end_time)})); }
     // Open Bus may publish a day's trips before their times (seen 2026-11-25 06:30: all start_time null) -> use an earlier day
@@ -477,6 +492,7 @@ async function loadLine(){
     log(`rides today: ${rides.length}`);
     if(!rides.length){ renderLineOpts(); return; }
     const ref=rides[Math.floor(rides.length/2)];   // a mid-day ride as the timing reference
+    step("Loading stops…");
     const rs=(await getJSON("stops",`${API}/gtfs_ride_stops/list?gtfs_ride_ids=${ref.id}&limit=200`)).sort((a,b)=>a.stop_sequence-b.stop_sequence);
     const ok=rs.filter(r=>Number.isFinite(r.gtfs_stop__lat)&&Number.isFinite(r.gtfs_stop__lon));
     if(ok.length>1){
@@ -545,9 +561,9 @@ let switching=false;
 // result if it changed meanwhile (else a fetch still running for the old direction lands on the new one)
 let DIR_GEN=0; const genStale=g=>g!==DIR_GEN;
 async function switchDirInPlace(ref){
-  if(switching) return; switching=true;
+  if(switching){ toast("Still switching…"); return; } switching=true;
   try{
-    const prevRef=REF; REF=+ref; DIR_GEN++; probeBusy=false; loadTracedRoad.busy=false;
+    const prevRef=REF; REF=+ref; DIR_GEN++; abortStale(); probeBusy=false; loadTracedRoad.busy=false;
     await loadLine();
     if(!stops.length){ REF=prevRef; throw new Error("no timetable"); }
     MY_STOP=load("mystop:"+LINE+":"+REF)||""; TO_STOP=load("tostop:"+LINE+":"+REF)||""; SEL_BUS=null; CARD_OPEN=false;
@@ -1276,7 +1292,7 @@ async function fetchProbes(){
     all=all.concat(rows);
   };
   const q=[...sections];
-  await Promise.all([0,1,2].map(async()=>{while(q.length) await one(q.shift());}));
+  await Promise.all([0,1,2].map(async()=>{while(q.length&&!genStale(g)) await one(q.shift());}));
   if(genStale(g)) return;   // the switch already started probes for the new direction
   probeBusy=false;
   if(all.length>50&&outside/all.length>0.2){
