@@ -344,7 +344,7 @@ setTimeout(function(){ if(window.__appStarted) return; var d=document.createElem
 <script>if(!window.L)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <script>
 "use strict";
-const VERSION="v217"; window.__appStarted=true;
+const VERSION="v218"; window.__appStarted=true;
 const PAGE_LOADED=Date.now();
 // ---------- debug log ----------
 const LOG=[];
@@ -457,21 +457,18 @@ async function publishedRides(label,routeId){
   const rides=await getPages(label,`${API}/gtfs_rides/list?gtfs_route_id=${routeId}&limit=200`);
   const missing=rides.filter(r=>!Number.isFinite(Date.parse(r.start_time)));
   const starts=new Map();
-  async function firstStops(batch){
-    const ids=batch.map(r=>r.id).join(",");
-    // First row per ride in stop order is its origin, even if numbering starts at zero.
-    const url=`${API}/gtfs_ride_stops/list?gtfs_ride_ids=${ids}&order_by=stop_sequence%20asc,id%20asc&limit=${batch.length}`;
-    const rows=await getJSON(label+" origins",url);
-    for(const stop of rows){
-      if(!starts.has(stop.gtfs_ride_id)) starts.set(stop.gtfs_ride_id,stop.departure_time||stop.arrival_time);
-    }
-    // Trip patterns can number stops differently. A ride absent from the first page
-    // needs its own first row rather than a time guessed from another ride.
-    if(batch.length>1){
-      for(const ride of batch) if(!starts.has(ride.id)) await firstStops([ride]);
+  // Stride accepts one ride ID without an arrival-time range. Multiple IDs
+  // require a range, which is precisely the information missing here.
+  const pending=missing.slice();
+  async function readOrigins(){
+    while(pending.length){
+      const ride=pending.shift();
+      const url=`${API}/gtfs_ride_stops/list?gtfs_ride_ids=${ride.id}&order_by=stop_sequence%20asc&limit=1`;
+      const [origin]=await getJSON(label+" origin",url);
+      if(origin) starts.set(ride.id,origin.departure_time||origin.arrival_time);
     }
   }
-  for(let i=0;i<missing.length;i+=50) await firstStops(missing.slice(i,i+50));
+  await Promise.all(Array.from({length:Math.min(3,missing.length)},readOrigins));
   return rides.map(r=>starts.has(r.id)?{...r,start_time:starts.get(r.id)}:r)
     .filter(r=>Number.isFinite(Date.parse(r.start_time)));
 }

@@ -35,8 +35,11 @@ async function check() {
     label==="rides"?[{id:10,start_time:null},{id:11,start_time:null}]:
     label==="stops"?[0,1].map(i=>({stop_sequence:i+1,gtfs_stop__code:2454+i,
       gtfs_stop__lat:32+i*.01,gtfs_stop__lon:35,arrival_time:new Date(100000*i).toISOString()})):[];
-    getJSON=async()=>[10,11].map((id,i)=>({gtfs_ride_id:id,stop_sequence:1,
-      departure_time:new Date(1800000000000+i*3600000).toISOString()}));`);
+    getJSON=async(_,url)=>{
+      const id=new URL(url).searchParams.get("gtfs_ride_ids");
+      if(!["10","11"].includes(id)) throw Error("one ride ID required");
+      return [{gtfs_ride_id:+id,stop_sequence:1,departure_time:new Date(1800000000000+(+id-10)*3600000).toISOString()}];
+    };`);
   assert.equal(await run("loadLine(19095)"),true);
   assert.equal(run("REF"),19095);
   assert.equal(run("rides.length"),2);
