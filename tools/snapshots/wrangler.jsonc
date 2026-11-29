@@ -1,0 +1,11 @@
+{
+  "name": "pluribus-snapshots",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": true,
+  "build": { "command": "node build.js" },
+  "durable_objects": {
+    "bindings": [{ "name": "CORRIDOR", "class_name": "Corridor" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Corridor"] }]
+}

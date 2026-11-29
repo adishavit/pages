@@ -3,8 +3,8 @@ const test=require("node:test");
 const fs=require("node:fs");
 const path=require("node:path");
 const {JSDOM}=require("jsdom");
-const {createService}=require("./server");
-const {createModel}=require("./model");
+const {createService}=require("./service");
+const {createModel}=require("./model.generated.cjs");
 test("100 readers share one paginated position read and the published stop ETA",async()=>{
   const now=Date.now(), iso=ms=>new Date(ms).toISOString(), offsets=[];
   const stops=[0,1,2].map(i=>({stop_sequence:i+1,gtfs_stop__code:100+i,gtfs_stop__name:"Stop "+i,

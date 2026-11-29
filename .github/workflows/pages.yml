@@ -25,15 +25,57 @@ jobs:
       - run: tests/pluribus/check.sh
       - run: npm ci --no-audit --no-fund && npm test
         working-directory: tools/snapshots
-  build:
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: node --test tools/snapshots/storage.test.mjs
+      - name: Smoke-test the Worker and SQLite Durable Object locally
+        working-directory: tools/snapshots
+        run: |
+          npx --yes wrangler@4 dev --local --port 8787 > /tmp/pluribus-worker.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for attempt in {1..90}; do
+            if curl -fsS http://127.0.0.1:8787/health 2>/dev/null | jq -e '.schema == 1'; then exit 0; fi
+            if ! kill -0 "$pid" 2>/dev/null; then break; fi
+            sleep 2
+          done
+          cat /tmp/pluribus-worker.log
+          exit 1
+  backend:
     needs: check
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    outputs:
+      available: ${{ steps.publish.outputs.available }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - id: publish
+        name: Deploy snapshots and verify a real route
+        working-directory: tools/snapshots
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [[ -z "$CLOUDFLARE_API_TOKEN" && -z "$CLOUDFLARE_ACCOUNT_ID" ]]; then
+            echo "Cloudflare deployment credentials are absent; publishing the standalone Pages app."
+            exit 0
+          fi
+          : "${CLOUDFLARE_API_TOKEN:?Missing Cloudflare API token}" "${CLOUDFLARE_ACCOUNT_ID:?Missing Cloudflare account ID}"
+          node build.js
+          npx --yes wrangler@4 deploy
+          node verify.mjs
+          echo "available=true" >> "$GITHUB_OUTPUT"
+  build:
+    needs: backend
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - name: Enable shared route snapshots when the relay is configured
-        if: vars.PLURIBUS_SHARED_SNAPSHOTS == 'true'
-        run: sed -i 's|name="pluribus-snapshots" content=""|name="pluribus-snapshots" content="https://shiny-shadow-cc40.adishavit.workers.dev/snapshot/v1"|' pluribus/index.html
+        if: needs.backend.outputs.available == 'true'
+        run: sed -i 's|name="pluribus-snapshots" content=""|name="pluribus-snapshots" content="https://pluribus-snapshots.adishavit.workers.dev/snapshot/v1"|' pluribus/index.html
       - uses: actions/configure-pages@v5
       - uses: actions/jekyll-build-pages@v1
         with: { source: ./, destination: ./_site }

@@ -39,7 +39,7 @@ async function readArea(box,window,upstream){
     if(!response.ok) throw Error("Traffic query HTTP "+response.status);
     const body=await response.text(), page=JSON.parse(body);
     if(!Array.isArray(page) || page.length>PAGE_SIZE) throw Error("Invalid traffic page");
-    pages++; bytes+=Buffer.byteLength(body);
+    pages++; bytes+=new TextEncoder().encode(body).byteLength;
     for(const row of page){
       if(!Number.isSafeInteger(row.id) || (rows.length && row.id<=rows[rows.length-1].id)) throw Error("Unordered traffic page");
       if(!inside(row,box)) throw Error("Traffic query returned an outside position");
@@ -51,8 +51,8 @@ async function readArea(box,window,upstream){
   return {rows,pages,bytes};
 }
 
-function createTrafficStore(upstream=fetch,clock=Date.now){
-  const routes=new Map(), cache=new Map(), waiting=[];
+function createTrafficStore(upstream=fetch,clock=Date.now,storage){
+  const routes=new Map(storage?.get("active-routes",clock()) || []), cache=new Map(), waiting=[];
   let running=0;
   async function limitedRead(box,window){
     if(running===3) await new Promise(resolve=>waiting.push(resolve));
@@ -65,9 +65,12 @@ function createTrafficStore(upstream=fetch,clock=Date.now){
     for(const entry of cache.values())
       if(entry.from===window.from && entry.to===window.to && contains(entry.box,box)) return entry.result;
     const key=[window.from,window.to,...box].join("/");
+    const persisted=storage?.get("area/"+key,clock());
+    if(persisted) return Promise.resolve(persisted);
     const entry={box,...window};
     entry.result=limitedRead(box,window).then(data=>{
       console.log(JSON.stringify({trafficBox:box,window:window.to,pages:data.pages,bytes:data.bytes}));
+      storage?.put("area/"+key,data,window.to+WINDOW_MS);
       return data;
     }).catch(error=>{cache.delete(key); throw error;});
     cache.set(key,entry);
@@ -82,6 +85,7 @@ function createTrafficStore(upstream=fetch,clock=Date.now){
     sweep();
     const now=clock();
     routes.set(route,{boxes:boxes.map(b=>Array.from(b,n=>Number(n.toFixed(5)))),used:now});
+    storage?.put("active-routes",[...routes],now+2*WINDOW_MS);
     const plan=planAreas([...routes].map(([key,v])=>[key,v.boxes])).filter(g=>g.routes.has(route));
     const results=await Promise.allSettled(plan.map(g=>read(g.box,window)));
     const rows=new Map(); let failed=0;

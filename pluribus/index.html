@@ -345,7 +345,7 @@ setTimeout(function(){ if(window.__appStarted) return; var d=document.createElem
 <script>if(!window.L)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <script>
 "use strict";
-const VERSION="v223"; window.__appStarted=true;
+const VERSION="v224"; window.__appStarted=true;
 const PAGE_LOADED=Date.now();
 // ---------- debug log ----------
 const LOG=[];
@@ -355,6 +355,7 @@ window.addEventListener("unhandledrejection",e=>log("Unhandled rejection: "+(e.r
 // ---------- utils ----------
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+// @route-model
 const parseTs=x=>{const t=Date.parse(String(x||"").replace(" ","T"));return Number.isFinite(t)?t:NaN;};
 const tms=r=>Date.parse(r.recorded_at_time);
 const TZ="Asia/Jerusalem";
@@ -362,18 +363,23 @@ const hm=ms=>new Date(ms).toLocaleTimeString("he-IL",{timeZone:TZ,hour:"2-digit"
 const hms=ms=>new Date(ms).toLocaleTimeString("he-IL",{timeZone:TZ,hour:"2-digit",minute:"2-digit",second:"2-digit"});
 const fmtAge=s=>{s=Math.max(0,Math.floor(s));const m=Math.floor(s/60);return m?`${m}m${s%60}s`:`${s}s`;};
 function dist(a,b,c,d){const R=6371e3,t=Math.PI/180,dl=(c-a)*t,dn=(d-b)*t;const h=Math.sin(dl/2)**2+Math.cos(a*t)*Math.cos(c*t)*Math.sin(dn/2)**2;return 2*R*Math.asin(Math.sqrt(h));}
+// @end-route-model
 function toast(t){const e=$("toast");e.textContent=t;e.classList.add("on");clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.remove("on"),2200);}
 function store(k,v){try{v==null?localStorage.removeItem(k):localStorage.setItem(k,v);}catch(_){}}
 function load(k){try{return localStorage.getItem(k);}catch(_){return null;}}
 
 // ---------- config (URL first: this browser may not keep localStorage) ----------
+// @route-model
 const API="https://open-bus-stride-api.hasadna.org.il";
+// @end-route-model
 const qs=new URLSearchParams(location.search);
 let LINE=qs.get("line")||"484";
 let REF=+qs.get("ref")||(LINE==="484"?19094:0);
 let MY_STOP=qs.get("stop")||load("mystop:"+LINE+":"+REF)||(REF===19094?"20750":"");   // From (boarding); default Karliback for 484 -> Mevaseret
 let TO_STOP=qs.get("to")||load("tostop:"+LINE+":"+REF)||"";                          // To (getting off); per line direction
+// @route-model
 const RELAY_DEFAULT="https://shiny-shadow-cc40.adishavit.workers.dev";
+// @end-route-model
 const relayOk=u=>{ try{ const x=new URL(u); return x.protocol==="https:"&&/(^|\.)adishavit\.workers\.dev$/.test(x.hostname)&&x.pathname.replace(/\/$/,"")===""; }catch(_){ return false; } };
 let LIVE_BASE=RELAY_DEFAULT;
 { const q=qs.get("relay"), st=load("relay484");
@@ -381,7 +387,9 @@ let LIVE_BASE=RELAY_DEFAULT;
   else if(st&&relayOk(st)) LIVE_BASE=st.replace(/\/$/,"");
   else if(st) store("relay484",null);                      // drop a stored relay that is not allowed
   if(q&&!relayOk(q)) setTimeout(()=>log("ignored ?relay= (not an allowed relay host)"),0); }
+// @route-model
 const REFRESH_MS=60000, IDLE_REFRESH_MS=180000, TIMEOUT_MS=30000, LIMIT=500, FIRST_WINDOW_MIN=30, KEEP_MIN=30, HISTORY_MIN=90, STALE_MIN=5;   // KEEP: shown on map/cards; HISTORY: kept for "passed my stop" (hourly lines run late)
+// @end-route-model
 log(`start ${VERSION} line=${LINE} ref=${REF} stop=${MY_STOP} relay=${LIVE_BASE}`);
 log(`UA: ${navigator.userAgent} | origin=${location.origin} | secure=${window.isSecureContext}`);
 function setUrl(){const p=new URLSearchParams(location.search);if(typeof MAP_STYLE!=="undefined"&&MAP_STYLE!==DEF_STYLE())p.set("map",MAP_STYLE);else p.delete("map");p.set("line",LINE);if(REF)p.set("ref",REF);if(MY_STOP)p.set("stop",MY_STOP);else p.delete("stop");if(TO_STOP)p.set("to",TO_STOP);else p.delete("to");p.delete("relay");p.delete("v");
@@ -419,6 +427,7 @@ async function getJSON(label,url,ms=TIMEOUT_MS,wantArray=true,headers={}){
   }finally{clearTimeout(t);ACTIVE.delete(c);}
 }
 
+// @route-model
 async function getPages(label,url){
   const size=Number(new URL(url).searchParams.get("limit"));
   if(!(size>0)) throw new Error("Pagination requires a positive limit");
@@ -431,10 +440,13 @@ async function getPages(label,url){
     if(page.length<size) return rows;
   }
 }
+// @end-route-model
 
 // ---------- line data ----------
 // stop: {seq,name,city,lat,lon,code,off (s from ride start),along}
+// @route-model
 let stops=[], routeOpts=[], route=null, rides=[], title={num:LINE,from:"",to:""};
+// @end-route-model
 const BUILTIN_19094={from:"תל אביב יפו",to:"מבשרת ציון",stops:[
  [1,"ת. רכבת תל אביב- סבידור/רציפים A",32.083157,34.796089,20001,0],[2,"מתחם מידטאון/דרך מנחם בגין",32.080071,34.795266,21705,101],
  [3,"קניון עזריאלי/דרך מנחם בגין",32.074584,34.790607,21472,198],[4,"ת.רק''ל יהודית/דרך מנחם בגין",32.070002,34.787954,20728,346],
@@ -446,13 +458,16 @@ function useBuiltin(){
   stops=BUILTIN_19094.stops.map(([seq,name,lat,lon,code,off])=>({seq,name,lat,lon,code:String(code),off,city:seq<=7?"תל אביב יפו":"מבשרת ציון"}));
   title={num:"484",from:BUILTIN_19094.from,to:BUILTIN_19094.to};
 }
+// @route-model
 const todayIL=()=>new Date().toLocaleDateString("sv",{timeZone:TZ});
 const dayIL=k=>new Date(Date.now()+k*86400000).toLocaleDateString("sv",{timeZone:TZ});
 let ttDate=null;
 const jnum=j=>String(j||"").split("_")[0];       // journey ref without its date suffix
 let LINE_FAIL="", lineRetry=0, lineRetryT=null;   // timetable lookup failed (Stride slow/down): retry with backoff
 const routesUrl=(d,line=LINE)=>`${API}/gtfs_routes/list?route_short_name=${encodeURIComponent(line)}&date_from=${d}&date_to=${d}&limit=50`;
+// @end-route-model
 function step(t){ if(!stops.length){ const h=$("heroTxt"); h.textContent=t; h.classList.add("msg"); } else if(switching) toast(t); }
+// @route-model
 // Stride can publish the actual stop times before filling the ride summary.
 async function publishedRides(label,routeId){
   const rides=await getPages(label,`${API}/gtfs_rides/list?gtfs_route_id=${routeId}&limit=200`);
@@ -554,6 +569,7 @@ async function loadTwins(){
   const seen=new Set(rides.map(x=>x.id)); rides=rides.concat(add.filter(x=>!seen.has(x.id))).sort((a,b)=>Date.parse(a.start_time)-Date.parse(b.start_time));
   tomorrow=null; refresh.backfill=false; renderTitle(); render(); if(!inFlight) refresh();   // backfill again: now for every route
 }
+// @end-route-model
 function scheduleLineRetry(){ clearTimeout(lineRetryT);
   const ms=Math.min(120000,15000*2**lineRetry++); log(`timetable retry in ${ms/1000}s`);
   lineRetryT=setTimeout(async()=>{ if(await loadLine()){ loadTwins(); log("timetable loaded on retry"); setUrl(); drawStops(); renderTitle(); render(); loadRoad(); } else render(); },ms); }
@@ -562,10 +578,12 @@ function dirOptions(){ // same marketing number, other direction(s)
   const refs=lineRefs(); return routeOpts.filter(r=>!refs.includes(r.line_ref)&&r.route_mkt===route.route_mkt&&r.agency_name===route.agency_name);
 }
 // route_long_name: "<stop>-<city><-><stop>-<city>-<suffix>" (suffix like 10, 2#, 1ב, 30). Stop names may contain "-".
+// @route-model
 function parseRouteName(r){ const p=String(r.route_long_name||"").split("<->");
   const side=(x,suf)=>{ x=String(x||"").trim(); if(suf) x=x.replace(/-[0-9#\u05d0-\u05ea]{1,3}$/,"");
     const i=x.lastIndexOf("-"); return i<0?{stop:x,city:""}:{stop:x.slice(0,i).trim(),city:x.slice(i+1).trim()}; };
   const a=side(p[0],false), b=side(p[1],true); return {fromStop:a.stop,fromCity:a.city,toStop:b.stop,toCity:b.city}; }
+// @end-route-model
 // labels: intercity -> cities; same city -> terminal stops (+ city); circular (direction 3) -> ↺
 function prettyRoute(r){ const n=parseRouteName(r);
   // picker (no coordinates yet): circular if direction "3" and both ends in the same city (433, direction 3, is intercity)
@@ -694,6 +712,7 @@ const busMarkers=new Map();   // ref -> {m, from, to, t0}
 const estMarkers=new Map();   // ref -> {m, line, along, fixT, sp}: predicted position, creeping along the road
 // Trips appear ~5 min before departure, parked at the first station: a bus still there doesn't move until it leaves.
 // Returns the time from which the bus is assumed to be moving.
+// @route-model
 function goTime(along,fixT,start,stale){ const now=Date.now();
   if(stale||along>=300) return fixT;
   const s=start!=null?start:fixT;
@@ -701,6 +720,7 @@ function goTime(along,fixT,start,stale){ const now=Date.now();
   return now-fixT<3*60000?now:Math.max(fixT,s);              // late but still reported there: leaves now; reports stopped: left on time
 }
 const goT=b=>goTime(b.along,tms(b.r),b.start,b.stale);
+// @end-route-model
 function estAlongNow(e){ const age=Math.max(0,(Date.now()-goTime(e.along,e.fixT,e.start,false))/1000);
   return projectedAlong(e.along,e.sp,age); }   // congestion-aware when bus speeds exist
 function tickEst(jump){
@@ -747,6 +767,7 @@ function fitRoute(){ if(!HAVE_MAP) return; const b=routeLine?routeLine.getBounds
   fitRoute.done=true; }
 
 // route geometry (road shape from OSRM, else straight lines)
+// @route-model
 let road=null, roadFailed=false, routePts=[], routeCum=[0];
 function setRoute(pts){routePts=pts;routeCum=[0];for(let i=1;i<pts.length;i++)routeCum.push(routeCum[i-1]+dist(pts[i-1][0],pts[i-1][1],pts[i][0],pts[i][1]));}
 function snap(lat,lon){let best={along:0,d:Infinity};const kx=Math.cos(lat*Math.PI/180)*111320,ky=110540;
@@ -799,6 +820,7 @@ function layoutRoute(){
   let prev=0; for(const s of stops){ s.along=snapAfter(s.lat,s.lon,prev).along; prev=s.along; }
   buildSections();
 }
+// @end-route-model
 function drawStops(){
   layoutRoute();
   if(!HAVE_MAP) return;
@@ -845,6 +867,7 @@ function setLabShown(set){ LAB_SHOWN=set; const sig=[...set.keys()].sort((a,b)=>
 // car can't reach a bus stop (bus lanes, one-way streets: Begin Rd in Tel Aviv). So: take the GPS track of a recent trip
 // of this line, snap it to the roads with Valhalla's map matching (bus profile), and use it wherever it covers both
 // stops of a stretch; the router's path fills the rest (e.g. ends where the bus stopped reporting). Cached for a week.
+// @route-model
 const VALHALLA="https://valhalla1.openstreetmap.de";
 function dec6(s){ let i=0,lat=0,lng=0; const out=[];
   while(i<s.length){ let b,sh=0,r=0; do{b=s.charCodeAt(i++)-63;r|=(b&31)<<sh;sh+=5;}while(b>=32); lat+=(r&1)?~(r>>1):(r>>1);
@@ -885,13 +908,14 @@ async function loadTracedRoad(){
     log(`road: traced from a recorded trip (${best.length} positions), ${cov}/${stops.length-1} stretches; router for the rest`); drawStops(); render();
   }catch(e){ log("traced road not available: "+e.message); }
   finally{ if(!genStale(g)) loadTracedRoad.busy=false; } }
-async function loadRoad(){
+async function loadRoad(waitForTrace=false){
+  const trace=()=>{const pending=loadTracedRoad(); if(waitForTrace) return pending;};
   if(snapshotBase) return;
   if(stops.length<2) return;
   // cached by line + station codes (stable), so the timetable's slightly different coordinates don't cause a re-fetch
   const key="road2:"+REF+":"+stops.map(s=>s.code).join(","), oldKey="road:"+stops.map(s=>(+s.lat).toFixed(4)+","+(+s.lon).toFixed(4)).join(";");
-  if(road&&loadRoad.forKey===key){ loadTracedRoad(); return; }
-  const c=load(key)||load(oldKey); if(c){try{road=JSON.parse(c);loadRoad.forKey=key;store(key,c);log(`road: ${road.length} pts (cache)`);drawStops();render();loadTracedRoad();return;}catch(_){}}
+  if(road&&loadRoad.forKey===key){ return trace(); }
+  const c=load(key)||load(oldKey); if(c){try{road=JSON.parse(c);loadRoad.forKey=key;store(key,c);log(`road: ${road.length} pts (cache)`);drawStops();render();return trace();}catch(_){}}
   const g=DIR_GEN;
   try{
     const coords=stops.map(s=>(+s.lon).toFixed(6)+","+(+s.lat).toFixed(6)).join(";");
@@ -901,9 +925,10 @@ async function loadRoad(){
     if(genStale(g)) return;
     if(d.code!=="Ok") throw new Error("OSRM "+d.code);
     road=d.routes[0].geometry.coordinates.map(([x,y])=>[y,x]); store(key,JSON.stringify(road)); loadRoad.forKey=key; roadFailed=false;
-    log(`road: ${road.length} pts, ${(d.routes[0].distance/1000).toFixed(1)} km`); drawStops(); render(); loadTracedRoad();
+    log(`road: ${road.length} pts, ${(d.routes[0].distance/1000).toFixed(1)} km`); drawStops(); render(); return trace();
   }catch(e){log("road failed, straight lines: "+e.message); if(!road){ roadFailed=true; drawStops(); render(); } }
 }
+// @end-route-model
 
 // ---------- next service day (when today's buses are done) ----------
 let tomorrow=null;   // {first: ms of first departure, rides:[ms...]} or {none:true}
@@ -970,12 +995,14 @@ function setMyStop(code){
 }
 
 // ---------- data state ----------
+// @route-model
 const vehicles=new Map();          // ref -> Map(fix id -> row)
 const rideStart=new Map();         // ref -> scheduled ride start (ms)
 const identityTime=new Map();
 const vehTrip=new Map();           // ref -> journey number (no date)
 const liveEta=new Map();           // ref -> Map(stop code -> {eta, seen})
 let newestMs=null, strideNewestMs=null;
+// @end-route-model
 // Set the endpoint at deployment. Each immutable response covers one line direction.
 const snapshotBase=document.querySelector('meta[name="pluribus-snapshots"]').content;
 let sharedRoute=null;
@@ -998,6 +1025,7 @@ function applySnapshot(data){
   probeAt=data.asOf; probeState=data.probeState; probeInfo=data.probeInfo;
   liveState=data.liveState;
 }
+// @route-model
 let liveState="untried", liveRetryAt=0, liveTurn=0, liveFails=0;
 let refreshErr="", inFlight=false, timer=null, lastRun=0, nextAt=0, okCount=0, failCount=0;
 
@@ -1085,6 +1113,7 @@ function merge(rows){
   for(const[vr,m]of liveEta){for(const[c,e]of m)if(now-e.seen>30*60000||e.eta<now-10*60000)m.delete(c);if(!m.size)liveEta.delete(vr);}
   return added;
 }
+// @end-route-model
 
 // ---------- traffic from bus probes: continuous speed profile along the route ----------
 // Method (best practice from the literature):
@@ -1096,6 +1125,7 @@ function merge(rows){
 //  - everything is aggregated as time per distance (pace), and blended with the timetable where data is sparse;
 //  - running and stopping are separated: a bus standing at a stop (its own line's, from Stride's distance-to-stop, or one of ours)
 //    is dwell, not traffic; it is left out of the speed profile, and our bus gets DWELL seconds per station instead.
+// @route-model
 let sections=[], sectionSig="", probeState="off", probeInfo="", probeAt=0, probeBusy=false, probeDirect=false;
 let probeRows=[];      // raw positions from the last probe run (all lines, our road boxes)
 let prof=null;         // {C, n, pace[], conf[], plan[], tRef, obs, veh}
@@ -1108,6 +1138,7 @@ const DWELL_MEASURED=0;
 const ASM={C:100, sigmaSec:25, sigmaMin:150, sigmaMax:600, tau:300, cFree:60/3.6, cCong:-15/3.6, prior:75, minConf:0.35, iter:2};
 function routeBearing(a){const p=pointAt(a),q=pointAt(Math.min(routeLen(),a+40));return brgOf({lat:p[0],lon:p[1]},{lat:q[0],lon:q[1]});}
 const angDiff=(a,b)=>{const d=Math.abs(a-b)%360;return d>180?360-d:d;};
+// @end-route-model
 function restoreSavedProf(){ if(snapshotBase) return false;   // the last congestion picture of this direction (saved by the last probe run), while fresh data is on its way
   try{ const c=JSON.parse(load("prof220:"+REF)||"null");
     if(!prof&&c&&Date.now()-c.p.tRef<CARRY_MS&&Math.abs(c.L-routeLen())<50){ prof=c.p; for(let k=0;k<prof.n;k++) if(Date.now()-prof.mt[k]>=CARRY_MS){prof.conf[k]=0;prof.pace[k]=prof.plan[k];prof.nv[k]=0;} log(`traffic: showing saved picture from ${hm(c.t)}`); return true; } }catch(_){}
@@ -1124,6 +1155,7 @@ function updateLoading(){   // waiting for the first congestion picture: sweepin
       const el=g.getElement&&g.getElement(); if(el) el.setAttribute("pathLength","100"); glowLines.push(g); }); }catch(_){}
 }
 let glowLines=[];
+// @route-model
 function buildSections(){   // map boxes used only to FETCH positions
   const L=routeLen(), sig=routePts.length+":"+Math.round(L);
   if(sig===sectionSig) return; sectionSig=sig; sections=[]; prof=null; computeZones();
@@ -1280,6 +1312,7 @@ function profilePass(prev,input,now){
 }
 const haveTraffic=()=>!!prof&&prof.conf.some(c=>c>=ASM.minConf);
 const MIN_JAM_BUSES=3, PLAN_V_MAX=40/3.6;
+// @end-route-model
 function cellLevel(k){ // 0 green, 1 orange, 2 red, null = not enough data
   if(!prof||prof.conf[k]<ASM.minConf) return null;
   if(prof.nv&&prof.nv[k]<MIN_JAM_BUSES) return null;   // too few buses to say anything about traffic
@@ -1287,6 +1320,7 @@ function cellLevel(k){ // 0 green, 1 orange, 2 red, null = not enough data
   return r>=0.85?0:r>=0.55?1:2;
 }
 const LEVEL_COLOR=["#2e7d32","#f29900","#c62828"];
+// @route-model
 // A leg runs at one pace and ends at a cell boundary, a stop, or the destination.
 // Arrival precedes dwell. A position fix within 30 m of a stop already accounts for it.
 function* routeLegs(from,to){
@@ -1344,6 +1378,7 @@ function advance(from,seconds){
 function projectedAlong(along,speed,seconds){
   return haveTraffic()?advance(along,seconds):Math.min(routeLen(),along+(speed ?? 0)*seconds);
 }
+// @end-route-model
 function trafficRuns(){ // contiguous stretches with the same level
   const runs=[]; if(!prof) return runs; let cur=null;
   for(let k=0;k<prof.n;k++){const lv=cellLevel(k);
@@ -1360,10 +1395,12 @@ function runName(r){ // plain words: "near X" when the jam's head is close to a 
   const mid=(r.a0+r.a1)/2; let i=0; while(i<stops.length-2&&stops[i+1].along<mid) i++;
   return `between ${shortName(stops[i].name)} and ${shortName(stops[i+1].name)}`;
 }
+// @route-model
 function probeWindow(now){
   const bucket=Math.floor(now/PROBE_MS)*PROBE_MS;
   return {from:bucket-15*60000,to:bucket+PROBE_MS};
 }
+// @end-route-model
 async function fetchProbes(){
   if(snapshotBase) return;
   if(probeBusy||!sections.length||probeState==="disabled") return;
@@ -1412,6 +1449,7 @@ setInterval(()=>{ const cutH=Math.round((Date.now()-3*3600e3)/1800000), cut=Date
   for(const [k,a] of predLog){ if(!a.length||a[a.length-1].at<cut) predLog.delete(k); }
   for(const m of [rideStart,vehTrip,identityTime]) for(const k of m.keys()) if(!vehicles.has(k)) m.delete(k);
   for(const [k,m] of liveEta){ for(const [c,e] of m) if(e.seen<cut) m.delete(c); if(!m.size) liveEta.delete(k); } },600000);   // live ETAs: by age (a bus may be known only from them)
+// @route-model
 function logPred(ref,code,m,t){
   if(!Number.isFinite(t)) return;
   const k=ref+"|"+code, now=Date.now(); if(!predLog.has(k)) predLog.set(k,[]);
@@ -1431,6 +1469,7 @@ function methodPreds(b,s){ // every method's prediction for bus b at stop s (ms)
     for(const k in out) if(k!=="ETA"&&out[k]<floor) out[k]=floor; }
   return out;
 }
+// @end-route-model
 // OUR estimate: congestion model (speeds of all buses on the way), else the bus's own recent speed
 function ourPred(b,s){ if(!b||b.stale) return null; const mp=methodPreds(b,s); const t=mp.traffic??mp.est; return t!=null?Math.max(Date.now(),t):null; }
 // the alternative estimate shown beside a time (only when it differs by a minute or more)
@@ -1439,6 +1478,7 @@ function altTxt(b,s,x){ if(!b) return "";
   return x.src!=="est"?oursTxt(ourPred(b,s),x.t):""; }
 function oursTxt(t,ref){ return t!=null&&(ref==null||Math.abs(t-ref)>=60000)?` · <span title="our congestion-model estimate">ours ~<b>${hm(t)}</b></span>`:""; }
 // selected bus at stop s: {t} (our estimate, else best method), "passed", or null
+// @route-model
 function rankedPrediction(b,s){
   if(snapshotBase){
     if(!sharedRoute || sharedRoute.ref!==String(REF) || Date.now()-sharedRoute.asOf>180000) return null;
@@ -1448,6 +1488,7 @@ function rankedPrediction(b,s){
   const src=methodRank(predictions)[0];
   return src?{src,t:Math.max(Date.now(),predictions[src])}:null;
 }
+// @end-route-model
 function bestPred(b,s){ return rankedPrediction(b,s)?.t??null; }
 function selAt(sb,s){ if(!sb||!s) return null; if(busNowAlong(sb)>=s.along-30) return "passed";
   return rankedPrediction(sb,s); }
@@ -1455,6 +1496,7 @@ function selAt(sb,s){ if(!sb||!s) return null; if(busNowAlong(sb)>=s.along-30) r
 function waitTxt(t,short){ const m=Math.max(0,Math.round((t-Date.now())/60000));
   if(m===0) return "now"; if(m<60) return short?m+"′":m+" min";
   if(m<120) return short?`1h${String(m-60).padStart(2,"0")}`:(m===60?"1 h":`1 h ${m-60} min`); return hm(t); }
+// @route-model
 function recordPredictions(model){
   for(const b of model){ if(b.stale) continue;
     for(const s of stops){ if(s.along<=b.along+30) continue; const mp=methodPreds(b,s); for(const m in mp) logPred(b.ref,s.code,m,mp[m]); } }
@@ -1513,6 +1555,7 @@ function methodRank(predictions){
   }
   return [winner,...available.filter(k=>k!==winner)];
 }
+// @end-route-model
 function renderAccuracy(){
   const el=$("accTable"); if(!el) return;
   const bks=["0-5","5-15","15-45"], rank=methodRank();
@@ -1538,6 +1581,7 @@ function renderTraffic(){
 }
 
 // ---------- derived model ----------
+// @route-model
 function startOf(ref){
   if(rideStart.has(ref)) return rideStart.get(ref);
   const j=vehTrip.get(ref); if(j){const r=rides.find(x=>jnum(x.journey_ref)===j); if(r) return Date.parse(r.start_time);}
@@ -1612,6 +1656,7 @@ function buildModel(){
     if(out.some(c=>!c.stale&&c.start!=null&&c.start>b.start&&c.along>b.along+50)) out.splice(k,1); }
   return out.sort((a,b)=>b.along-a.along);
 }
+// @end-route-model
 function delayHtml(b){
   if(b.delay==null) return "";
   const d=Math.round(b.delay);
@@ -2090,9 +2135,11 @@ function placeLabels(cands){ const placed=[], out=new Map();
     if(c.pri===0){ const q=c.qf(c.w); placed.push(q); out.set(c.i,c.w); continue; }
     const q=c.qf(c.w); if(!placed.some(p=>quadsOverlap(p,q))){ placed.push(q); out.set(c.i,c.w); } }
   return out; }
+// @route-model
 const shortName=n=>String(n).split("/")[0].replace(/^ת\. ?רכבת /,"").replace(/^ת\.רק''ל /,"").replace(/^ת\. מרכזית /,"").trim();
 function busNowAlong(b){ const age=Math.max(0,(Date.now()-goT(b))/1000);
   return b.stale?b.along:projectedAlong(b.along,b.sp,age); }
+// @end-route-model
 // selected bus (tap a bus tag on the strip or a bus on the map); null = automatic
 // Tapping a bus selects it and opens its panel; tapping the selected bus again unselects it. ✕ hides the panel but
 // keeps the selection.
