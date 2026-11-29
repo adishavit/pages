@@ -50,13 +50,14 @@ function createModel(LINE,ref,upstream=fetch,traffic=createTrafficStore(upstream
     probeState,probeInfo,rows:history.map(({_sn,...row})=>row),arrivals,
     live:[...liveEta].map(([bus,m])=>[bus,[...m]]),liveState};
   }
-  let serviceDay;
+  let serviceDay, recheckAt=0;
   return {async read(){
     positionReads=0;
-    if(todayIL()!==serviceDay){
+    if(todayIL()!==serviceDay && Date.now()>=recheckAt){
       if(!await loadLine()) throw Error("Could not load route timetable: "+LINE_FAIL);
       await loadTwins(); layoutRoute(); await loadRoad(true); await loadStopZones();
-      serviceDay=todayIL();
+      serviceDay=ttDate;
+      recheckAt=serviceDay===todayIL()?0:Date.now()+120000;
     }
     const snapshot=await collect();
     console.log(JSON.stringify({line:LINE,ref,id:snapshot.id,positionReads,newestObservation:snapshot.newestObservation}));

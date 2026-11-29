@@ -489,11 +489,17 @@ async function publishedRides(label,routeId){
     .filter(r=>Number.isFinite(Date.parse(r.start_time)));
 }
 async function loadLine(requestedRef=REF){
-  const generation=DIR_GEN, d=todayIL();
+  const generation=DIR_GEN, today=todayIL();
+  let d=today;
   let candidateRef=requestedRef;
   try{
     step("Finding line "+LINE+"…");
-    const options=await getPages("routes",routesUrl(d));
+    let options=await getPages("routes",routesUrl(d));
+    const overnight=+new Date().toLocaleString("en-GB",{hour:"2-digit",hour12:false,timeZone:TZ})<4;
+    if(!options.length && overnight && requestedRef){
+      d=dayIL(-1);
+      options=await getPages("overnight routes",routesUrl(d));
+    }
     if(genStale(generation)) return false;
     if(!options.length) throw new Error("No published timetable for today");
     if(!candidateRef){
@@ -511,7 +517,7 @@ async function loadLine(requestedRef=REF){
     if(!trips.length) throw new Error("No published departure times");
     // just after midnight, the evening's last trips belong to yesterday's timetable (times like 24:30): add those
     // that started in the last 4 hours
-    if(+new Date().toLocaleString("en-GB",{hour:"2-digit",hour12:false,timeZone:TZ})<4){ try{
+    if(overnight && d===today){ try{
       const dd=dayIL(-1), r0=(await getPages("routes-"+dd,routesUrl(dd))).find(r=>r.line_ref===candidate.line_ref);
       if(r0){ const have=new Set(trips.map(x=>x.id)), cut=Date.now()-4*3600000;
         const late=(await publishedRides("rides-"+dd,r0.id)).filter(x=>!have.has(x.id)&&Date.parse(x.start_time)>=cut);
@@ -541,7 +547,9 @@ async function loadLine(requestedRef=REF){
     if(!switching){ LINE_FAIL=e.message; scheduleLineRetry(); }
     return false;
   }
-  lineRetry=0; renderLineOpts(); return true;
+  lineRetry=0;
+  if(d!==today){ lineRetry=3; scheduleLineRetry(); }
+  renderLineOpts(); return true;
 }
 // "Twins": the same line entered as several routes that differ only by hours (seen on 863: "direction" 1 runs
 // 06:00–10:45, "direction" 2 11:00–22:45, same stops in the same order). They are one line: their timetables are joined
