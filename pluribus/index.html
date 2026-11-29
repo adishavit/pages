@@ -345,7 +345,7 @@ setTimeout(function(){ if(window.__appStarted) return; var d=document.createElem
 <script>if(!window.L)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <script>
 "use strict";
-const VERSION="v225"; window.__appStarted=true;
+const VERSION="v224"; window.__appStarted=true;
 const PAGE_LOADED=Date.now();
 // ---------- debug log ----------
 const LOG=[];
@@ -829,23 +829,14 @@ function layoutRoute(){
   buildSections();
 }
 // @end-route-model
-function previewRoadKey(){ return "road2:"+REF+":"+stops.map(s=>s.code).join(","); }
-function cachedPreviewRoad(){
-  if(!REF || stops.length<2) return null;
-  try{
-    const points=JSON.parse(load(previewRoadKey()));
-    return Array.isArray(points) && points.length>=2 &&
-      points.every(p=>Array.isArray(p) && p.length===2 && p.every(Number.isFinite)) ? points : null;
-  }catch(_){ return null; }
-}
 function drawStops(){
   layoutRoute();
   if(!HAVE_MAP) return;
   stopLayer.clearLayers(); if(routeLine) routeLine.remove();
-  // Draw the stop sequence immediately. A known street shape takes precedence.
-  const shape=road || cachedPreviewRoad();
-  routeLine=routePts.length>=2 ? L.polyline(shape||routePts,{color:"#1565c0",
-    weight:shape?5:3,opacity:shape ? .65 : .5,dashArray:shape?null:"5 7",interactive:false}).addTo(stopLayer) : null;
+  // the road shape, once known; no dashed placeholder (it flickered on load). If the road can't be fetched at all,
+  // a faint straight line joins the stations.
+  routeLine=road?L.polyline(routePts,{color:"#1565c0",weight:5,opacity:.65}).addTo(stopLayer)
+               :roadFailed?L.polyline(routePts,{color:"#1565c0",weight:2,opacity:.35}).addTo(stopLayer):null;
   stopMarks=[];
   stops.forEach((s,i)=>{
     const mine=s.code===MY_STOP, dest=s.code===TO_STOP, end=i===0||i===stops.length-1;
@@ -864,7 +855,6 @@ function drawStops(){
 let chevLayer=null;
 function drawChevrons(){ if(!HAVE_MAP||routePts.length<2||!stops.length) return;
   if(!chevLayer) chevLayer=L.layerGroup().addTo(map); chevLayer.clearLayers();
-  if(!road) return;
   const L0=routeLen(), z=map.getZoom(); let px=0;
   for(let i=1;i<routePts.length;i++) px+=map.project(routePts[i-1],z).distanceTo(map.project(routePts[i],z));
   if(px<60) return;
@@ -1038,10 +1028,6 @@ function applySnapshot(data){
   for(const [bus,entries] of visits) liveEta.set(bus,entries);
   sharedRoute={ref:data.ref,asOf:data.asOf,id:data.id,byBus,road:data.road};
   road=data.road;
-  if(stops.length>=2){
-    const key=previewRoadKey(), encoded=JSON.stringify(road);
-    if(load(key)!==encoded) store(key,encoded);
-  }
   drawStops();
   prof=data.profile;
   probeAt=data.asOf; probeState=data.probeState; probeInfo=data.probeInfo;
@@ -1172,7 +1158,7 @@ function updateLoading(){   // waiting for the first congestion picture: sweepin
   const on=probeState!=="disabled"&&!haveTraffic()&&(probeBusy||(!probeAt&&sections.length>0));
   document.body.classList.toggle("tload",on); if(on) staggerStrip();
   try{ glowLines.forEach(g=>g.remove()); glowLines=[];
-    if(on&&road&&routeLine&&routePts.length>1&&stopLayer) [[12,"rglow w"],[6,"rglow"]].forEach(([w,c])=>{
+    if(on&&routeLine&&routePts.length>1&&stopLayer) [[12,"rglow w"],[6,"rglow"]].forEach(([w,c])=>{
       const g=L.polyline(routePts,{color:"#fff",weight:w,opacity:c==="rglow"?.6:.45,interactive:false,className:c}).addTo(stopLayer);
       const el=g.getElement&&g.getElement(); if(el) el.setAttribute("pathLength","100"); glowLines.push(g); }); }catch(_){}
 }
