@@ -20,7 +20,7 @@ async function check() {
   assert.equal((await run('getPages("positions","https://example.org/?limit=2")')).length, 3);
   assert.deepEqual(offsets, [0,2]);
 
-  run('getPages=async(label,url)=>{ if(label!=="routes") throw Error("unexpected lookup"); return []; }; useBuiltin();');
+  run('getPages=async(label,url)=>{ if(!["routes","overnight routes"].includes(label)) throw Error("unexpected lookup"); return []; }; useBuiltin();');
   assert.equal(await run("loadLine()"), false);
   assert.equal(run("rides.length"), 0);
   assert.match(run("LINE_FAIL"), /today/);
@@ -45,6 +45,19 @@ async function check() {
   assert.equal(run("rides.length"),2);
   assert.equal(run("Date.parse(rides[1].start_time)"),1800003600000);
 
+  // Force the overnight gap regardless of the runner's local clock.
+  run(`window.RealDate=Date;
+    window.Date=class extends RealDate {
+      constructor(...args){super(...(args.length?args:["2026-11-29T22:10:00Z"]));}
+      static now(){return RealDate.parse("2026-11-29T22:10:00Z");}
+    };
+    window.routeFeed=getPages;
+    getPages=(label,url)=>label==="routes"?[]:routeFeed(label==="overnight routes"?"routes":label,url);`);
+  assert.equal(await run("loadLine(19095)"),true);
+  assert.equal(run("ttDate"),"2026-11-29");
+  assert.equal(run("Date.parse(rides[1].start_time)"),1800003600000);
+  run("window.Date=RealDate; clearTimeout(lineRetryT);");
+  
   // Line 480: a parked fix five minutes before departure and only 66 seconds of trip history.
   run(`stops=[{along:0,off:0},{along:6000,off:360}];
     window.fix=(seconds,along)=>({recorded_at_time:new Date(seconds*1000).toISOString(),_sn:{along}});
