@@ -11,8 +11,14 @@ const DATA=process.env.DATA||__dirname, CACHE=path.join(DATA,"cache"); fs.mkdirS
 
 // ---------- boot the app with real network for timetable / stops / road shape, cached on disk ----------
 let html=fs.readFileSync(APP,"utf8");
-const leaflet=fs.readFileSync(require.resolve("leaflet/dist/leaflet.js"),"utf8");
-html=html.replace(/<script src="https:\/\/unpkg\.com\/leaflet@1\.9\.4\/dist\/leaflet\.js"[^>]*><\/script>/,()=>"<script>"+leaflet+"</script>");
+// Replay needs the route and model, but no map renderer, timers or live refresh.
+const boot=html.lastIndexOf("// ---------- start ----------");
+if(boot<0) throw Error("Replay startup marker missing");
+html=html.slice(0,boot)+`render=()=>{};renderLineOpts=()=>{};drawStops=layoutRoute;
+window.routeReady=(async()=>{
+  if(!await loadLine()) throw Error("Replay timetable unavailable: "+LINE_FAIL);
+  drawStops(); await loadRoad(); await loadStopZones();
+})();window.routeReady.catch(()=>{});</script></body></html>`;
 async function cachedFetch(u,o={}){
   if(/version\.json/.test(u)) return {ok:true,status:200,headers:{get:()=>null},json:async()=>({version:"lab"}),text:async()=>"{}"};
   if(/siri_vehicle_locations\/list\?(?!.*siri_rides__ids)/.test(u)||/workers\.dev\/\d+$/.test(u))   // live polling: nothing
@@ -38,9 +44,7 @@ function loadDay(day,keep){   // only rows that pass keep(), parsed line by line
 }
 
 (async()=>{
-  for(let i=0;i<120;i++){ await sleep(1000); const st=E("JSON.stringify([typeof stops!=='undefined'&&stops.length,routePts.length,sections.length,!!road])");
-    if(i%10===9) process.stderr.write("boot "+i+" "+st+"\n"); const a=JSON.parse(st); if(a[0]>1&&a[1]>1&&a[2]>0&&a[3]) break; }
-  await sleep(4000);                                          // traced road / stop zones
+  await w.routeReady;
   E("clearTimeout(timer); window.refresh=()=>{}; probeBusy=true; probeAt=Date.now()+1e10; vehicles.clear();");
   // speed: the same positions are re-matched to the route at every moment; memoise the matcher (same inputs, same result)
   E(`(()=>{ const memo=new Map(), orig=snapHint;
