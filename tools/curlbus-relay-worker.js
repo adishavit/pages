@@ -59,7 +59,7 @@ async function shared(key, url, headers) {
 }
 
 export default {
-  async fetch(req) {
+  async fetch(req, env) {
     const c = cors(req);
     if (req.method === "OPTIONS") return new Response(null, { headers: c });
     if (req.method !== "GET") return new Response("GET only", { status: 405, headers: c });
@@ -72,6 +72,19 @@ export default {
                  "Cache-Control": status === 200 ? `public, max-age=${maxAge}` : "no-store" },
     });
     const now = Date.now();
+
+    if (/^\/snapshot\/v1\/\d{1,4}[a-zA-Z]?\/[1-9]\d{0,8}$/.test(path)) {
+      if (!env?.SNAPSHOT_ORIGIN) return reply('{"error":"snapshots not configured"}', 503, "unavailable", 0);
+      try {
+        const result = await fetch(new URL(path, env.SNAPSHOT_ORIGIN), {
+          headers: env.SNAPSHOT_TOKEN ? {Authorization: "Bearer " + env.SNAPSHOT_TOKEN} : {},
+          signal: AbortSignal.timeout(85000)
+        });
+        return new Response(result.body, {status: result.status, headers: {
+          ...c, "Content-Type": "application/json", "Cache-Control": "no-store"
+        }});
+      } catch { return reply('{"error":"snapshot service unavailable"}', 503, "error", 0); }
+    }
 
     // --- road geometry ---
     let m = path.match(/^\/osrm\/((?:-?\d{1,3}\.\d{1,7},-?\d{1,2}\.\d{1,7};){1,99}-?\d{1,3}\.\d{1,7},-?\d{1,2}\.\d{1,7})$/);

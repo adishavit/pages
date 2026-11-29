@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+<meta name="pluribus-snapshots" content="">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#1565c0">
@@ -344,7 +345,7 @@ setTimeout(function(){ if(window.__appStarted) return; var d=document.createElem
 <script>if(!window.L)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <script>
 "use strict";
-const VERSION="v222"; window.__appStarted=true;
+const VERSION="v223"; window.__appStarted=true;
 const PAGE_LOADED=Date.now();
 // ---------- debug log ----------
 const LOG=[];
@@ -582,7 +583,7 @@ async function switchDirInPlace(ref){
   try{
     clearTimeout(lineRetryT); clearTimeout(timer); DIR_GEN++; abortStale(); probeBusy=false; loadTracedRoad.busy=false;
     if(!await loadLine(+ref)){ toast("Direction unavailable. Keeping current direction."); return; }
-    TWINS=[];
+    TWINS=[]; sharedRoute=null;
     MY_STOP=load("mystop:"+LINE+":"+REF)||""; TO_STOP=load("tostop:"+LINE+":"+REF)||""; SEL_BUS=null; CARD_OPEN=false;
     for(const m of [vehicles,rideStart,vehTrip,identityTime,liveEta]) m.clear(); newestMs=null; strideNewestMs=null; liveTurn=0; liveRetryAt=0;
     predLog.clear(); passed.clear(); tomorrow=null; lastModel=[]; refresh.backfill=false; loadAcc();
@@ -790,6 +791,7 @@ function pointAt(a){a=Math.max(0,Math.min(a,routeCum[routeCum.length-1]||0));let
 function slice(a,b){const o=[pointAt(a)];for(let i=0;i<routeCum.length;i++)if(routeCum[i]>a&&routeCum[i]<b)o.push(routePts[i]);o.push(pointAt(b));return o;}
 const routeLen=()=>routeCum[routeCum.length-1]||0;
 function layoutRoute(){
+  if(sharedRoute?.ref===String(REF) && sharedRoute.road) road=sharedRoute.road;
   setRoute(road||stops.map(s=>[s.lat,s.lon]));
   // stations in order: each one on the road after the previous one. A plain nearest-point snap fails where the road
   // passes the same place twice (loop lines: start and end are next to each other), and then many stations collapse
@@ -884,6 +886,7 @@ async function loadTracedRoad(){
   }catch(e){ log("traced road not available: "+e.message); }
   finally{ if(!genStale(g)) loadTracedRoad.busy=false; } }
 async function loadRoad(){
+  if(snapshotBase) return;
   if(stops.length<2) return;
   // cached by line + station codes (stable), so the timetable's slightly different coordinates don't cause a re-fetch
   const key="road2:"+REF+":"+stops.map(s=>s.code).join(","), oldKey="road:"+stops.map(s=>(+s.lat).toFixed(4)+","+(+s.lon).toFixed(4)).join(";");
@@ -973,6 +976,28 @@ const identityTime=new Map();
 const vehTrip=new Map();           // ref -> journey number (no date)
 const liveEta=new Map();           // ref -> Map(stop code -> {eta, seen})
 let newestMs=null, strideNewestMs=null;
+// Set the endpoint at deployment. Each immutable response covers one line direction.
+const snapshotBase=document.querySelector('meta[name="pluribus-snapshots"]').content;
+let sharedRoute=null;
+function applySnapshot(data){
+  if(data.schema!==1 || data.line!==String(LINE) || data.ref!==String(REF) ||
+     !Number.isFinite(data.asOf) || Date.now()-data.asOf>180000 || data.asOf>Date.now()+60000 ||
+     !Array.isArray(data.rows) || !Array.isArray(data.arrivals) || !Array.isArray(data.road) || data.road.length<2 || !Array.isArray(data.live))
+    throw Error("Invalid or expired route snapshot");
+  if(sharedRoute && sharedRoute.ref===data.ref && sharedRoute.asOf>=data.asOf) return;
+  const byBus=new Map(data.arrivals.map(([bus,entries])=>[bus,new Map(entries)]));
+  const visits=new Map(data.live.map(([bus,entries])=>[bus,new Map(entries)]));
+  for(const m of [vehicles,rideStart,vehTrip,identityTime,liveEta]) m.clear();
+  newestMs=null; strideNewestMs=null;
+  merge(data.rows);
+  for(const [bus,entries] of visits) liveEta.set(bus,entries);
+  sharedRoute={ref:data.ref,asOf:data.asOf,id:data.id,byBus,road:data.road};
+  road=data.road;
+  drawStops();
+  prof=data.profile;
+  probeAt=data.asOf; probeState=data.probeState; probeInfo=data.probeInfo;
+  liveState=data.liveState;
+}
 let liveState="untried", liveRetryAt=0, liveTurn=0, liveFails=0;
 let refreshErr="", inFlight=false, timer=null, lastRun=0, nextAt=0, okCount=0, failCount=0;
 
@@ -1083,7 +1108,7 @@ const DWELL_MEASURED=0;
 const ASM={C:100, sigmaSec:25, sigmaMin:150, sigmaMax:600, tau:300, cFree:60/3.6, cCong:-15/3.6, prior:75, minConf:0.35, iter:2};
 function routeBearing(a){const p=pointAt(a),q=pointAt(Math.min(routeLen(),a+40));return brgOf({lat:p[0],lon:p[1]},{lat:q[0],lon:q[1]});}
 const angDiff=(a,b)=>{const d=Math.abs(a-b)%360;return d>180?360-d:d;};
-function restoreSavedProf(){   // the last congestion picture of this direction (saved by the last probe run), while fresh data is on its way
+function restoreSavedProf(){ if(snapshotBase) return false;   // the last congestion picture of this direction (saved by the last probe run), while fresh data is on its way
   try{ const c=JSON.parse(load("prof220:"+REF)||"null");
     if(!prof&&c&&Date.now()-c.p.tRef<CARRY_MS&&Math.abs(c.L-routeLen())<50){ prof=c.p; for(let k=0;k<prof.n;k++) if(Date.now()-prof.mt[k]>=CARRY_MS){prof.conf[k]=0;prof.pace[k]=prof.plan[k];prof.nv[k]=0;} log(`traffic: showing saved picture from ${hm(c.t)}`); return true; } }catch(_){}
   return false; }
@@ -1131,6 +1156,7 @@ const intermediateStops=()=>stops.slice(1,-1);
 // Bus stops of ALL lines that lie on our route (from the route's cities); a bus standing at one is dwelling, not in traffic.
 let zoneStops=[], zoneAlong=[];
 async function loadStopZones(){
+  if(snapshotBase) return;
   const cities=[...new Set(stops.map(s=>s.city).filter(Boolean))]; if(!cities.length) return;
   const d=ttDate||todayIL(), all=[], g=DIR_GEN;
   for(const c of cities){ try{ all.push(...await getJSON("stops-"+c,`${API}/gtfs_stops/list?date_from=${d}&date_to=${d}&city=${encodeURIComponent(c)}&limit=5000`,30000)); }catch(e){ log("stop zones: "+e.message); } }
@@ -1339,6 +1365,7 @@ function probeWindow(now){
   return {from:bucket-15*60000,to:bucket+PROBE_MS};
 }
 async function fetchProbes(){
+  if(snapshotBase) return;
   if(probeBusy||!sections.length||probeState==="disabled") return;
   probeBusy=true; probeAt=Date.now(); const g=DIR_GEN; updateLoading();
   const window=probeWindow(Date.now());
@@ -1413,6 +1440,10 @@ function altTxt(b,s,x){ if(!b) return "";
 function oursTxt(t,ref){ return t!=null&&(ref==null||Math.abs(t-ref)>=60000)?` · <span title="our congestion-model estimate">ours ~<b>${hm(t)}</b></span>`:""; }
 // selected bus at stop s: {t} (our estimate, else best method), "passed", or null
 function rankedPrediction(b,s){
+  if(snapshotBase){
+    if(!sharedRoute || sharedRoute.ref!==String(REF) || Date.now()-sharedRoute.asOf>180000) return null;
+    return sharedRoute.byBus.get(b.ref)?.get(s.code) ?? null;
+  }
   const predictions=methodPreds(b,s);
   const src=methodRank(predictions)[0];
   return src?{src,t:Math.max(Date.now(),predictions[src])}:null;
@@ -1615,7 +1646,7 @@ function myStopPredictions(model){
   }
   for(const[ref,m]of liveEta){const e=m.get(s.code), b=pos.get(ref);  // buses without a position (not moving yet)
     if(seen.has(ref)||(b&&!b.stale&&b.along>s.along+150)) continue;
-    if(e&&e.eta>=now-60000&&now-e.seen<15*60000){preds.push({t:e.eta,src:"ETA",ref});seen.add(ref);}}
+    if((!snapshotBase || (sharedRoute && now-sharedRoute.asOf<=180000)) && e&&e.eta>=now-60000&&now-e.seen<15*60000){preds.push({t:e.eta,src:"ETA",ref});seen.add(ref);}}
   const runningStarts=new Set([...model.map(b=>b.start),...[...liveEta.keys()].map(startOf)].filter(x=>x!=null));
   for(const r of rides){const st=Date.parse(r.start_time); if(runningStarts.has(st)) continue;
     const t=st+(s.off||0)*1000; if(t>=now-60000) preds.push({t,src:"tt"});}
@@ -2280,6 +2311,15 @@ async function refresh(){
   if(inFlight){log("refresh skipped (running)");return;}
   inFlight=true;clearTimeout(timer);nextAt=0;lastRun=Date.now(); const g=DIR_GEN;
   try{
+    if(snapshotBase){
+      if(!REF || !stops.length) return;
+      const snapshot=await getJSON("route snapshot",snapshotBase+"/"+encodeURIComponent(LINE)+"/"+REF,90000,false);
+      if(genStale(g)) return;
+      applySnapshot(snapshot);
+      detectPasses();
+      okCount++; refreshErr=""; log("shared snapshot "+sharedRoute.id);
+      return;
+    }
     let added=0;
     function publish(rows){
       if(genStale(g)||!rows) return [];

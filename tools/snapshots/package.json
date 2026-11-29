@@ -1,0 +1,7 @@
+{
+  "name": "pluribus-snapshots",
+  "private": true,
+  "engines": {"node": ">=20"},
+  "scripts": {"start": "node server.js", "test": "node --test snapshot.test.js"},
+  "dependencies": {"jsdom": "24.1.3"}
+}

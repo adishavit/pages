@@ -23,12 +23,17 @@ jobs:
         with: { node-version: 20 }
       - run: cd tests/pluribus && npm install --no-audit --no-fund
       - run: tests/pluribus/check.sh
+      - run: npm ci --no-audit --no-fund && npm test
+        working-directory: tools/snapshots
   build:
     needs: check
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Enable shared route snapshots when the relay is configured
+        if: vars.PLURIBUS_SHARED_SNAPSHOTS == 'true'
+        run: sed -i 's|name="pluribus-snapshots" content=""|name="pluribus-snapshots" content="https://shiny-shadow-cc40.adishavit.workers.dev/snapshot/v1"|' pluribus/index.html
       - uses: actions/configure-pages@v5
       - uses: actions/jekyll-build-pages@v1
         with: { source: ./, destination: ./_site }
