@@ -65,7 +65,14 @@ jobs:
           : "${CLOUDFLARE_API_TOKEN:?Missing Cloudflare API token}" "${CLOUDFLARE_ACCOUNT_ID:?Missing Cloudflare account ID}"
           node build.js
           npx --yes wrangler@4 deploy
-          node verify.mjs
+          # Keep the Worker's refresh error available when the production gate fails.
+          npx --yes wrangler@4 tail --format json > "$RUNNER_TEMP/pluribus-tail.json" 2>/dev/null &
+          tail_pid=$!
+          trap 'kill "$tail_pid" 2>/dev/null || true' EXIT
+          if ! node verify.mjs; then
+            jq -r '.logs[]?.message | select(.[0] == "Snapshot refresh failed") | .[2]' "$RUNNER_TEMP/pluribus-tail.json"
+            exit 1
+          fi
           echo "available=true" >> "$GITHUB_OUTPUT"
   build:
     needs: backend
