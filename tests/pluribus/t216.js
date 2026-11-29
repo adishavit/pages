@@ -45,6 +45,16 @@ async function check() {
   assert.equal(run("rides.length"),2);
   assert.equal(run("Date.parse(rides[1].start_time)"),1800003600000);
 
+  // Line 480: a parked fix five minutes before departure and only 66 seconds of trip history.
+  run(`stops=[{along:0,off:0},{along:6000,off:360}];
+    window.fix=(seconds,along)=>({recorded_at_time:new Date(seconds*1000).toISOString(),_sn:{along}});
+    window.startupFixes=[fix(700,0),fix(1020,970),fix(1086,1109)];`);
+  assert.equal(run("recentTripSpeed(startupFixes,1000000)"),null);
+  assert.equal(run("fallbackSeconds(1000,5500,null,1086000,1000000)"),270);
+  assert.equal(run("recentTripSpeed([fix(1020,900),fix(1110,1800)],1000000)"),10);
+  assert.equal(run("recentTripSpeed([fix(1020,900),fix(1110,900)],1000000)"),0);
+  assert.equal(run("fallbackSeconds(1000,5500,0,1110000,1000000)"),null);
+
   run('prof={C:100,n:10,pace:Array(10).fill(0.1),conf:[1,...Array(9).fill(0)]}');
   assert.equal(run("runTime(0,1000).probe"),false);
   assert.equal(run("runTime(0,100).probe"),true);

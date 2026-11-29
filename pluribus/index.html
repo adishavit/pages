@@ -344,7 +344,7 @@ setTimeout(function(){ if(window.__appStarted) return; var d=document.createElem
 <script>if(!window.L)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <script>
 "use strict";
-const VERSION="v220"; window.__appStarted=true;
+const VERSION="v221"; window.__appStarted=true;
 const PAGE_LOADED=Date.now();
 // ---------- debug log ----------
 const LOG=[];
@@ -1349,7 +1349,7 @@ async function fetchProbes(){
 }
 
 // ---------- prediction accuracy (learned on this device) ----------
-const METHODS={ETA:"Ministry ETA",traffic:"Bus-traffic model",est:"Linear estimate",sched:"Timetable + delay",tt:"Timetable"};
+const METHODS={ETA:"Ministry ETA",traffic:"Bus-traffic model",est:"Position estimate",sched:"Timetable + delay",tt:"Timetable"};
 const accKey=()=>"accPass2:"+REF;   // per direction (REF changes on an in-place direction switch)
 let acc={}; function loadAcc(){ try{acc=JSON.parse(load(accKey()))||{};}catch(_){acc={};} } loadAcc();
 const predLog=new Map(), passed=new Set();
@@ -1369,7 +1369,8 @@ function methodPreds(b,s){ // every method's prediction for bus b at stop s (ms)
   const out={};
   const e=b.etas.find(u=>u.code===s.code); if(e) out.ETA=e.eta;
   if(haveTraffic()){const tt=travelTime(b.along,s.along); if(tt.probe) out.traffic=goT(b)+tt.t*1000;}   // only with real bus-speed data on the way
-  if(b.sp>2) out.est=goT(b)+(s.along-b.along)/b.sp*1000;
+  const fallback=fallbackSeconds(b.along,s.along,b.sp,tms(b.r),b.start);
+  if(fallback!=null) out.est=goT(b)+fallback*1000;
   if(b.start!=null&&Number.isFinite(s.off)){out.tt=b.start+s.off*1000; if(b.delay!=null) out.sched=out.tt+b.delay*60000;}
   // physical floor: a bus with a position can't reach the stop sooner than its remaining distance at 90 km/h
   // (stops a timetable- or delay-based time from saying "now" for a bus that is still 30 km away)
@@ -1501,6 +1502,23 @@ function upcomingEtas(ref){
 function tripDone(along,fixT){ const L=routeLen(); if(along>=L-300) return true;
   if(along<L-7000||!prof) return false; return Date.now()>fixT+travelTime(along,L).t*1000+120000; }
 const OFF_ROUTE_M=600;
+// Fixes are ordered by observation time. null means insufficient evidence, zero means stationary.
+function recentTripSpeed(fixes,start){
+  const last=fixes[fixes.length-1];
+  if(!last?._sn) return null;
+  const end=tms(last), cutoff=Math.max(end-600000,Number.isFinite(start)?start:-Infinity);
+  const first=fixes.find(f=>tms(f)>=cutoff && f._sn);
+  if(!first) return null;
+  const seconds=(end-tms(first))/1000;
+  if(seconds<90) return null;
+  return Math.max(0,Math.min(25,(last._sn.along-first._sn.along)/seconds));
+}
+function fallbackSeconds(along,target,speed,fixTime,start){
+  if(speed>2) return (target-along)/speed;
+  if(speed!==null || !Number.isFinite(start) || fixTime-start>=600000) return null;
+  const from=offAtAlong(along), to=offAtAlong(target);
+  return from!=null && to!=null && to>from ? to-from : null;
+}
 function buildModel(){
   const now=Date.now(), out=[];
   for(const[ref,m]of vehicles){
@@ -1514,15 +1532,13 @@ function buildModel(){
     const stale=behind>STALE_MIN||silentMin>15;
     const sn=routePts.length>1?r._sn:{along:0,d:0};
     if(routePts.length>1&&sn.d>OFF_ROUTE_M&&ref!==SEL_BUS) continue;   // not on this route (depot run, other variant, parked off the road): no tag, no ETA
-    // recent speed along the route
-    let sp=0; const old=fx.find(f=>tms(r)-tms(f)<=10*60000);
-    if(old&&old!==r){const dt=(tms(r)-tms(old))/1000; if(dt>=90) sp=Math.max(0,(sn.along-old._sn.along)/dt);}
-    sp=Math.min(sp,25);
+    const start=startOf(ref);
+    const sp=recentTripSpeed(fx,start);
     // heading: from movement, else reported bearing
     let brg=null; const prev=[...fx].reverse().find(f=>f!==r&&dist(f.lat,f.lon,r.lat,r.lon)>30);
     if(prev) brg=brgOf(prev,r);
     else if(Number.isFinite(r.bearing)&&r.bearing>0) brg=r.bearing;
-    const start=startOf(ref), ageS=Math.max(0,(now-tms(r))/1000), moveS=Math.max(0,(now-goTime(sn.along,tms(r),start,stale))/1000);
+    const ageS=Math.max(0,(now-tms(r))/1000), moveS=Math.max(0,(now-goTime(sn.along,tms(r),start,stale))/1000);
     const estAlong=stale?sn.along:(haveTraffic()?advance(sn.along,moveS):Math.min(routeLen(),sn.along+sp*moveS));   // traffic model if we have bus speeds
     const etas=upcomingEtas(ref).filter(u=>!Number.isFinite(u.s.along)||u.s.along>=sn.along-150);   // drop stops already passed
     let delay=null, delaySrc="";

@@ -109,6 +109,8 @@ function loadDay(day,keep){   // only rows that pass keep(), parsed line by line
             own.push({...row,id:i});
         }
         w.__own=own; w.__probe=probe; w.__q=ahead.map(o=>o.tg.along); w.__a0=me._a;
+        w.__speedFixes=fx.filter(r=>r._av<=T && r._t<=me._t && me._t-r._t<=600000)
+          .map(r=>({recorded_at_time:r.recorded_at_time,_sn:{along:r._a}}));
         const res=JSON.parse(E(`(()=>{ probeRows=__probe; vehicles.clear(); newestMs=null; strideNewestMs=null;
            merge(__own); prof=null; buildProfile(${T});
           const m=__q.map(x=>travelTime(__a0,x).t), cov=__q.map(x=>runTime(__a0,x).probe);
@@ -122,20 +124,19 @@ function loadDay(day,keep){   // only rows that pass keep(), parsed line by line
             }
             return total>0 && 2*measured>=total;
           });
+          const speed=recentTripSpeed(__speedFixes,${tripStart});
+          const fallback=__q.map(x=>fallbackSeconds(__a0,x,speed,${me._t},${tripStart}));
           const P=prof;
           probeRows=[]; prof=null; buildProfile(${T});
           const ownTimes=__q.map(x=>travelTime(__a0,x).t);
           probeRows=__probe; prof=null; const plan=__q.map(x=>travelTime(__a0,x).t); prof=P;
-          return JSON.stringify({m,ownTimes,plan,cov,timeGate,p:prof.pace.map(x=>+x.toFixed(3)),q:prof.conf.map(c=>c>=ASM.minConf?1:0).join("")}); })()`));
+          return JSON.stringify({m,ownTimes,plan,cov,timeGate,fallback,p:prof.pace.map(x=>+x.toFixed(3)),q:prof.conf.map(c=>c>=ASM.minConf?1:0).join("")}); })()`));
         snap.write(JSON.stringify({day,T,p:res.p,q:res.q})+"\n");   // the profile as it was at T (p = pace s/m per 100 m cell, q = 1 where measured): history for the forecast
         const hourIL=(new Date(T).getUTCHours()+2)%24;
         // when the bus sets off: the app's goTime rule (still within 300 m of the start: waits for its departure time,
         // or leaves now if it's late but still reporting there)
         const atStart=me._a<300, s0=tripStart||me._t;
         const go=!atStart?me._t:T<s0?s0:(T-me._t<3*60e3?T:Math.max(me._t,s0));
-        const old=fx.find(r=>r._av<=T && r._t<=me._t && me._t-r._t<=600000);
-        const dt=old?(me._t-old._t)/1000:0;
-        const speed=dt>=90?Math.min(25,(me._a-old._a)/dt):0;
         ahead.forEach((o,i)=>{
           if(o.tg.stop && !atStart){
             gateStats.stops++;
@@ -144,8 +145,8 @@ function loadDay(day,keep){   // only rows that pass keep(), parsed line by line
               changedTrips.add(k);
               const metres=o.tg.along-me._a;
               const error=sec=>Math.abs(Math.max(T,go+1000*Math.max(sec,metres/25))-o.tr)/60000;
-              if(speed>2){
-                const traffic=error(res.m[i]), linear=error(metres/speed);
+              if(res.fallback[i]!=null){
+                const traffic=error(res.m[i]), linear=error(res.fallback[i]);
                 gateStats.distanceError+=res.cov[i]?traffic:linear;
                 gateStats.timeError+=res.timeGate[i]?traffic:linear;
                 gateStats.paired++;
@@ -156,7 +157,7 @@ function loadDay(day,keep){   // only rows that pass keep(), parsed line by line
           const sched=o.tg.stop&&TT&&TT[tripStart]&&TT[tripStart][o.tg.code]!=null?TT[tripStart][o.tg.code]:null;   // the trip's own scheduled time (ttfetch.py); none = not scored
           out.write(JSON.stringify({line:LINE,day,trip:k,T,hour:hourIL,at:Math.round(targets[mo.i].along),from:Math.round(me._a),to:Math.round(o.tg.along),stop:o.tg.stop,
             h:+((o.tr-T)/60e3).toFixed(2),age:Math.round((T-me._t)/1e3),
-            atStart,errOwn:(go+res.ownTimes[i]*1000-o.tr)/60e3,err:+((go+res.m[i]*1000-o.tr)/60e3).toFixed(3),errPlan:+((go+res.plan[i]*1000-o.tr)/60e3).toFixed(3),
+            atStart,errFallback:res.fallback[i]==null?null:(Math.max(T,go+1000*Math.max(res.fallback[i],(o.tg.along-me._a)/25))-o.tr)/60000,errOwn:(go+res.ownTimes[i]*1000-o.tr)/60e3,err:+((go+res.m[i]*1000-o.tr)/60e3).toFixed(3),errPlan:+((go+res.plan[i]*1000-o.tr)/60e3).toFixed(3),
             errSched:sched!=null?+((sched-o.tr)/60e3).toFixed(3):null,measured:res.cov[i]})+"\n"); nPred++; np++;
         }); nm++;
       }
