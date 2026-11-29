@@ -30,6 +30,18 @@ async function check() {
   assert.equal(run("REF"),19094);
   assert.equal(run("stops[0].code"),boarding);
 
+  // Observed 484 return-direction feed: summaries missing times, stop rows timed.
+  run(`getPages=async label=>label==="routes"?[{id:2,line_ref:19095}]:
+    label==="rides"?[{id:10,start_time:null},{id:11,start_time:null}]:
+    label==="stops"?[0,1].map(i=>({stop_sequence:i+1,gtfs_stop__code:2454+i,
+      gtfs_stop__lat:32+i*.01,gtfs_stop__lon:35,arrival_time:new Date(100000*i).toISOString()})):[];
+    getJSON=async()=>[10,11].map((id,i)=>({gtfs_ride_id:id,stop_sequence:1,
+      departure_time:new Date(1800000000000+i*3600000).toISOString()}));`);
+  assert.equal(await run("loadLine(19095)"),true);
+  assert.equal(run("REF"),19095);
+  assert.equal(run("rides.length"),2);
+  assert.equal(run("Date.parse(rides[1].start_time)"),1800003600000);
+
   run('prof={C:100,n:10,pace:Array(10).fill(0.1),conf:[1,...Array(9).fill(0)]}');
   assert.equal(run("runTime(0,1000).probe"),false);
   assert.equal(run("runTime(0,100).probe"),true);
