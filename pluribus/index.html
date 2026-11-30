@@ -345,7 +345,7 @@ setTimeout(function(){ if(window.__appStarted) return; var d=document.createElem
 <script>if(!window.L)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <script>
 "use strict";
-const VERSION="v231"; window.__appStarted=true;
+const VERSION="v232"; window.__appStarted=true;
 const PAGE_LOADED=Date.now();
 // ---------- debug log ----------
 const LOG=[];
@@ -1048,10 +1048,12 @@ function applySnapshot(data){
   merge(data.rows);
   for(const [bus,entries] of visits) liveEta.set(bus,entries);
   sharedRoute={ref:data.ref,asOf:data.asOf,id:data.id,byBus,road:data.road};
+  const shown=prof, shownLen=routeLen();
   road=data.road;
-  drawStops();
-  prof=data.profile;
-  probeAt=data.asOf; probeState=data.probeState; probeInfo=data.probeInfo;
+  drawStops();   // a different road rebuilds the traffic boxes, which clears the congestion
+  if(data.stage!=="buses"||data.profile){
+    prof=data.profile; probeAt=data.asOf; probeState=data.probeState; probeInfo=data.probeInfo; }
+  else if(!prof&&shown&&Math.abs(shownLen-routeLen())<50) prof=shown;   // first stage, no traffic yet: keep what is shown (and the shimmer)
   liveState=data.liveState; snapshotBase=SNAP_URL;
   saveProf();
   const sig=data.road.length+":"+data.road[0]+":"+data.road[data.road.length-1];   // keep its road for an instant start (when it changed)
@@ -1467,18 +1469,26 @@ async function readTraffic(boxes,window){
 // profile and the predictions (stage "full"). Once per line, in the background: older positions, the stops of the
 // other lines on the route (a bus standing there is dwelling, not in a jam) and the traced road; later steps use them.
 let produceBg=null, historyOk=false, historyBusy=false, trafficRead=null;
+const POS_WAIT_MS=6000;
 async function produceStep(publish=()=>{},positions=null){   // positions: a read already started (the Worker starts it with the timetable)
   const g=DIR_GEN, now=Date.now();
   const roadReady=!road&&!roadFailed?loadRoad().catch(e=>log("road: "+e.message)):null;   // in parallel with the positions, never before them
   const take=rows=>{ if(genStale(g)||!rows) return rows; merge(rows); publish("rows"); return rows; };   // each feed shown as soon as it answers
-  const [sr,lr]=await Promise.allSettled([(positions||fetchStride()).then(take),fetchLive().then(r=>r===null?null:take(r))]);
+  const posP=(positions||fetchStride()).then(take), liveP=fetchLive().then(r=>r===null?null:take(r));
+  // Stride can hang for a minute (seen 2026-11-30: 62 s, then HTTP 500): the first stage goes out with the live ETAs
+  // after POS_WAIT_MS at most; the positions join the full stage when they come
+  const both=Promise.allSettled([posP,liveP]);
+  await Promise.race([both,Promise.allSettled([liveP]).then(()=>new Promise(r=>setTimeout(r,POS_WAIT_MS)))]);
   if(genStale(g)) return false;   // direction changed: let the new one start at once
   await roadReady;
   if(genStale(g)) return false;
+  try{ detectPasses(); }catch(e){ log("passes failed: "+e.message); }
+  if(vehicles.size||liveEta.size) await publish("buses");
+  const [sr,lr]=await both;
+  if(genStale(g)) return false;
   if(sr.status==="rejected"&&(lr.status==="rejected"||lr.value===null)) throw sr.reason;
   if(sr.status==="rejected") log("Stride failed: "+sr.reason.message);
-  try{ detectPasses(); }catch(e){ log("passes failed: "+e.message); }
-  await publish("buses");
+  if(!(vehicles.size||liveEta.size)) await publish("buses");
   if(genStale(g)) return false;
   if(!produceBg) produceBg=Promise.allSettled([zoneStops.length?null:loadStopZones(),loadTracedRoad()]);
   if(!historyOk&&!historyBusy){ historyBusy=true; const t0=Date.now();
@@ -1966,7 +1976,13 @@ function renderHero(model){
 // route as one right-to-left Hebrew phrase: origin ← destination (destination emphasised, no English in between)
 // one weight for both names: <b> inside the 600-weight chip became 900, which Segoe UI lacks for Hebrew, so a fallback font was used
 function routeHtml(from,to){ return `<bdi dir="rtl" lang="he" class="rt">${from?`<span class="mut">${esc(from)}</span> ← `:""}<span>${esc(to||"")}</span></bdi>`; }
-function dirPick(){const o=dirOptions(); return o.length?(o.find(r=>route&&r.route_alternative===route.route_alternative)||o[0]):null;}
+function dirPick(){   // the variant that runs back (19 also has short variants and one from another origin)
+  const o=dirOptions(); if(!o.length) return null; if(!route) return o[0];
+  const me=parseRouteName(route), head=x=>String(x||"").split("/")[0].trim();
+  const end=(stop,city,want,wantCity)=>stop===want?2:head(stop)&&head(stop)===head(want)?1.5:(city&&city===wantCity&&me.fromCity!==me.toCity)?1:0;
+  const score=r=>{ const n=parseRouteName(r);
+    return (String(r.route_direction)!==String(route.route_direction)?3:0)+end(n.fromStop,n.fromCity,me.toStop,me.toCity)+end(n.toStop,n.toCity,me.fromStop,me.fromCity); };
+  return o.reduce((b,r)=>score(r)>score(b)?r:b,o[0]); }
 function renderTitle(){
   const txt=title.loop?`<span class="num">${esc(title.num)}</span><bdi dir="rtl" lang="he" class="rt">↺ ${esc(title.from)}${title.city?` <span class="mut">· ${esc(title.city)}</span>`:""}</bdi>`
           :title.to?`<span class="num">${esc(title.num)}</span>${routeHtml(title.from,title.to)}${title.city?` <bdi class="mut" lang="he" style="font-weight:400">· ${esc(title.city)}</bdi>`:""}`
