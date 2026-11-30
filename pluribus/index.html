@@ -345,7 +345,7 @@ setTimeout(function(){ if(window.__appStarted) return; var d=document.createElem
 <script>if(!window.L)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <script>
 "use strict";
-const VERSION="v224"; window.__appStarted=true;
+const VERSION="v226"; window.__appStarted=true;
 const PAGE_LOADED=Date.now();
 // ---------- debug log ----------
 const LOG=[];
@@ -404,6 +404,7 @@ function abortStale(){ for(const c of ACTIVE){ c.stale=true; c.abort(); } ACTIVE
 const TT_RE=/\/(gtfs_routes|gtfs_rides|gtfs_ride_stops)\/list/, TT_TTL=20*60000;   // timetable calls repeat on every reload / switch: keep 20 min
 function ttGet(url){ try{ const v=JSON.parse(localStorage.getItem("tt:"+url)||"null"); if(v&&Date.now()-v.t<TT_TTL) return v.d; }catch(_){} return null; }
 function ttPut(url,d){ if(!Array.isArray(d)||!d.length) return;
+  if(d.some(x=>x&&typeof x==="object"&&"start_time" in x&&!x.start_time)) return;   // times not published yet: ask again next time
   try{ localStorage.setItem("tt:"+url,JSON.stringify({t:Date.now(),d})); }
   catch(_){ try{ for(const k of Object.keys(localStorage)) if(k.startsWith("tt:")) localStorage.removeItem(k); }catch(__){} } }
 async function getJSON(label,url,ms=TIMEOUT_MS,wantArray=true,headers={}){
@@ -514,6 +515,16 @@ async function loadLine(requestedRef=REF){
     step("Loading timetable…");
     let trips=(await publishedRides("rides",candidate.id))
       .sort((a,b)=>Date.parse(a.start_time)-Date.parse(b.start_time));
+    // Stride may publish a day's trips hours before their times (seen 2026-11-30 08:30: every line, all start times
+    // empty, no stop times). Use the same weekday one or two weeks back, shifted; loadLine retries for today's.
+    if(!trips.length && d===today){
+      for(const k of [7,14]){ const dd=dayIL(-k);
+        const older=(await getPages("routes-"+dd,routesUrl(dd))).find(r=>r.line_ref===candidate.line_ref); if(!older) continue;
+        const sh=t=>t?new Date(Date.parse(t)+k*86400000).toISOString():t;
+        const t2=(await publishedRides("rides-"+dd,older.id)).map(r=>({...r,start_time:sh(r.start_time),end_time:sh(r.end_time)}));
+        if(!t2.length) continue;
+        trips=t2.sort((a,b)=>Date.parse(a.start_time)-Date.parse(b.start_time)); d=dd;
+        log(`today's departure times not published yet: using ${dd}'s timetable (${trips.length} trips)`); break; } }
     if(!trips.length) throw new Error("No published departure times");
     // just after midnight, the evening's last trips belong to yesterday's timetable (times like 24:30): add those
     // that started in the last 4 hours
@@ -1012,7 +1023,10 @@ const liveEta=new Map();           // ref -> Map(stop code -> {eta, seen})
 let newestMs=null, strideNewestMs=null;
 // @end-route-model
 // Set the endpoint at deployment. Each immutable response covers one line direction.
-const snapshotBase=document.querySelector('meta[name="pluribus-snapshots"]').content;
+const SNAP_URL=document.querySelector('meta[name="pluribus-snapshots"]').content;
+// Shared snapshots when the Worker answers; on failure the page polls Stride itself (road, traffic, ETAs) and asks the
+// Worker again after 5 minutes.
+let snapshotBase=SNAP_URL, snapRetryAt=0;
 let sharedRoute=null;
 function applySnapshot(data){
   if(data.schema!==1 || data.line!==String(LINE) || data.ref!==String(REF) ||
@@ -2366,14 +2380,20 @@ async function refresh(){
   if(inFlight){log("refresh skipped (running)");return;}
   inFlight=true;clearTimeout(timer);nextAt=0;lastRun=Date.now(); const g=DIR_GEN;
   try{
-    if(snapshotBase){
-      if(!REF || !stops.length) return;
-      const snapshot=await getJSON("route snapshot",snapshotBase+"/"+encodeURIComponent(LINE)+"/"+REF,90000,false);
-      if(genStale(g)) return;
-      applySnapshot(snapshot);
-      detectPasses();
-      okCount++; refreshErr=""; log("shared snapshot "+sharedRoute.id);
-      return;
+    if(snapshotBase&&(!REF||!stops.length)) return;
+    if(SNAP_URL&&REF&&stops.length&&(snapshotBase||Date.now()>=snapRetryAt)){
+      try{
+        const snapshot=await getJSON("route snapshot",SNAP_URL+"/"+encodeURIComponent(LINE)+"/"+REF,45000,false);
+        if(genStale(g)) return;
+        applySnapshot(snapshot); snapshotBase=SNAP_URL;
+        detectPasses();
+        okCount++; refreshErr=""; log("shared snapshot "+sharedRoute.id);
+        return;
+      }catch(e){
+        if(genStale(g)) return;
+        snapRetryAt=Date.now()+5*60000; log("shared snapshot failed ("+e.message+"): polling Stride directly");
+        if(snapshotBase){ snapshotBase=""; sharedRoute=null; probeAt=0; loadRoad().then(()=>{ loadStopZones(); fetchProbes(); render(); }); }
+      }
     }
     let added=0;
     function publish(rows){
