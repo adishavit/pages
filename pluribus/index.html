@@ -345,7 +345,7 @@ setTimeout(function(){ if(window.__appStarted) return; var d=document.createElem
 <script>if(!window.L)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <script>
 "use strict";
-const VERSION="v237"; window.__appStarted=true;
+const VERSION="v238"; window.__appStarted=true;
 const PAGE_LOADED=Date.now();
 // ---------- debug log ----------
 const LOG=[];
@@ -2486,10 +2486,13 @@ async function refresh(){
           if(Date.now()-refresh.staleSince<60000){ soon=3000; log("snapshot: refreshing ("+snap.id+")"); return; }
           throw Error("stale for over a minute"); }
         refresh.staleSince=0;
-        const seen=refresh.lastId===snap.id; refresh.lastId=snap.id;   // the same first stage twice in a row: the Worker stalls
+        // the full picture (traffic) follows the first stage within seconds to a minute: keep asking (3 s, slowing to
+        // 10 s) for up to a minute of the same first stage, then the normal poll
+        if(refresh.lastId!==snap.id){ refresh.lastId=snap.id; refresh.sameSince=Date.now(); refresh.sameN=0; } else refresh.sameN++;
+        const seen=Date.now()-refresh.sameSince>60000;
         applySnapshot(snap); detectPasses(); log(`shared snapshot ${snap.id} (${snap.stage||"full"})`);
         // traffic and predictions follow within seconds; an older picture (the Worker refreshing it) too
-        if(!seen&&(snap.stage==="buses"||Date.now()-snap.asOf>60000)) soon=3000;
+        if(!seen&&(snap.stage==="buses"||Date.now()-snap.asOf>60000)) soon=Math.min(10000,3000+refresh.sameN*2000);
       }catch(e){ if(genStale(g)) return; snap=null; snapRetryAt=Date.now()+60000; log("snapshot Worker unavailable ("+e.message+"): producing here"); }
     }
     if(!snap){

@@ -51,7 +51,10 @@ const w=dom.window, run=c=>w.eval(c);
   assert.ok(run("refresh.lastId")==="b-same");
   assert.ok(run("nextAt-Date.now()")<=3000,"first stage seen at start-up: refresh stopped asking");
   run("clearTimeout(timer)"); await run("refresh()");
-  assert.ok(run("nextAt-Date.now()")>3000,"a stalled first stage keeps the fast polling");
+  const again=run("nextAt-Date.now()");
+  assert.ok(again>3000&&again<=10000,"same first stage: keeps asking, a little slower ("+again+")");
+  run("clearTimeout(timer); refresh.sameSince=Date.now()-61000"); await run("refresh()");
+  assert.ok(run("nextAt-Date.now()")>10000,"first stage unchanged for a minute: normal polling");
   run("clearTimeout(timer)");
 
   // 2) today's trips without times: asked once, then remembered for 10 min
