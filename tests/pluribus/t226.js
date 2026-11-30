@@ -26,7 +26,7 @@ const w=dom.window, run=c=>w.eval(c);
   run(`window.__realLoadRoad=loadRoad; useBuiltin(); window.calls=[]; render=()=>{};
     loadRoad=async()=>{calls.push("road")}; loadStopZones=()=>calls.push("zones"); fetchProbes=()=>calls.push("probes");
     getJSON=async(label)=>{ calls.push(label); if(label==="route snapshot") throw Error("route snapshot: HTTP 503"); return []; };
-    strideGet=async l=>{calls.push(l); return [];}; fetchLive=async()=>null;`);
+    strideGet=async l=>{calls.push(l); return [];}; window.fetchStride=async()=>{calls.push("stride-30m"); return [];}; fetchLive=async()=>null;`);
   await run("refresh()"); await new Promise(r=>setTimeout(r,50));
   assert.equal(run("snapshotBase"),"");
   const calls=run("calls");
@@ -41,5 +41,17 @@ const w=dom.window, run=c=>w.eval(c);
   run(`road=[[1,1],[2,2],[3,3]]; loadRoad.forKey=""; sharedRoute={ref:String(REF)};`);
   await run("loadRoad()");
   assert.equal(run("road.length"),3);
+  // 5) first read: buses from Stride at once; the snapshot is adopted when it arrives
+  run(`snapshotBase=SNAP_URL; snapRetryAt=0; sharedRoute=null; window.calls=[];
+    getJSON=async(label)=>{ calls.push(label); if(label!=="route snapshot") return [];
+      await new Promise(r=>setTimeout(r,30));
+      return {schema:1,line:String(LINE),ref:String(REF),asOf:Date.now(),id:"snap-1",rows:[],arrivals:[],live:[],road:[[32,35],[32.01,35.01]]}; };`);
+  await run("refresh()");
+  assert.ok(run("calls").includes("stride-30m"));   // did not wait for the snapshot
+  assert.equal(run("sharedRoute"),null);
+  await new Promise(r=>setTimeout(r,80));
+  assert.equal(run("sharedRoute&&sharedRoute.id"),"snap-1");
+  assert.equal(run("snapshotBase"),run("SNAP_URL"));
+  run("clearTimeout(timer)");
   console.log("Harness passed");
 }catch(e){ console.error(e); process.exitCode=1; } finally { w.close(); } })();

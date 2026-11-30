@@ -345,7 +345,7 @@ setTimeout(function(){ if(window.__appStarted) return; var d=document.createElem
 <script>if(!window.L)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <script>
 "use strict";
-const VERSION="v229"; window.__appStarted=true;
+const VERSION="v230"; window.__appStarted=true;
 const PAGE_LOADED=Date.now();
 // ---------- debug log ----------
 const LOG=[];
@@ -2383,17 +2383,28 @@ async function refresh(){
   try{
     if(snapshotBase&&(!REF||!stops.length)) return;
     if(SNAP_URL&&REF&&stops.length&&(snapshotBase||Date.now()>=snapRetryAt)){
-      try{
-        const snapshot=await getJSON("route snapshot",SNAP_URL+"/"+encodeURIComponent(LINE)+"/"+REF,10000,false);   // warm: <1 s; a line the Worker has not built yet takes 10-60 s: poll Stride meanwhile
-        if(genStale(g)) return;
-        applySnapshot(snapshot); snapshotBase=SNAP_URL;
-        detectPasses();
-        okCount++; refreshErr=""; log("shared snapshot "+sharedRoute.id);
-        return;
-      }catch(e){
-        if(genStale(g)) return;
-        snapRetryAt=Date.now()+60000; log("shared snapshot failed ("+e.message+"): polling Stride directly");
-        if(snapshotBase){ snapshotBase=""; sharedRoute=null; probeAt=0; loadRoad().then(()=>{ loadStopZones(); fetchProbes(); render(); }); }
+      const url=SNAP_URL+"/"+encodeURIComponent(LINE)+"/"+REF;
+      if(sharedRoute&&sharedRoute.ref===String(REF)&&snapshotBase){   // snapshots flowing: warm reads take <1 s
+        try{
+          const snapshot=await getJSON("route snapshot",url,10000,false);
+          if(genStale(g)) return;
+          applySnapshot(snapshot); detectPasses();
+          okCount++; refreshErr=""; log("shared snapshot "+sharedRoute.id);
+          return;
+        }catch(e){
+          if(genStale(g)) return;
+          snapRetryAt=Date.now()+60000; log("shared snapshot failed ("+e.message+"): polling Stride directly");
+          snapshotBase=""; sharedRoute=null; probeAt=0; loadRoad().then(()=>{ loadStopZones(); fetchProbes(); render(); });
+        }
+      } else {
+        // first read of this line (a line the Worker has not built yet takes 10-60 s): poll Stride now as without
+        // snapshots, and switch to the snapshot when it arrives
+        snapRetryAt=Date.now()+60000;
+        if(snapshotBase){ snapshotBase=""; probeAt=0; loadRoad().then(()=>{ loadStopZones(); fetchProbes(); render(); }); }
+        getJSON("route snapshot",url,90000,false).then(snapshot=>{
+          if(genStale(g)||String(REF)!==snapshot.ref) return;
+          applySnapshot(snapshot); snapshotBase=SNAP_URL; detectPasses(); render(); log("shared snapshot "+sharedRoute.id+" (now in use)");
+        }).catch(e=>{ if(!genStale(g)) log("shared snapshot not ready ("+e.message+"): polling Stride directly"); });
       }
     }
     let added=0;
