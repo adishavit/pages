@@ -345,7 +345,7 @@ setTimeout(function(){ if(window.__appStarted) return; var d=document.createElem
 <script>if(!window.L)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <script>
 "use strict";
-const VERSION="v240"; window.__appStarted=true;
+const VERSION="v241"; window.__appStarted=true;
 const PAGE_LOADED=Date.now();
 // ---------- debug log ----------
 const LOG=[];
@@ -629,7 +629,7 @@ async function switchDirInPlace(ref){
     // of that direction (its timetable included); the lookup still finishes and takes over
     let sw=null;
     const viaLine=loadLine(+ref).then(ok=>{ if(ok&&!genStale(g)&&sw){ drawStops(); renderTitle(); render(); } return ok?"line":null; },()=>null);
-    const viaSnap=SNAP_URL?getJSON("route snapshot (switch)",SNAP_URL+"/"+encodeURIComponent(LINE)+"/"+ref,SNAP_WAIT_MS,false)
+    const viaSnap=SNAP_URL?readSharedSnapshot("route snapshot (switch)",ref)
       .then(x=>{ if(x&&String(x.ref)===String(ref)&&x.setup){ sw=x; return "snap"; } return null; },()=>null):Promise.resolve(null);
     const got=await new Promise(res=>{ let n=2; for(const p of [viaLine,viaSnap]) p.then(v=>{ if(v) res(v); else if(!--n) res(null); }); });
     if(genStale(g)) return;
@@ -642,8 +642,8 @@ async function switchDirInPlace(ref){
     prof=null; sectionSig=""; probeRows=[]; probeAt=0; zoneStops=[]; zoneAlong=[];
     road=null; roadFailed=false;
     setUrl(); renderTitle(); drawStops(); render();
-    if(sw&&sw.stage!=="stale"){ try{ applySnapshot(sw); detectPasses(); }catch(e){ log("switch snapshot: "+e.message); } }   // road, buses, congestion at once
-    if(!road){ if(sw&&Array.isArray(sw.road)&&sw.road.length>1){ road=sw.road; drawStops(); } else await loadRoad(); }
+    if(sw&&sw.stage!=="stale"&&sw.stage!=="route"){ try{ applySnapshot(sw); detectPasses(); }catch(e){ log("switch snapshot: "+e.message); } }   // road, buses, congestion at once
+    if(!road){ if(sw&&Array.isArray(sw.road)&&sw.road.length>1){ road=sw.road; drawStops(); } else loadRoad().catch(e=>log("road: "+e.message)); }
     probeState=sharedRoute?probeState:"off"; restoreSavedProf();   // this direction's last picture at once (if recent); the sweep shows while waiting
     render(); loadTwins();
     log(`switched to line_ref ${REF} in place`);
@@ -1049,7 +1049,24 @@ const SNAP_URL=document.querySelector('meta[name="pluribus-snapshots"]').content
 // Worker again after a minute (it keeps building the line meanwhile).
 let snapshotBase="", snapRetryAt=0;   // snapshotBase: set while the page shows the Worker's snapshots
 const SNAP_WAIT_MS=15000;   // a warm read takes <1 s; a line the Worker builds first answers in seconds (stage "buses")
+let pendingSnapshot=null;
+function readSharedSnapshot(label,ref){
+  const url=SNAP_URL+"/"+encodeURIComponent(LINE)+"/"+ref, generation=DIR_GEN;
+  if(pendingSnapshot?.url===url && pendingSnapshot.generation===generation) return pendingSnapshot.promise;
+  const entry={url,generation}; pendingSnapshot=entry;
+  entry.promise=getJSON(label,url,90000,false).finally(()=>{if(pendingSnapshot===entry) pendingSnapshot=null;});
+  return entry.promise;
+}
+async function readPollSnapshot(ref){
+  let timer;
+  try{return await Promise.race([readSharedSnapshot("route snapshot",ref),new Promise((_,reject)=>{
+    timer=setTimeout(()=>reject(Error("snapshot wait expired")),SNAP_WAIT_MS);
+  })]);}finally{clearTimeout(timer);}
+}
 let sharedRoute=null;
+function drawSnapshotRoad(data){
+  if(!road && String(data.ref)===String(REF) && data.line===String(LINE) && Array.isArray(data.road)&&data.road.length>1){road=data.road;drawStops();}
+}
 function applySnapshot(data){
   if(data.schema!==1 || data.line!==String(LINE) || data.ref!==String(REF) ||
      !Number.isFinite(data.asOf) || Date.now()-data.asOf>180000 || data.asOf>Date.now()+60000 ||
@@ -1491,16 +1508,16 @@ async function readTraffic(boxes,window){
 // profile and the predictions (stage "full"). Once per line, in the background: older positions, the stops of the
 // other lines on the route (a bus standing there is dwelling, not in a jam) and the traced road; later steps use them.
 let produceBg=null, historyOk=false, historyBusy=false, trafficRead=null;
-const POS_WAIT_MS=6000;
+
 async function produceStep(publish=()=>{},positions=null){   // positions: a read already started (the Worker starts it with the timetable)
   const g=DIR_GEN, now=Date.now();
   const roadReady=!road&&!roadFailed?loadRoad().catch(e=>log("road: "+e.message)):null;   // in parallel with the positions, never before them
-  const take=rows=>{ if(genStale(g)||!rows) return rows; merge(rows); publish("rows"); return rows; };   // each feed shown as soon as it answers
+  let signalReady;
+  const firstUsable=new Promise(resolve=>{ signalReady=resolve; });
+  const take=rows=>{ if(genStale(g)||!rows) return rows; merge(rows); publish("rows"); if(rows.length||liveEta.size) signalReady(); return rows; };   // each feed shown as soon as it answers
   const posP=(positions||fetchStride()).then(take), liveP=fetchLive().then(r=>r===null?null:take(r));
-  // Stride can hang for a minute (seen 2026-11-30: 62 s, then HTTP 500): the first stage goes out with the live ETAs
-  // after POS_WAIT_MS at most; the positions join the full stage when they come
   const both=Promise.allSettled([posP,liveP]);
-  await Promise.race([both,Promise.allSettled([liveP]).then(()=>new Promise(r=>setTimeout(r,POS_WAIT_MS)))]);
+  await Promise.race([firstUsable,both]);
   if(genStale(g)) return false;   // direction changed: let the new one start at once
   await roadReady;
   if(genStale(g)) return false;
@@ -1544,7 +1561,7 @@ function snapshotOf(stage){
   const arrivals=model.filter(b=>!b.stale).map(b=>[b.ref,stops.filter(s=>s.along>b.along)
     .map(s=>[s.code,rankedPrediction(b,s)]).filter(([,prediction])=>prediction)]);
   const history=[...vehicles.values()].flatMap(m=>[...m.values()]).filter(r=>tms(r)>=asOf-HISTORY_MIN*60000);
-  return {schema:1,stage,line:String(LINE),ref:String(REF),id:VERSION+"/"+REF+"/"+asOf+(stage==="buses"?"b":""),asOf,
+  return {schema:1,stage,line:String(LINE),ref:String(REF),id:VERSION+"/"+REF+"/"+asOf+(stage==="buses"?"b":stage==="route"?"r":""),asOf,
     newestObservation:history.reduce((t,r)=>Math.max(t,tms(r)),0)||null,
     road:routePts,profile:prof&&{...prof,pace:[...prof.pace],conf:[...prof.conf],plan:[...prof.plan],nv:[...prof.nv],mt:[...prof.mt]},
     probeState,probeInfo,rows:history.map(({_sn,...row})=>row),arrivals,
@@ -2487,8 +2504,9 @@ async function refresh(){
     // after a minute)
     let snap=null;
     if(SNAP_URL&&Date.now()>=snapRetryAt){
-      try{ snap=await getJSON("route snapshot",SNAP_URL+"/"+encodeURIComponent(LINE)+"/"+REF,SNAP_WAIT_MS,false);
+      try{ snap=await readPollSnapshot(REF);
         if(genStale(g)) return;
+        if(snap.stage==="route"){ drawSnapshotRoad(snap); soon=3000; return; }
         if(snap.stage==="stale"){   // the Worker is refreshing an older picture (Stride slow): ask again in 3 s
           if(!refresh.staleSince) refresh.staleSince=Date.now();
           if(Date.now()-refresh.staleSince<60000){ soon=3000; log("snapshot: refreshing ("+snap.id+")"); return; }
@@ -2523,11 +2541,12 @@ function adoptSetup(su,ref){   // the line's timetable from a snapshot (start-up
 async function bootFromSnapshot(){
   if(!SNAP_URL||!REF) return;
   const g=DIR_GEN;
-  try{ const snap=await getJSON("route snapshot (start)",SNAP_URL+"/"+encodeURIComponent(LINE)+"/"+REF,SNAP_WAIT_MS,false);
+  try{ const snap=await readSharedSnapshot("route snapshot (start)",REF);
     if(genStale(g)||String(snap.ref)!==String(REF)) return;
     const su=snap.setup;
     if(!rides.length&&adoptSetup(su,REF)){ setUrl(); renderLineOpts(); renderTitle(); }
-    if(snap.stage==="stale"){ if(!road&&Array.isArray(snap.road)&&snap.road.length>1){ road=snap.road; drawStops(); } render(); if(!okCount&&!inFlight) refresh(); return; }
+    if(snap.stage==="stale"||snap.stage==="route"){ drawSnapshotRoad(snap); render(); if(!okCount&&!inFlight) refresh(); return; }
+    if(inFlight && snapRetryAt>Date.now()){ drawSnapshotRoad(snap); return; }   // a local refresh already owns the live data
     applySnapshot(snap); detectPasses(); render(); if(typeof refitSheet==='function') requestAnimationFrame(refitSheet);
     if(!okCount&&!inFlight) refresh();
   }catch(e){ log("snapshot at start: "+e.message); }

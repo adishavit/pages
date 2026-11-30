@@ -35,12 +35,15 @@ function createModel(LINE,ref,upstream=fetch,traffic=createTrafficStore(upstream
   // read(onStage): one step of the page's own producer. onStage gets each usable snapshot: "buses" first, then "full".
   return {async read(onStage=()=>{}){
     positionReads=0;
-    let positions=null;
+    let positions=null, firstRoad=null, twins=null;
     if(todayIL()!==serviceDay && Date.now()>=recheckAt){
       // the positions need only the line id: read them while the timetable loads (the road follows in the step)
       if(!vehicles.size){ positions=fetchStride(); positions.catch(()=>{}); }
       if(!await loadLine()) throw Error("Could not load route timetable: "+LINE_FAIL);
-      await loadTwins(); layoutRoute(); if(loadRoad.forKey&&!loadRoad.forKey.endsWith(stops.map(s=>s.code).join(","))) road=null;
+      if(loadRoad.forKey&&!loadRoad.forKey.endsWith(stops.map(s=>s.code).join(","))) road=null;
+      layoutRoute();
+      if(!serviceDay) firstRoad=loadRoad().catch(e=>log("road: "+e.message));
+      twins=loadTwins();
       serviceDay=ttDate;
       recheckAt=serviceDay===todayIL()?0:Date.now()+120000;
     }
@@ -48,7 +51,20 @@ function createModel(LINE,ref,upstream=fetch,traffic=createTrafficStore(upstream
     for(const [key,entries] of predLog) if(!entries.length || entries.at(-1).at<cutoff) predLog.delete(key);
     for(const key of passed) if(Number(key.split("|").pop())<Math.round(cutoff/1800000)) passed.delete(key);
     let snapshot=null;
-    await produceStep(stage=>{ if(stage==="rows") return; snapshot=snapshotOf(stage); onStage(snapshot); },positions);
+    const refresh=(async()=>{
+      await twins;
+      await produceStep(stage=>{ if(stage==="rows") return; snapshot=snapshotOf(stage); onStage(snapshot); },positions);
+    })();
+    if(firstRoad){
+      // A cold route may have a street shape and timetable well before either live feed.
+      // Give an immediately available bus stage priority over a geometry-only response.
+      let timer;
+      try{
+        await Promise.race([refresh,Promise.all([firstRoad,new Promise(r=>{timer=setTimeout(r,750);})])]);
+        if(!snapshot && road && road.length>1) onStage(snapshotOf("route"));
+      }finally{ clearTimeout(timer); }
+    }
+    await refresh;
     console.log(JSON.stringify({line:LINE,ref,id:snapshot.id,stage:snapshot.stage,positionReads,newestObservation:snapshot.newestObservation}));
     return snapshot;
   },close(){memory.clear();}};

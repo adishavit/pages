@@ -24,7 +24,7 @@ function createService(makeModel,clock=Date.now,storage){
     }
     e.used=clock();
     const current=makeModel.version, ours=v=>!current||String(v.id||"").startsWith(current+"/");
-    if(e.value && clock()-e.value.asOf<FRESH && ours(e.value)) return e.value;   // another version's picture: refreshed now
+    if(e.value && (e.value.stage!=="route"||e.pending) && clock()-e.value.asOf<FRESH && ours(e.value)) return e.value;   // another version's picture: refreshed now
     if(!e.pending && clock()>=e.retry){
       let first; e.first=new Promise(resolve=>first=resolve);
       const publish=value=>{ if(!value||value===e.value) return; e.value=value; storage?.put("route/"+key,value,value.asOf+KEEP); first(); };

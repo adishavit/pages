@@ -60,6 +60,34 @@ test("100 readers share each paginated position read, get one first answer, then
     assert.equal(clocks[0],clocks[1]);
   }finally{service.close();}
 });
+test("a cold route returns real road geometry before GPS, then publishes GPS while the live ETA feed is pending",{timeout:5000},async()=>{
+  let releasePositions,releaseLive;
+  const positions=new Promise(r=>{releasePositions=r;}), live=new Promise(r=>{releaseLive=r;});
+  const now=Date.now(), iso=t=>new Date(t).toISOString();
+  const coords=[[34,32],[34.005,32.003],[34.01,32]];
+  const stops=[0,2].map((j,i)=>({stop_sequence:i+1,gtfs_stop__code:100+i,gtfs_stop__name:"S"+i,gtfs_stop__city:"Test",
+    gtfs_stop__lat:32,gtfs_stop__lon:coords[j][0],arrival_time:iso(now+i*120000)}));
+  async function upstream(url){
+    const u=new URL(url);
+    if(u.pathname.includes("gtfs_routes/list")) return Response.json([{id:1,line_ref:19094,route_short_name:"484"}]);
+    if(u.pathname.includes("gtfs_rides/list")) return Response.json([{id:2,start_time:iso(now)}]);
+    if(u.pathname.includes("gtfs_ride_stops")) return Response.json(stops);
+    if(u.pathname.includes("osrm")) return Response.json({code:"Ok",routes:[{distance:1250,geometry:{coordinates:coords}}]});
+    if(u.searchParams.has("siri_routes__line_ref")) return Response.json(await positions);
+    if(/^\\/\\d+$/.test(u.pathname)) return Response.json(await live);
+    return Response.json([]);
+  }
+  const model=createModel("484","19094",upstream);
+  let stage; const first=new Promise(r=>{stage=r;});
+  let buses; const second=new Promise(r=>{buses=r;});
+  const done=model.read(s=>{if(s.stage==="route") stage(s); if(s.stage==="buses") buses(s);});
+  try{
+    const route=await first;
+    assert.deepEqual(route.road,coords.map(([x,y])=>[y,x]));
+    releasePositions([{id:1,lat:32,lon:34,recorded_at_time:iso(now),siri_ride__vehicle_ref:"42"}]);
+    assert.equal((await second).rows.length,1);
+  }finally{releasePositions([]);releaseLive({visits:{}});await done;model.close();}
+});
 test("failed refresh preserves original timestamps, backs off, and turns stale",async()=>{
   let time=1000000, calls=0, closed=0;
   const service=createService(()=>({async read(){if(++calls>1) throw Error("offline");return {asOf:time};},close(){closed++;}}),()=>time);

@@ -1,5 +1,5 @@
 // v231 fixes: direction switch picks the variant that runs back; a first-stage snapshot keeps congestion + shimmer;
-// a hanging Stride never holds the first stage (live ETAs go out after POS_WAIT_MS).
+// a hanging Stride never holds the first stage (live ETAs go out as soon as available).
 const assert=require("node:assert/strict"), fs=require("node:fs"), path=require("node:path"), {JSDOM}=require("jsdom");
 let html=fs.readFileSync(path.join(__dirname,"../../pluribus/index.html"),"utf8")
   .replace('name="pluribus-snapshots" content=""','name="pluribus-snapshots" content="https://snap.test/v1"');
@@ -26,7 +26,7 @@ const w=dom.window, run=c=>w.eval(c);
   run(`applySnapshot(snap("full","f1",{C:100,n:3,pace:[.1,.1,.1],conf:[1,1,1],plan:[.1,.1,.1],nv:[3,3,3],mt:[1,1,1],tRef:Date.now()}))`);
   assert.equal(run("prof.n"),3); assert.ok(run("probeAt>0"));
 
-  // 3) Stride hangs: the first stage goes out with the live ETAs after POS_WAIT_MS; positions join later
+  // 3) Stride hangs: the first stage goes out with the live ETAs as soon as available; positions join later
   run(`snapshotBase=""; sharedRoute=null; vehicles.clear(); liveEta.clear(); road=[[32,35],[32.01,35.01]];
     window.stages=[]; window.releaseStride=null;
     fetchStride=()=>new Promise(r=>releaseStride=r);
@@ -37,7 +37,7 @@ const w=dom.window, run=c=>w.eval(c);
   while(!run("stages.some(s=>s[0]==='buses')")&&Date.now()-t0<12000) await new Promise(r=>setTimeout(r,100));
   const waited=Date.now()-t0;
   assert.ok(run("stages.some(s=>s[0]==='buses')"),"no first stage while Stride hangs");
-  assert.ok(waited>=5000&&waited<9000,"first stage after "+waited+" ms");
+  assert.ok(waited<2000,"first stage after "+waited+" ms");
   assert.ok(!run("stages.some(s=>s[0]==='full')"));
   run("releaseStride([])"); await run("stepDone");
   assert.ok(run("stages.some(s=>s[0]==='full')"));
