@@ -1,5 +1,5 @@
 const {createTrafficStore}=require("./traffic");
-const FRESH=60000, MAX_AGE=180000, IDLE=600000, KEEP=86400000, STALE_WAIT=3000;
+const FRESH=60000, MAX_AGE=180000, IDLE=600000, KEEP=86400000, STALE_WAIT=1000;
 function createService(makeModel,clock=Date.now,storage){
   const traffic=createTrafficStore(fetch,clock,storage);
 
