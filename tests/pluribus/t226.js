@@ -23,7 +23,7 @@ const w=dom.window, run=c=>w.eval(c);
   assert.equal(run(`localStorage.getItem("tt:x/gtfs_rides/list?a")`),null);
   assert.ok(run(`localStorage.getItem("tt:x/gtfs_rides/list?b")`));
   // 3) snapshot 503 -> standalone polling, road/traffic loaded
-  run(`useBuiltin(); window.calls=[]; render=()=>{};
+  run(`window.__realLoadRoad=loadRoad; useBuiltin(); window.calls=[]; render=()=>{};
     loadRoad=async()=>{calls.push("road")}; loadStopZones=()=>calls.push("zones"); fetchProbes=()=>calls.push("probes");
     getJSON=async(label)=>{ calls.push(label); if(label==="route snapshot") throw Error("route snapshot: HTTP 503"); return []; };
     strideGet=async l=>{calls.push(l); return [];}; fetchLive=async()=>null;`);
@@ -33,5 +33,13 @@ const w=dom.window, run=c=>w.eval(c);
   for(const c of ["route snapshot","road","stride-30m","zones","probes"]) assert.ok(calls.includes(c),c);
   assert.equal(run("okCount"),1);
   run("clearTimeout(timer)");
+  // 4) snapshot mode: the quick road is drawn at once from the cache, the snapshot's road is never replaced
+  run(`snapshotBase=SNAP_URL; sharedRoute=null; road=null; loadRoad=window.__realLoadRoad; drawStops=()=>{};
+    store("road2:"+REF+":"+stops.map(s=>s.code).join(","),JSON.stringify([[32,35],[32.01,35.01]]));`);
+  await run("loadRoad()");
+  assert.equal(run("road.length"),2);
+  run(`road=[[1,1],[2,2],[3,3]]; loadRoad.forKey=""; sharedRoute={ref:String(REF)};`);
+  await run("loadRoad()");
+  assert.equal(run("road.length"),3);
   console.log("Harness passed");
 }catch(e){ console.error(e); process.exitCode=1; } finally { w.close(); } })();

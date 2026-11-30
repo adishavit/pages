@@ -345,7 +345,7 @@ setTimeout(function(){ if(window.__appStarted) return; var d=document.createElem
 <script>if(!window.L)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <script>
 "use strict";
-const VERSION="v227"; window.__appStarted=true;
+const VERSION="v228"; window.__appStarted=true;
 const PAGE_LOADED=Date.now();
 // ---------- debug log ----------
 const LOG=[];
@@ -927,20 +927,22 @@ async function loadTracedRoad(){
   }catch(e){ log("traced road not available: "+e.message); }
   finally{ if(!genStale(g)) loadTracedRoad.busy=false; } }
 async function loadRoad(waitForTrace=false){
-  const trace=()=>{const pending=loadTracedRoad(); if(waitForTrace) return pending;};
-  if(snapshotBase) return;
-  if(stops.length<2) return;
+  // With shared snapshots the snapshot brings the traced road; until it arrives (up to a minute for a line the
+  // Worker has not built yet) draw the quick road from the cache or the relay, and never replace the snapshot's.
+  const shared=()=>snapshotBase&&sharedRoute&&sharedRoute.ref===String(REF);
+  const trace=()=>{ if(snapshotBase) return; const pending=loadTracedRoad(); if(waitForTrace) return pending;};
+  if(stops.length<2||shared()) return;
   // cached by line + station codes (stable), so the timetable's slightly different coordinates don't cause a re-fetch
   const key="road2:"+REF+":"+stops.map(s=>s.code).join(","), oldKey="road:"+stops.map(s=>(+s.lat).toFixed(4)+","+(+s.lon).toFixed(4)).join(";");
   if(road&&loadRoad.forKey===key){ return trace(); }
-  const c=load(key)||load(oldKey); if(c){try{road=JSON.parse(c);loadRoad.forKey=key;store(key,c);log(`road: ${road.length} pts (cache)`);drawStops();render();return trace();}catch(_){}}
+  const c=load(key)||load(oldKey); if(c){try{if(shared()) return; road=JSON.parse(c);loadRoad.forKey=key;store(key,c);log(`road: ${road.length} pts (cache)`);drawStops();render();return trace();}catch(_){}}
   const g=DIR_GEN;
   try{
     const coords=stops.map(s=>(+s.lon).toFixed(6)+","+(+s.lat).toFixed(6)).join(";");
     let d;
     try{ d=await getJSON("road(relay)",`${LIVE_BASE}/osrm/${coords}`,TIMEOUT_MS,false); }   // relay caches shapes 24 h
     catch(e){ log("road via relay failed, trying OSRM directly"); d=await getJSON("road",`https://router.project-osrm.org/route/v1/driving/${coords}?overview=full&geometries=geojson`,TIMEOUT_MS,false); }
-    if(genStale(g)) return;
+    if(genStale(g)||shared()) return;
     if(d.code!=="Ok") throw new Error("OSRM "+d.code);
     road=d.routes[0].geometry.coordinates.map(([x,y])=>[y,x]); store(key,JSON.stringify(road)); loadRoad.forKey=key; roadFailed=false;
     log(`road: ${road.length} pts, ${(d.routes[0].distance/1000).toFixed(1)} km`); drawStops(); render(); return trace();
