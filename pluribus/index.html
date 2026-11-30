@@ -46,6 +46,8 @@ button{font:inherit;color:inherit;cursor:pointer}
 #grab{position:relative;z-index:5;padding:12px 0 11px;touch-action:none;cursor:grab}
 #grab::before{content:"";position:absolute;left:0;right:0;top:-16px;bottom:0}   /* 44 px touch target (HIG), reaching a bit above the panel */
 #grab i{display:block;width:44px;height:5px;border-radius:3px;background:#d4d6da;margin:0 auto}
+#vtag{position:absolute;right:14px;top:50%;transform:translateY(-50%);font-size:11px;line-height:1;color:var(--mut);pointer-events:none;font-variant-numeric:tabular-nums}
+#vtag.new{color:#b26a00;font-weight:600;pointer-events:auto;cursor:pointer;padding:6px 0 6px 10px}
 #strip{position:relative;height:108px;margin:0 16px;touch-action:none}
 #grab,#strip,#hero{flex-shrink:0}   /* only the tab content may shrink, or bus tags spill into the hero */
 #stripIn{position:absolute;inset:0}
@@ -245,7 +247,6 @@ details#diag{margin-top:16px;border-top:1px solid var(--line);padding-top:10px}
 @media (prefers-reduced-motion:reduce){.medot::after,.smedot::after{animation:none;opacity:0}}
 .medot{width:16px;height:16px;border-radius:50%;background:#1a73e8;border:3px solid #fff;box-shadow:0 0 4px #000}
 /* banners & toast */
-#upd{display:none;position:absolute;z-index:1002;top:calc(56px + env(safe-area-inset-top));left:8px;right:8px;background:#fff3cd;color:#000;border:1px solid #c90;border-radius:10px;padding:8px 10px;font-size:13px}
 #updBtn{background:#1565c0;color:#fff;border:0;border-radius:999px;padding:6px 14px;margin-left:8px;font-weight:600;font-size:13px}
 #toast{position:absolute;z-index:1003;left:50%;bottom:calc(var(--h,310px) + 12px);transform:translateX(-50%);background:#222;color:#fff;border-radius:999px;padding:8px 14px;font-size:13px;opacity:0;transition:opacity .3s var(--ease-out);pointer-events:none;white-space:nowrap}
 #toast.on{opacity:.95}
@@ -299,10 +300,9 @@ details#diag{margin-top:16px;border-top:1px solid var(--line);padding-top:10px}
   <div id="recentWrap"><h3>Recent</h3><div id="recent"></div></div>
 </div>
 <div id="busCard" hidden></div>
-<div id="upd"></div>
 <div id="toast"></div>
 <div id="sheet">
-  <div id="grab" role="button" aria-label="Resize panel"><i></i></div>
+  <div id="grab" role="button" aria-label="Resize panel"><i></i><span id="vtag"></span></div>
   <div id="strip" aria-label="Line diagram: tap a station to make it your stop"><div id="stripIn"></div><i class="ssweep" aria-hidden="true"></i></div>
   <div id="hero">
     <div id="heroTop"><span id="heroAge"></span><span id="heroStop"></span></div>
@@ -345,7 +345,7 @@ setTimeout(function(){ if(window.__appStarted) return; var d=document.createElem
 <script>if(!window.L)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <script>
 "use strict";
-const VERSION="v232"; window.__appStarted=true;
+const VERSION="v233"; window.__appStarted=true;
 const PAGE_LOADED=Date.now();
 // ---------- debug log ----------
 const LOG=[];
@@ -2490,11 +2490,16 @@ document.addEventListener("visibilitychange",()=>{
   log("visible"); checkVersion(); if(inFlight) return; const since=Date.now()-lastRun; since>15000?refresh():schedule(pollInterval()-since);
 });
 window.addEventListener("online",()=>{log("online");if(!inFlight)refresh();});
+// the version, small and gray beside the panel's handle (visible in every panel state); amber "v1 → v2" when a newer
+// one is published (checked at start, on return to the page and every 5 min): tap it to reload
+const vtag=$("vtag"); vtag.textContent=VERSION;
+vtag.addEventListener("pointerdown",e=>{ if(vtag.classList.contains("new")) e.stopPropagation(); });   // not a panel drag
+vtag.addEventListener("click",e=>{ if(!vtag.dataset.v) return; e.stopPropagation();
+  const p=new URLSearchParams(location.search); p.set("v",vtag.dataset.v); location.replace(location.pathname+"?"+p); });
 async function checkVersion(){
   try{const r=await fetch("version.json?t="+Date.now(),{cache:"no-store"});if(!r.ok)return;const v=(await r.json()).version;
-    if(v&&v!==VERSION){const u=$("upd");u.style.display="block";
-      u.innerHTML=`New version ${esc(v)} available (you have ${VERSION}). <button id="updBtn">Reload</button>`;
-      $("updBtn").onclick=()=>{const p=new URLSearchParams(location.search);p.set("v",v);location.replace(location.pathname+"?"+p);};}}
+    if(v&&v!==VERSION){ vtag.dataset.v=v; vtag.textContent=`${VERSION} → ${v}`; vtag.classList.add("new");
+      vtag.title=`New version ${v} available (you have ${VERSION}). Tap to reload.`; vtag.setAttribute("role","button"); }}
   catch(e){log("version check failed: "+e.message);}
 }
 setInterval(()=>{ if(!document.hidden) checkVersion(); },5*60000);
