@@ -345,7 +345,7 @@ setTimeout(function(){ if(window.__appStarted) return; var d=document.createElem
 <script>if(!window.L)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <script>
 "use strict";
-const VERSION="v230"; window.__appStarted=true;
+const VERSION="v231"; window.__appStarted=true;
 const PAGE_LOADED=Date.now();
 // ---------- debug log ----------
 const LOG=[];
@@ -365,7 +365,7 @@ const fmtAge=s=>{s=Math.max(0,Math.floor(s));const m=Math.floor(s/60);return m?`
 function dist(a,b,c,d){const R=6371e3,t=Math.PI/180,dl=(c-a)*t,dn=(d-b)*t;const h=Math.sin(dl/2)**2+Math.cos(a*t)*Math.cos(c*t)*Math.sin(dn/2)**2;return 2*R*Math.asin(Math.sqrt(h));}
 // @end-route-model
 function toast(t){const e=$("toast");e.textContent=t;e.classList.add("on");clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.remove("on"),2200);}
-function store(k,v){try{v==null?localStorage.removeItem(k):localStorage.setItem(k,v);}catch(_){}}
+function store(k,v){try{v==null?localStorage.removeItem(k):localStorage.setItem(k,v);return true;}catch(_){return false;}}
 function load(k){try{return localStorage.getItem(k);}catch(_){return null;}}
 
 // ---------- config (URL first: this browser may not keep localStorage) ----------
@@ -401,12 +401,14 @@ async function probe(url){const c=new AbortController(),t=setTimeout(()=>c.abort
   catch(e){log("probe: no-cors failed too ("+e.message+") => network problem");}finally{clearTimeout(t);}}
 const ACTIVE=new Set();   // in-flight requests; a direction switch aborts them (they would hold the few connections the browser allows per server)
 function abortStale(){ for(const c of ACTIVE){ c.stale=true; c.abort(); } ACTIVE.clear(); }
+// @route-model
 const TT_RE=/\/(gtfs_routes|gtfs_rides|gtfs_ride_stops)\/list/, TT_TTL=20*60000;   // timetable calls repeat on every reload / switch: keep 20 min
-function ttGet(url){ try{ const v=JSON.parse(localStorage.getItem("tt:"+url)||"null"); if(v&&Date.now()-v.t<TT_TTL) return v.d; }catch(_){} return null; }
+function ttGet(url){ try{ const v=JSON.parse(load("tt:"+url)||"null"); if(v&&Date.now()-v.t<TT_TTL) return v.d; }catch(_){} return null; }
 function ttPut(url,d){ if(!Array.isArray(d)||!d.length) return;
   if(d.some(x=>x&&typeof x==="object"&&"start_time" in x&&!x.start_time)) return;   // times not published yet: ask again next time
-  try{ localStorage.setItem("tt:"+url,JSON.stringify({t:Date.now(),d})); }
-  catch(_){ try{ for(const k of Object.keys(localStorage)) if(k.startsWith("tt:")) localStorage.removeItem(k); }catch(__){} } }
+  if(!store("tt:"+url,JSON.stringify({t:Date.now(),d}))) ttClear(); }
+// @end-route-model
+function ttClear(){ try{ for(const k of Object.keys(localStorage)) if(k.startsWith("tt:")) localStorage.removeItem(k); }catch(_){} }
 async function getJSON(label,url,ms=TIMEOUT_MS,wantArray=true,headers={}){
   const t0=performance.now(), tt=TT_RE.test(url);
   if(tt){ const h=ttGet(url); if(h){ log(`<- ${label} cached`); return h; } }
@@ -585,7 +587,7 @@ async function loadTwins(){
   }catch(e){ log("twin check failed: "+e.message); } }
   if(!add.length||genStale(g)) return;
   const seen=new Set(rides.map(x=>x.id)); rides=rides.concat(add.filter(x=>!seen.has(x.id))).sort((a,b)=>Date.parse(a.start_time)-Date.parse(b.start_time));
-  tomorrow=null; refresh.backfill=false; renderTitle(); render(); if(!inFlight) refresh();   // backfill again: now for every route
+  tomorrow=null; historyOk=false; renderTitle(); render(); if(!inFlight) refresh();   // older positions again: now for every route
 }
 // @end-route-model
 function scheduleLineRetry(){ clearTimeout(lineRetryT);
@@ -622,13 +624,13 @@ async function switchDirInPlace(ref){
     TWINS=[]; sharedRoute=null;
     MY_STOP=load("mystop:"+LINE+":"+REF)||""; TO_STOP=load("tostop:"+LINE+":"+REF)||""; SEL_BUS=null; CARD_OPEN=false;
     for(const m of [vehicles,rideStart,vehTrip,identityTime,liveEta]) m.clear(); newestMs=null; strideNewestMs=null; liveTurn=0; liveRetryAt=0;
-    predLog.clear(); passed.clear(); tomorrow=null; lastModel=[]; refresh.backfill=false; loadAcc();
+    predLog.clear(); passed.clear(); tomorrow=null; lastModel=[]; produceBg=null; historyOk=false; historyBusy=false; trafficRead=null; loadAcc();
     prof=null; sectionSig=""; probeRows=[]; probeAt=0; zoneStops=[]; zoneAlong=[];
     road=null; roadFailed=false;
     setUrl(); drawStops(); render();
     await loadRoad();
     probeState="off"; restoreSavedProf();   // this direction's last picture at once (if recent); the sweep shows while waiting
-    render(); loadTwins(); loadStopZones(); fetchProbes();
+    render(); loadTwins();
     log(`switched to line_ref ${REF} in place`);
   }catch(e){ log("in-place switch failed ("+e.message+"): reloading"); switchTo(ref,LINE); }
   finally{ switching=false; if(!inFlight) refresh(); } }
@@ -898,10 +900,15 @@ function projAfter(P,C,lat,lon,from){ const kx=Math.cos(lat*Math.PI/180)*111320,
   return best; }
 function polySlice(P,C,a,b){ const at=x=>{ let i=1; while(i<C.length-1&&C[i]<x) i++; const s=C[i]-C[i-1], t=s?(x-C[i-1])/s:0; return [P[i-1][0]+(P[i][0]-P[i-1][0])*t,P[i-1][1]+(P[i][1]-P[i-1][1])*t]; };
   const o=[at(a)]; for(let i=0;i<C.length;i++) if(C[i]>a&&C[i]<b) o.push(P[i]); o.push(at(b)); return o; }
+const tracedKey=()=>"road3:"+REF+":"+stops.map(s=>s.code).join(",");
+function tracedFromCache(){   // a traced road kept from earlier (7 days): use it at once
+  const key=tracedKey(), c=load(key); if(!c) return false;
+  try{ const o=JSON.parse(c); if(Date.now()-o.t<7*864e5){ if(loadTracedRoad.done!==key){ road=o.p; loadTracedRoad.done=key; log(`road: traced (cache, ${o.cov}/${stops.length-1} stretches)`); } return true; } }catch(_){}
+  return false; }
 async function loadTracedRoad(){
   if(stops.length<2||!road||roadFailed) return;
-  const key="road3:"+REF+":"+stops.map(s=>s.code).join(",");
-  const c=load(key); if(c){ try{ const o=JSON.parse(c); if(Date.now()-o.t<7*864e5){ if(loadTracedRoad.done!==key){ road=o.p; loadTracedRoad.done=key; log(`road: traced (cache, ${o.cov}/${stops.length-1} stretches)`); drawStops(); render(); } return; } }catch(_){} }
+  const key=tracedKey();
+  if(tracedFromCache()){ drawStops(); render(); return; }
   if(loadTracedRoad.busy) return; loadTracedRoad.busy=true; const g=DIR_GEN;
   try{
     const now=Date.now(), rr=await getJSON("trace-rides",`${API}/siri_rides/list?siri_route__line_refs=${REF}&scheduled_start_time_from=${new Date(now-8*864e5).toISOString()}&scheduled_start_time_to=${new Date(now-3*3600e3).toISOString()}&limit=12&order_by=scheduled_start_time%20desc`);
@@ -926,27 +933,25 @@ async function loadTracedRoad(){
     log(`road: traced from a recorded trip (${best.length} positions), ${cov}/${stops.length-1} stretches; router for the rest`); drawStops(); render();
   }catch(e){ log("traced road not available: "+e.message); }
   finally{ if(!genStale(g)) loadTracedRoad.busy=false; } }
-async function loadRoad(waitForTrace=false){
-  // With shared snapshots the snapshot brings the traced road; until it arrives (up to a minute for a line the
-  // Worker has not built yet) draw the quick road from the cache or the relay, and never replace the snapshot's.
-  const shared=()=>snapshotBase&&sharedRoute&&sharedRoute.ref===String(REF);
-  const trace=()=>{ if(snapshotBase) return; const pending=loadTracedRoad(); if(waitForTrace) return pending;};
-  if(stops.length<2||shared()) return;
+async function loadRoad(){
+  if(stops.length<2) return;
   // cached by line + station codes (stable), so the timetable's slightly different coordinates don't cause a re-fetch
   const key="road2:"+REF+":"+stops.map(s=>s.code).join(","), oldKey="road:"+stops.map(s=>(+s.lat).toFixed(4)+","+(+s.lon).toFixed(4)).join(";");
-  if(road&&loadRoad.forKey===key){ return trace(); }
-  const c=load(key)||load(oldKey); if(c){try{if(shared()) return; road=JSON.parse(c);loadRoad.forKey=key;store(key,c);log(`road: ${road.length} pts (cache)`);drawStops();render();return trace();}catch(_){}}
-  const g=DIR_GEN;
-  try{
+  if(road&&loadRoad.forKey===key) return;
+  const c=load(key)||load(oldKey); if(c){try{road=JSON.parse(c);loadRoad.forKey=key;store(key,c);log(`road: ${road.length} pts (cache)`);tracedFromCache();drawStops();render();return;}catch(_){}}
+  if(loadRoad.pending&&loadRoad.pendingKey===key) return loadRoad.pending;   // start-up and the first step both ask
+  const g=DIR_GEN; loadRoad.pendingKey=key;
+  return loadRoad.pending=(async()=>{ try{
     const coords=stops.map(s=>(+s.lon).toFixed(6)+","+(+s.lat).toFixed(6)).join(";");
     let d;
     try{ d=await getJSON("road(relay)",`${LIVE_BASE}/osrm/${coords}`,TIMEOUT_MS,false); }   // relay caches shapes 24 h
     catch(e){ log("road via relay failed, trying OSRM directly"); d=await getJSON("road",`https://router.project-osrm.org/route/v1/driving/${coords}?overview=full&geometries=geojson`,TIMEOUT_MS,false); }
-    if(genStale(g)||shared()) return;
+    if(genStale(g)) return;
     if(d.code!=="Ok") throw new Error("OSRM "+d.code);
     road=d.routes[0].geometry.coordinates.map(([x,y])=>[y,x]); store(key,JSON.stringify(road)); loadRoad.forKey=key; roadFailed=false;
-    log(`road: ${road.length} pts, ${(d.routes[0].distance/1000).toFixed(1)} km`); drawStops(); render(); return trace();
+    log(`road: ${road.length} pts, ${(d.routes[0].distance/1000).toFixed(1)} km`); tracedFromCache(); drawStops(); render();
   }catch(e){log("road failed, straight lines: "+e.message); if(!road){ roadFailed=true; drawStops(); render(); } }
+  finally{ loadRoad.pending=null; } })();
 }
 // @end-route-model
 
@@ -1027,14 +1032,15 @@ let newestMs=null, strideNewestMs=null;
 const SNAP_URL=document.querySelector('meta[name="pluribus-snapshots"]').content;
 // Shared snapshots when the Worker answers; on failure the page polls Stride itself (road, traffic, ETAs) and asks the
 // Worker again after a minute (it keeps building the line meanwhile).
-let snapshotBase=SNAP_URL, snapRetryAt=0;
+let snapshotBase="", snapRetryAt=0;   // snapshotBase: set while the page shows the Worker's snapshots
+const SNAP_WAIT_MS=15000;   // a warm read takes <1 s; a line the Worker builds first answers in seconds (stage "buses")
 let sharedRoute=null;
 function applySnapshot(data){
   if(data.schema!==1 || data.line!==String(LINE) || data.ref!==String(REF) ||
      !Number.isFinite(data.asOf) || Date.now()-data.asOf>180000 || data.asOf>Date.now()+60000 ||
      !Array.isArray(data.rows) || !Array.isArray(data.arrivals) || !Array.isArray(data.road) || data.road.length<2 || !Array.isArray(data.live))
     throw Error("Invalid or expired route snapshot");
-  if(sharedRoute && sharedRoute.ref===data.ref && sharedRoute.asOf>=data.asOf) return;
+  if(sharedRoute && sharedRoute.ref===data.ref && (sharedRoute.asOf>data.asOf || sharedRoute.id===data.id)) return;   // older, or already shown
   const byBus=new Map(data.arrivals.map(([bus,entries])=>[bus,new Map(entries)]));
   const visits=new Map(data.live.map(([bus,entries])=>[bus,new Map(entries)]));
   for(const m of [vehicles,rideStart,vehTrip,identityTime,liveEta]) m.clear();
@@ -1046,7 +1052,10 @@ function applySnapshot(data){
   drawStops();
   prof=data.profile;
   probeAt=data.asOf; probeState=data.probeState; probeInfo=data.probeInfo;
-  liveState=data.liveState;
+  liveState=data.liveState; snapshotBase=SNAP_URL;
+  saveProf();
+  const sig=data.road.length+":"+data.road[0]+":"+data.road[data.road.length-1];   // keep its road for an instant start (when it changed)
+  if(applySnapshot.roadSig!==tracedKey()+sig){ applySnapshot.roadSig=tracedKey()+sig; store(tracedKey(),JSON.stringify({t:Date.now(),p:data.road,cov:"shared"})); }
 }
 // @route-model
 let liveState="untried", liveRetryAt=0, liveTurn=0, liveFails=0;
@@ -1162,7 +1171,7 @@ const ASM={C:100, sigmaSec:25, sigmaMin:150, sigmaMax:600, tau:300, cFree:60/3.6
 function routeBearing(a){const p=pointAt(a),q=pointAt(Math.min(routeLen(),a+40));return brgOf({lat:p[0],lon:p[1]},{lat:q[0],lon:q[1]});}
 const angDiff=(a,b)=>{const d=Math.abs(a-b)%360;return d>180?360-d:d;};
 // @end-route-model
-function restoreSavedProf(){ if(snapshotBase) return false;   // the last congestion picture of this direction (saved by the last probe run), while fresh data is on its way
+function restoreSavedProf(){   // the last congestion picture of this direction (saved by the last probe run), while fresh data is on its way
   try{ const c=JSON.parse(load("prof220:"+REF)||"null");
     if(!prof&&c&&Date.now()-c.p.tRef<CARRY_MS&&Math.abs(c.L-routeLen())<50){ prof=c.p; for(let k=0;k<prof.n;k++) if(Date.now()-prof.mt[k]>=CARRY_MS){prof.conf[k]=0;prof.pace[k]=prof.plan[k];prof.nv[k]=0;} log(`traffic: showing saved picture from ${hm(c.t)}`); return true; } }catch(_){}
   return false; }
@@ -1211,12 +1220,13 @@ const intermediateStops=()=>stops.slice(1,-1);
 // Bus stops of ALL lines that lie on our route (from the route's cities); a bus standing at one is dwelling, not in traffic.
 let zoneStops=[], zoneAlong=[];
 async function loadStopZones(){
-  if(snapshotBase) return;
   const cities=[...new Set(stops.map(s=>s.city).filter(Boolean))]; if(!cities.length) return;
-  const d=ttDate||todayIL(), all=[], g=DIR_GEN;
+  const d=ttDate||todayIL(), all=[], g=DIR_GEN, key="zones:"+d+":"+cities.join("|");
+  try{ const c=JSON.parse(load(key)||"null"); if(c&&c.length){ zoneStops=c; computeZones(); log(`stop zones: ${zoneAlong.length} stops on the route (cache)`); if(probeAt&&probeState!=="disabled"){ buildProfile(); render(); } return; } }catch(_){}
   for(const c of cities){ try{ all.push(...await getJSON("stops-"+c,`${API}/gtfs_stops/list?date_from=${d}&date_to=${d}&city=${encodeURIComponent(c)}&limit=5000`,30000)); }catch(e){ log("stop zones: "+e.message); } }
   if(genStale(g)) return;
-  zoneStops=all.filter(s=>Number.isFinite(s.lat)&&Number.isFinite(s.lon)).map(s=>({lat:s.lat,lon:s.lon}));
+  zoneStops=all.filter(s=>Number.isFinite(s.lat)&&Number.isFinite(s.lon)).map(s=>({lat:+s.lat.toFixed(5),lon:+s.lon.toFixed(5)}));
+  if(zoneStops.length) store(key,JSON.stringify(zoneStops));
   computeZones(); log(`stop zones: ${zoneAlong.length} stops on the route (from ${all.length} in ${cities.length} cities)`);
   if(probeAt&&probeState!=="disabled"){ buildProfile(); render(); }
 }
@@ -1424,14 +1434,13 @@ function probeWindow(now){
   return {from:bucket-15*60000,to:bucket+PROBE_MS};
 }
 // @end-route-model
-async function fetchProbes(){
-  if(snapshotBase) return;
-  if(probeBusy||!sections.length||probeState==="disabled") return;
-  probeBusy=true; probeAt=Date.now(); const g=DIR_GEN; updateLoading();
-  const window=probeWindow(Date.now());
+// Positions of all lines inside the route's boxes for one window, via the relay (shared cache) or Stride. The snapshot
+// Worker reads the same boxes from its own shared store instead.
+async function readTraffic(boxes,window){
+  const g=DIR_GEN; probeBusy=true; updateLoading();
   const iso=ms=>new Date(ms).toISOString().slice(0,16)+":00Z";
   const from=iso(window.from), to=iso(window.to);
-  let all=[], outside=0, fails=0;
+  let all=[], outside=0, failed=0;
   const qOf=s=>`lat__greater_or_equal=${s.box[0].toFixed(5)}&lat__lower_or_equal=${s.box[1].toFixed(5)}&lon__greater_or_equal=${s.box[2].toFixed(5)}&lon__lower_or_equal=${s.box[3].toFixed(5)}&recorded_at_time_from=${from}&recorded_at_time_to=${to}&limit=1000`;
   const one=async s=>{
     let rows; const viaRelay=!probeDirect;
@@ -1440,26 +1449,75 @@ async function fetchProbes(){
       if(!Array.isArray(rows)) throw new Error(`probe-${s.i}: unexpected reply`);
       // Older deployed relays omit IDs and ignore offset. Re-read full boxes directly in ID order.
       if(rows.length>=1000) rows=await getPages("probe-pages-"+s.i,`${API}/siri_vehicle_locations/list?${qOf(s)}`);}
-    catch(e){ if(viaRelay&&/HTTP 40[04]/.test(e.message)){ if(!probeDirect){probeDirect=true;log("relay has no probe endpoint (update the relay) -> asking Stride directly");} return one(s);} fails++; return; }
+    catch(e){ if(viaRelay&&/HTTP 40[04]/.test(e.message)){ if(!probeDirect){probeDirect=true;log("relay has no probe endpoint (update the relay) -> asking Stride directly");} return one(s);} failed++; return; }
     for(const r of rows) if(r.lat<s.box[0]-0.002||r.lat>s.box[1]+0.002||r.lon<s.box[2]-0.002||r.lon>s.box[3]+0.002) outside++;
     all=all.concat(rows);
   };
-  const q=[...sections];
-  await Promise.all([0,1,2].map(async()=>{while(q.length&&!genStale(g)) await one(q.shift());}));
-  if(genStale(g)) return;   // the switch already started probes for the new direction
-  probeBusy=false;
-  if(all.length>50&&outside/all.length>0.2){
-    probeState="disabled"; probeRows=[]; prof=null;
-    probeInfo=`Stride ignored the map-box filter (${outside}/${all.length} positions outside) — traffic features off`; log(probeInfo); render(); return;
-  }
-  probeRows=all;
-  const t0=performance.now(); buildProfile(); const ms=Math.round(performance.now()-t0);
-  const cov=prof?Math.round(prof.conf.filter(c=>c>=ASM.minConf).length*prof.C/100)/10:0;
-  probeState=haveTraffic()?"ok":"no data";
-  if(prof&&haveTraffic()) store("prof220:"+REF,JSON.stringify({t:Date.now(),L:Math.round(routeLen()),p:{C:prof.C,n:prof.n,pace:[...prof.pace],nv:[...prof.nv],mt:[...(prof.mt||[])],conf:[...prof.conf],plan:[...prof.plan],tRef:prof.tRef,obs:prof.obs,veh:prof.veh,dwellPairs:prof.dwellPairs}}));
-  probeInfo=`${prof?prof.obs:0} running measurements from ${prof?prof.veh:0} buses (${prof?prof.dwellPairs:0} at-stop excluded, ${zoneAlong.length} stops on route) · ${cov} km of ${(routeLen()/1000).toFixed(1)} covered · ${all.length} positions · ${fails} failed${probeDirect?" · direct (old relay)":""} · model ${ms} ms`;
-  log("probes: "+probeInfo); render();
+  const q=[...boxes];
+  try{ await Promise.all([0,1,2].map(async()=>{while(q.length&&!genStale(g)) await one(q.shift());})); }
+  finally{ if(!genStale(g)){ probeBusy=false; updateLoading(); } }
+  // a Stride that ignores the box filter would make every line's buses look like ours
+  return {rows:all,failed,areas:boxes.length,ignoredBoxes:all.length>50&&outside/all.length>0.2&&`${outside}/${all.length}`};
 }
+
+// @route-model
+// ---------- the live picture of a line: ONE producer ----------
+// The snapshot Worker runs it for everyone; this page runs it itself only while the Worker can't answer.
+// One step: positions + live ETAs (stage "buses", shown at once), then traffic for the current 5-min window, the
+// profile and the predictions (stage "full"). Once per line, in the background: older positions, the stops of the
+// other lines on the route (a bus standing there is dwelling, not in a jam) and the traced road; later steps use them.
+let produceBg=null, historyOk=false, historyBusy=false, trafficRead=null;
+async function produceStep(publish=()=>{},positions=null){   // positions: a read already started (the Worker starts it with the timetable)
+  const g=DIR_GEN, now=Date.now();
+  const roadReady=!road&&!roadFailed?loadRoad().catch(e=>log("road: "+e.message)):null;   // in parallel with the positions, never before them
+  const take=rows=>{ if(genStale(g)||!rows) return rows; merge(rows); publish("rows"); return rows; };   // each feed shown as soon as it answers
+  const [sr,lr]=await Promise.allSettled([(positions||fetchStride()).then(take),fetchLive().then(r=>r===null?null:take(r))]);
+  if(genStale(g)) return false;   // direction changed: let the new one start at once
+  await roadReady;
+  if(genStale(g)) return false;
+  if(sr.status==="rejected"&&(lr.status==="rejected"||lr.value===null)) throw sr.reason;
+  if(sr.status==="rejected") log("Stride failed: "+sr.reason.message);
+  try{ detectPasses(); }catch(e){ log("passes failed: "+e.message); }
+  await publish("buses");
+  if(genStale(g)) return false;
+  if(!produceBg) produceBg=Promise.allSettled([zoneStops.length?null:loadStopZones(),loadTracedRoad()]);
+  if(!historyOk&&!historyBusy){ historyBusy=true; const t0=Date.now();
+    strideGet("stride-history",t0-HISTORY_MIN*60000,t0-FIRST_WINDOW_MIN*60000+60000)
+      .then(r=>{ if(genStale(g)) return; historyOk=true; log(`history: ${r.length} rows, ${merge(r)} new`); render(); })
+      .catch(e=>log("history fetch failed: "+e.message)).finally(()=>{ if(!genStale(g)) historyBusy=false; }); }
+  if(probeState!=="disabled"&&sections.length&&(!probeAt||probeWindow(now).from!==probeWindow(probeAt).from)){
+    try{
+      const obs=await readTraffic(sections,probeWindow(now));
+      if(genStale(g)) return false;
+      if(obs.ignoredBoxes){ probeState="disabled"; probeRows=[]; prof=null;
+        probeInfo=`Stride ignored the map-box filter (${obs.ignoredBoxes} positions outside) — traffic features off`; log(probeInfo); }
+      else{ probeAt=now; probeRows=obs.rows; trafficRead=obs; }
+    }catch(e){ log("traffic failed: "+e.message); }
+  }
+  if(probeAt&&probeState!=="disabled"){ try{
+    const t0=Date.now(); buildProfile(); probeState=haveTraffic()?"ok":"no data"; saveProf();
+    const cov=prof?Math.round(prof.conf.filter(c=>c>=ASM.minConf).length*prof.C/100)/10:0;
+    probeInfo=`${prof?prof.obs:0} running measurements from ${prof?prof.veh:0} buses (${prof?prof.dwellPairs:0} at-stop excluded, ${zoneAlong.length} stops on route) · ${cov} km of ${(routeLen()/1000).toFixed(1)} covered · ${probeRows.length} positions · ${trafficRead?trafficRead.areas:0} areas · ${trafficRead?trafficRead.failed:0} failed · model ${Date.now()-t0} ms`;
+  }catch(e){ log("profile failed: "+e.message); } }
+  try{ const m=buildModel(); recordPredictions(m); lastModel=m; }catch(e){ log("accuracy step failed: "+e.message); }
+  await publish("full");
+  return !genStale(g);
+}
+function saveProf(){   // the last congestion picture of this direction, shown at once next time (restoreSavedProf)
+  if(prof&&haveTraffic()) store("prof220:"+REF,JSON.stringify({t:Date.now(),L:Math.round(routeLen()),p:{C:prof.C,n:prof.n,pace:[...prof.pace],nv:[...prof.nv],mt:[...(prof.mt||[])],conf:[...prof.conf],plan:[...prof.plan],tRef:prof.tRef,obs:prof.obs,veh:prof.veh,dwellPairs:prof.dwellPairs}})); }
+// The shared picture as sent to every viewer (applySnapshot reads it).
+function snapshotOf(stage){
+  const asOf=Date.now(), model=buildModel(); lastModel=model;
+  const arrivals=model.filter(b=>!b.stale).map(b=>[b.ref,stops.filter(s=>s.along>b.along)
+    .map(s=>[s.code,rankedPrediction(b,s)]).filter(([,prediction])=>prediction)]);
+  const history=[...vehicles.values()].flatMap(m=>[...m.values()]).filter(r=>tms(r)>=asOf-HISTORY_MIN*60000);
+  return {schema:1,stage,line:String(LINE),ref:String(REF),id:VERSION+"/"+REF+"/"+asOf+(stage==="buses"?"b":""),asOf,
+    newestObservation:history.reduce((t,r)=>Math.max(t,tms(r)),0)||null,
+    road:routePts,profile:prof&&{...prof,pace:[...prof.pace],conf:[...prof.conf],plan:[...prof.plan],nv:[...prof.nv],mt:[...prof.mt]},
+    probeState,probeInfo,rows:history.map(({_sn,...row})=>row),arrivals,
+    live:[...liveEta].map(([bus,m])=>[bus,[...m]]),liveState};
+}
+// @end-route-model
 
 // ---------- prediction accuracy (learned on this device) ----------
 const METHODS={ETA:"Ministry ETA",traffic:"Bus-traffic model",est:"Position estimate",sched:"Timetable + delay",tt:"Timetable"};
@@ -2379,54 +2437,30 @@ function schedule(ms){clearTimeout(timer);nextAt=Date.now()+ms;timer=setTimeout(
 async function refresh(){
   if(switching) return;
   if(inFlight){log("refresh skipped (running)");return;}
-  inFlight=true;clearTimeout(timer);nextAt=0;lastRun=Date.now(); const g=DIR_GEN;
+  inFlight=true;clearTimeout(timer);nextAt=0;lastRun=Date.now(); const g=DIR_GEN; let soon=0;
   try{
-    if(snapshotBase&&(!REF||!stops.length)) return;
-    if(SNAP_URL&&REF&&stops.length&&(snapshotBase||Date.now()>=snapRetryAt)){
-      const url=SNAP_URL+"/"+encodeURIComponent(LINE)+"/"+REF;
-      if(sharedRoute&&sharedRoute.ref===String(REF)&&snapshotBase){   // snapshots flowing: warm reads take <1 s
-        try{
-          const snapshot=await getJSON("route snapshot",url,10000,false);
-          if(genStale(g)) return;
-          applySnapshot(snapshot); detectPasses();
-          okCount++; refreshErr=""; log("shared snapshot "+sharedRoute.id);
-          return;
-        }catch(e){
-          if(genStale(g)) return;
-          snapRetryAt=Date.now()+60000; log("shared snapshot failed ("+e.message+"): polling Stride directly");
-          snapshotBase=""; sharedRoute=null; probeAt=0; loadRoad().then(()=>{ loadStopZones(); fetchProbes(); render(); });
-        }
-      } else {
-        // first read of this line (a line the Worker has not built yet takes 10-60 s): poll Stride now as without
-        // snapshots, and switch to the snapshot when it arrives
-        snapRetryAt=Date.now()+60000;
-        if(snapshotBase){ snapshotBase=""; probeAt=0; loadRoad().then(()=>{ loadStopZones(); fetchProbes(); render(); }); }
-        getJSON("route snapshot",url,90000,false).then(snapshot=>{
-          if(genStale(g)||String(REF)!==snapshot.ref) return;
-          applySnapshot(snapshot); snapshotBase=SNAP_URL; detectPasses(); render(); log("shared snapshot "+sharedRoute.id+" (now in use)");
-        }).catch(e=>{ if(!genStale(g)) log("shared snapshot not ready ("+e.message+"): polling Stride directly"); });
-      }
+    if(!REF||!stops.length) return;
+    // the shared picture from the snapshot Worker; produced here only while the Worker can't answer (then asked again
+    // after a minute)
+    let snap=null;
+    if(SNAP_URL&&Date.now()>=snapRetryAt){
+      try{ snap=await getJSON("route snapshot",SNAP_URL+"/"+encodeURIComponent(LINE)+"/"+REF,SNAP_WAIT_MS,false);
+        if(genStale(g)) return;
+        const seen=sharedRoute&&sharedRoute.id===snap.id;
+        applySnapshot(snap); detectPasses(); log(`shared snapshot ${snap.id} (${snap.stage||"full"})`);
+        // traffic and predictions follow within seconds; an older picture (the Worker refreshing it) too
+        if(!seen&&(snap.stage==="buses"||Date.now()-snap.asOf>60000)) soon=3000;
+      }catch(e){ if(genStale(g)) return; snap=null; snapRetryAt=Date.now()+60000; log("snapshot Worker unavailable ("+e.message+"): producing here"); }
     }
-    let added=0;
-    function publish(rows){
-      if(genStale(g)||!rows) return [];
-      added+=merge(rows); render(); return rows;
+    if(!snap){
+      // producing here from now on: the Worker's congestion stays on screen until this page has read the traffic itself
+      if(snapshotBase){ snapshotBase=""; sharedRoute=null; probeAt=0; probeRows=[]; }
+      await produceStep(()=>{ if(!genStale(g)) render(); });
     }
-    const [sr,lr]=await Promise.allSettled([fetchStride().then(publish),fetchLive().then(rows=>rows===null?null:publish(rows))]);
     if(genStale(g)) return;
-    if(sr.status==="rejected"&&(lr.status==="rejected"||lr.value===null)) throw sr.reason;
-    if(sr.status==="rejected") log("Stride failed: "+sr.reason.message);
-    okCount++;
-    if(!refresh.backfill&&sr.status==="fulfilled"){ refresh.backfill=true; const t0=Date.now();   // older positions, once, in the background
-      strideGet("stride-history",t0-HISTORY_MIN*60000,t0-FIRST_WINDOW_MIN*60000+60000)
-        .then(r=>{ if(genStale(g)) return; const n=merge(r); log(`history: ${r.length} rows, ${n} new`); render(); })
-        .catch(e=>{ log("history fetch failed: "+e.message); refresh.backfill=false; }); }
-    try{ if(added&&probeAt&&probeState!=="disabled") buildProfile(); }catch(e){ log("profile failed: "+e.message); }
-    try{ detectPasses(); recordPredictions(buildModel()); }catch(e){ log("accuracy step failed: "+e.message); }
-    log(`refresh ok: ${added} new, ${vehicles.size} vehicles`);
-    refreshErr="";
+    okCount++; refreshErr="";
   }catch(e){failCount++;refreshErr=e.message;log("refresh failed: "+e.message);}
-  finally{inFlight=false; if(genStale(g)){ if(!switching) refresh(); return; } render();if(!document.hidden)schedule(pollInterval());}
+  finally{inFlight=false; if(genStale(g)){ if(!switching) refresh(); return; } render();if(!document.hidden)schedule(soon||pollInterval());}
 }
 if(document.fonts&&document.fonts.ready) document.fonts.ready.then(()=>{ labWc.clear(); if(lastModel) render(); });   // label widths were measured with the fallback font
 setInterval(()=>{ // ticking clocks + countdown
@@ -2448,7 +2482,6 @@ async function checkVersion(){
   catch(e){log("version check failed: "+e.message);}
 }
 setInterval(()=>{ if(!document.hidden) checkVersion(); },5*60000);
-setInterval(()=>{ if(!document.hidden&&sections.length&&Date.now()-probeAt>PROBE_MS) fetchProbes(); },20000);
 
 // ---------- UI: sheet, tabs, buttons ----------
 // sheet states: 0 Peek (countdown line + slim strip), 1 Glance (strip + hero), 2 Half, 3 Full. Heights from the content and
@@ -2678,9 +2711,8 @@ if(document.fonts&&document.fonts.ready) document.fonts.ready.then(refitSheet);
   if(REF===19094){useBuiltin();drawStops();renderTitle();render();refresh();}   // known line: draw at once, start polling
   if(await loadLine()) loadTwins(); setUrl(); drawStops(); render(); requestAnimationFrame(refitSheet);
   if(!okCount&&!inFlight) refresh();
-  await loadRoad(); loadStopZones(); refitSheet(); setTimeout(refitSheet,1500);
+  await loadRoad(); refitSheet(); setTimeout(refitSheet,1500);   // the quick road at once (cache / relay); the snapshot brings the traced one
   if(restoreSavedProf()) render();   // last congestion picture, until fresh data arrives
-  fetchProbes();
   if(!rides.length&&!stops.length&&!LINE_FAIL){$("heroTxt").textContent=`Line ${LINE} not found today. Tap the line name at the top to pick another.`;}
   checkVersion();
 })();

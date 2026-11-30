@@ -5,8 +5,8 @@ const path=require("node:path");
 const {JSDOM}=require("jsdom");
 const {createService}=require("./service");
 const {createModel}=require("./model.generated.cjs");
-test("100 readers share one paginated position read and the published stop ETA",async()=>{
-  const now=Date.now(), iso=ms=>new Date(ms).toISOString(), offsets=[];
+test("100 readers share each paginated position read, get one first answer, then the full picture",async()=>{
+  const now=Date.now(), iso=ms=>new Date(ms).toISOString(), offsets=[], windows=new Map();
   const stops=[0,1,2].map(i=>({stop_sequence:i+1,gtfs_stop__code:100+i,gtfs_stop__name:"Stop "+i,
     gtfs_stop__city:"Test",gtfs_stop__lat:32,gtfs_stop__lon:34+.01*i,arrival_time:iso(now+i*120000)}));
   async function upstream(url){
@@ -18,6 +18,7 @@ test("100 readers share one paginated position read and the published stop ETA",
     else if(u.pathname.includes("osrm")) rows={code:"Ok",routes:[{distance:2000,geometry:{coordinates:stops.map(s=>[s.gtfs_stop__lon,s.gtfs_stop__lat])}}]};
     else if(u.searchParams.has("siri_routes__line_ref")){
       const offset=Number(u.searchParams.get("offset")); offsets.push(offset);
+      const w=u.searchParams.get("recorded_at_time_from"); windows.set(w,[...(windows.get(w)||[]),offset]);
       rows=Array.from({length:offset?1:500},(_,i)=>({id:offset+i,lat:32,lon:34+.004*(offset+i)/500,
         siri_ride__vehicle_ref:"42",siri_ride__scheduled_start_time:iso(now-300000),
         recorded_at_time:iso(now-180000+(offset+i)*310)}));
@@ -30,9 +31,16 @@ test("100 readers share one paginated position read and the published stop ETA",
   const service=createService((line,ref)=>createModel(line,ref,upstream));
   try{
     const snapshots=await Promise.all(Array.from({length:100},()=>service.read("484","19094")));
-    assert.deepEqual(offsets,[0,500]);
-    assert.equal(new Set(snapshots.map(s=>s.id)).size,1);
-    const payload=JSON.stringify(snapshots[0]);
+    assert.equal(new Set(snapshots.map(s=>s.id)).size,1);        // one shared first answer
+    assert.equal(snapshots[0].stage,"buses");
+    assert.equal(snapshots[0].rows.length,501);
+    await new Promise(r=>setTimeout(r,100));                       // traffic + predictions follow
+    const full=await service.read("484","19094");
+    assert.equal(full.stage,"full");
+    // the last 30 minutes, then the older history: each read once for all 100 readers, both paginated
+    assert.equal(windows.size,2);
+    for(const pages of windows.values()) assert.deepEqual(pages,[0,500]);
+    const payload=JSON.stringify(full);
     assert.equal(JSON.parse(payload).rows.length,501);
     assert.match(JSON.parse(payload).probeInfo,/0 failed/);
     const app=fs.readFileSync(path.join(__dirname,"../../pluribus/index.html"),"utf8");
@@ -92,4 +100,50 @@ test("a failed second page never publishes a partial area",async()=>{
   const result=await store.collect("484",[[31.99,33.99,32.01,34.01]],{from:Date.now()-900000,to:Date.now()+300000});
   assert.equal(result.failed,1);
   assert.deepEqual(result.rows,[]);
+});
+
+test("staged refresh: first stage answered before the full picture; a running refresh never delays a recent one",async()=>{
+  let time=1000000, release;
+  const model={async read(publish){
+    publish({asOf:time,stage:"buses",id:"b"+time});
+    await new Promise(r=>release=r);
+    return {asOf:time,stage:"full",id:"f"+time};
+  },close(){}};
+  const service=createService(()=>model,()=>time);
+  const first=await service.read("1","2");
+  assert.equal(first.stage,"buses");                       // answered without waiting for traffic
+  release(); await new Promise(r=>setImmediate(r));
+  assert.equal((await service.read("1","2")).stage,"full");
+  time+=61000;                                              // stale: a new refresh starts and hangs
+  const model2read=model.read; let hung=false;
+  model.read=async()=>{ hung=true; await new Promise(()=>{}); };
+  const t0=Date.now(), old=await service.read("1","2");
+  assert.ok(hung); assert.equal(old.id,"f1000000");         // the recent picture, at once
+  assert.ok(Date.now()-t0<100);
+  model.read=model2read; service.close();
+});
+
+test("a line's setup survives eviction: a new instance with the same storage refetches no timetable or road",async()=>{
+  const now=Date.now(), iso=ms=>new Date(ms).toISOString(), seen=[];
+  const stops=[0,1,2].map(i=>({stop_sequence:i+1,gtfs_stop__code:100+i,gtfs_stop__name:"Stop "+i,
+    gtfs_stop__city:"Test",gtfs_stop__lat:32,gtfs_stop__lon:34+.01*i,arrival_time:iso(now+i*120000)}));
+  async function upstream(url){
+    const u=new URL(url); seen.push(u.pathname.replace(/\/osrm\/.*/,"/osrm"));
+    let rows=[];
+    if(u.pathname.includes("gtfs_routes/list")) rows=[{id:1,line_ref:19094,route_short_name:"484",route_long_name:"A-X<->B-X-1"}];
+    else if(u.pathname.includes("gtfs_rides/list")) rows=[{id:2,start_time:iso(now-300000)}];
+    else if(u.pathname.includes("gtfs_ride_stops")) rows=stops;
+    else if(u.pathname.includes("osrm")) rows={code:"Ok",routes:[{distance:2000,geometry:{coordinates:stops.map(s=>[s.gtfs_stop__lon,s.gtfs_stop__lat])}}]};
+    else if(u.pathname.includes("gtfs_stops/list")) rows=[{lat:32,lon:34.005}];
+    else if(/^\/\d+$/.test(u.pathname)) rows={timestamp:iso(now),visits:{}};
+    return Response.json(rows);
+  }
+  const db=new Map(), kv={get:(k,t)=>{const e=db.get(k); return e&&e.x>t?JSON.parse(e.v):null;},put:(k,v,x)=>db.set(k,{v:JSON.stringify(v),x})};
+  const a=createModel("484","19094",upstream,undefined,kv); await a.read(); await new Promise(r=>setTimeout(r,50)); a.close();   // background: stop zones
+  const setup=p=>/gtfs_|osrm/.test(p);
+  assert.ok(seen.some(setup));
+  seen.length=0;
+  const b=createModel("484","19094",upstream,undefined,kv); const snap=await b.read(); b.close();
+  assert.deepEqual(seen.filter(setup),[]);                  // timetable and road from storage
+  assert.equal(snap.road.length,3);
 });

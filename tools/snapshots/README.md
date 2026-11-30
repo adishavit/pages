@@ -10,7 +10,15 @@ In the repository Actions secrets, set `CLOUDFLARE_API_TOKEN` (Cloudflare's **Ed
 
 ## Test
 
-Run `npm ci && npm test` here. `npx wrangler@4 dev` serves the Worker locally. Snapshot state is on-demand, with a 60-second refresh window and a 180-second service cutoff. Visible clients continue to fetch their own timetable and map tiles.
+Run `npm ci && npm test` here. `npx wrangler@4 dev` serves the Worker locally. Snapshot state is on-demand: a line is computed only while someone reads it, with a 60-second refresh window and a 180-second service cutoff. Visible clients continue to fetch their own timetable and map tiles.
+
+## One producer, one consumer
+
+`produceStep` in `pluribus/index.html` (a `@route-model` block) builds a line's live picture; `snapshotOf` serializes it; the page's `applySnapshot` shows it. The Worker runs `produceStep` for everyone. The page runs the same `produceStep` only while the Worker can't answer, and asks the Worker again after a minute.
+
+A refresh is staged: stage `buses` (positions and live ETAs, read in parallel with the timetable on a cold line, about 3 s) is answered at once; stage `full` (traffic for the current 5-minute window, the congestion profile and the predictions) follows within seconds, and the page asks again 3 s later. Older positions, stop zones and the traced road load once per line in the background. A picture under 180 s is answered at once while its refresh runs.
+
+What the page keeps in localStorage (timetable 20 min, quick and traced road, stop zones, last congestion picture), the Worker keeps in its Durable Object's SQLite for 24 h, so a line's setup survives eviction.
 
 ## Shared traffic observations
 
