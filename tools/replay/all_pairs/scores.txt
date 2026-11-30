@@ -1,0 +1,18 @@
+train/test rides 241 164 pairs 91071 62168 traffic coverage 0.997
+archive ride-balanced MAE seconds 210.3 by-line {'19': 254.2, '480': 181.8, '484': 162.2}
+no ride history ride-balanced MAE seconds 210.3 by-line {'19': 231.5, '480': 186.3, '484': 216.3}
+eta+traffic without history ride-balanced MAE seconds 173.6 by-line {'19': 210.5, '480': 141.2, '484': 157.9}
+ride ride-balanced MAE seconds 210.2 by-line {'19': 227.4, '480': 190.5, '484': 216.1}
+ride+eta ride-balanced MAE seconds 176.8 by-line {'19': 212.3, '480': 145.3, '484': 162.1}
+ride+traffic ride-balanced MAE seconds 196.5 by-line {'19': 217.5, '480': 175.5, '484': 194.6}
+ride+both ride-balanced MAE seconds 174.7 by-line {'19': 212.3, '480': 143.0, '484': 155.0}
+gain ride to ride+eta 33.5 95% paired ride interval [16.2, 50.1]
+gain ride to ride+traffic 13.7 95% paired ride interval [0.8, 25.8]
+gain ride+eta to ride+both 2.0 95% paired ride interval [-2.4, 6.4]
+gain archive to ride+both 35.5 95% paired ride interval [22.9, 48.7]
+gain eta+traffic without history to ride+both -1.1 95% paired ride interval [-5.7, 3.2]
+gain no ride history to ride 0.0 95% paired ride interval [-6.2, 6.5]
+minutes 0 7.5 rides 162 errors {'archive': 70.9, 'no ride history': 45.2, 'eta+traffic without history': 40.6, 'ride': 44.5, 'ride+eta': 40.2, 'ride+traffic': 41.9, 'ride+both': 39.7}
+minutes 7.5 15 rides 102 errors {'archive': 124.8, 'no ride history': 137.5, 'eta+traffic without history': 114.4, 'ride': 136.2, 'ride+eta': 114.2, 'ride+traffic': 126.8, 'ride+both': 111.1}
+minutes 15 30 rides 92 errors {'archive': 208.6, 'no ride history': 236.5, 'eta+traffic without history': 188.9, 'ride': 221.8, 'ride+eta': 194.1, 'ride+traffic': 204.9, 'ride+both': 189.4}
+minutes 30 91 rides 160 errors {'archive': 308.7, 'no ride history': 313.5, 'eta+traffic without history': 259.6, 'ride': 318.2, 'ride+eta': 265.2, 'ride+traffic': 297.7, 'ride+both': 262.8}
