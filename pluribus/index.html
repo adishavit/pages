@@ -345,7 +345,7 @@ setTimeout(function(){ if(window.__appStarted) return; var d=document.createElem
 <script>if(!window.L)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <script>
 "use strict";
-const VERSION="v226"; window.__appStarted=true;
+const VERSION="v227"; window.__appStarted=true;
 const PAGE_LOADED=Date.now();
 // ---------- debug log ----------
 const LOG=[];
@@ -473,20 +473,19 @@ function step(t){ if(!stops.length){ const h=$("heroTxt"); h.textContent=t; h.cl
 async function publishedRides(label,routeId){
   const rides=await getPages(label,`${API}/gtfs_rides/list?gtfs_route_id=${routeId}&limit=200`);
   const missing=rides.filter(r=>!Number.isFinite(Date.parse(r.start_time)));
+  if(!missing.length) return rides;
+  // Summaries without times: read the start times at the first stop. One ride's first stop, then every ride's row at
+  // that stop in one request (Stride needs a time range for that). It was one request per ride: 229 for line 62.
+  // No stop rows at all = the day's times are not published yet (nothing to read).
   const starts=new Map();
-  // Stride accepts one ride ID without an arrival-time range. Multiple IDs
-  // require a range, which is precisely the information missing here.
-  const pending=missing.slice();
-  async function readOrigins(){
-    while(pending.length){
-      const ride=pending.shift();
-      const url=`${API}/gtfs_ride_stops/list?gtfs_ride_ids=${ride.id}&order_by=stop_sequence%20asc&limit=1`;
-      const [origin]=await getJSON(label+" origin",url);
-      if(origin) starts.set(ride.id,origin.departure_time||origin.arrival_time);
-    }
+  const [first]=await getJSON(label+" origin",`${API}/gtfs_ride_stops/list?gtfs_ride_ids=${missing[0].id}&order_by=stop_sequence%20asc&limit=1`);
+  if(first&&first.gtfs_stop_id){
+    const d=missing[0].gtfs_route__date||ttDate||todayIL(), next=new Date(Date.parse(d+"T12:00:00Z")+86400000).toISOString().slice(0,10);
+    const rows=await getPages(label+" origins",`${API}/gtfs_ride_stops/list?gtfs_stop_ids=${first.gtfs_stop_id}&gtfs_ride__gtfs_route_id=${routeId}&arrival_time_from=${d}T00:00:00%2B03:00&arrival_time_to=${next}T06:00:00%2B02:00&limit=500`);
+    const best=new Map(); for(const r of rows){ const o=best.get(r.gtfs_ride_id); if(!o||r.stop_sequence<o.stop_sequence) best.set(r.gtfs_ride_id,r); }
+    for(const [id,r] of best) starts.set(id,r.departure_time||r.arrival_time);
   }
-  await Promise.all(Array.from({length:Math.min(3,missing.length)},readOrigins));
-  return rides.map(r=>starts.has(r.id)?{...r,start_time:starts.get(r.id)}:r)
+  return rides.map(r=>starts.has(r.id)&&!Number.isFinite(Date.parse(r.start_time))?{...r,start_time:starts.get(r.id)}:r)
     .filter(r=>Number.isFinite(Date.parse(r.start_time)));
 }
 async function loadLine(requestedRef=REF){
