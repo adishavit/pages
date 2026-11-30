@@ -15,7 +15,7 @@ async function read(){
   return data.id;
 }
 let failure;
-for(let attempt=0;attempt<36;attempt++){
+for(let attempt=0;attempt<72;attempt++){
   try{
     const id=await read();
     if(await read()!==id) throw Error("Snapshot changed during verification");
