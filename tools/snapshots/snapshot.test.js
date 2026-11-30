@@ -74,7 +74,7 @@ test("a cold route returns real road geometry before GPS, then publishes GPS whi
     if(u.pathname.includes("gtfs_ride_stops")) return Response.json(stops);
     if(u.pathname.includes("osrm")) return Response.json({code:"Ok",routes:[{distance:1250,geometry:{coordinates:coords}}]});
     if(u.searchParams.has("siri_routes__line_ref")) return Response.json(await positions);
-    if(/^\\/\\d+$/.test(u.pathname)) return Response.json(await live);
+    if(u.pathname === "/"+Number(u.pathname.slice(1))) return Response.json(await live);
     return Response.json([]);
   }
   const model=createModel("484","19094",upstream);
