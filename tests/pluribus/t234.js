@@ -43,6 +43,17 @@ const w=dom.window, run=c=>w.eval(c);
   assert.equal(run("produced"),1,"stale for over a minute: produce here");
   run("clearTimeout(timer)");
 
+  // 1c) the start-up read and the first refresh get the same first stage: the refresh still asks again in 3 s
+  run(`clearTimeout(timer); inFlight=false; refresh.lastId=undefined; refresh.staleSince=0;
+    getJSON=async(label)=>({schema:1,stage:"buses",line:"19",ref:"10804",asOf:Date.now(),id:"b-same",rows:[],arrivals:[],live:[],
+      road:setup.stops.map(s=>[s.lat,s.lon]),probeState:"off",probeInfo:"",liveState:"ok",profile:null,setup});`);
+  run("okCount=0; inFlight=false; switching=false; snapRetryAt=0; clearTimeout(timer)"); await run("bootFromSnapshot()"); await new Promise(r=>setTimeout(r,20));   // start-up triggers the first refresh
+  assert.ok(run("refresh.lastId")==="b-same");
+  assert.ok(run("nextAt-Date.now()")<=3000,"first stage seen at start-up: refresh stopped asking");
+  run("clearTimeout(timer)"); await run("refresh()");
+  assert.ok(run("nextAt-Date.now()")>3000,"a stalled first stage keeps the fast polling");
+  run("clearTimeout(timer)");
+
   // 2) today's trips without times: asked once, then remembered for 10 min
   run(`localStorage.clear(); window.pages=0;
     getPages=async(label)=>{ pages++; return [{id:5,start_time:null}]; };

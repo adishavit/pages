@@ -345,7 +345,7 @@ setTimeout(function(){ if(window.__appStarted) return; var d=document.createElem
 <script>if(!window.L)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <script>
 "use strict";
-const VERSION="v235"; window.__appStarted=true;
+const VERSION="v236"; window.__appStarted=true;
 const PAGE_LOADED=Date.now();
 // ---------- debug log ----------
 const LOG=[];
@@ -2475,7 +2475,7 @@ async function refresh(){
           if(Date.now()-refresh.staleSince<60000){ soon=3000; log("snapshot: refreshing ("+snap.id+")"); return; }
           throw Error("stale for over a minute"); }
         refresh.staleSince=0;
-        const seen=sharedRoute&&sharedRoute.id===snap.id;
+        const seen=refresh.lastId===snap.id; refresh.lastId=snap.id;   // the same first stage twice in a row: the Worker stalls
         applySnapshot(snap); detectPasses(); log(`shared snapshot ${snap.id} (${snap.stage||"full"})`);
         // traffic and predictions follow within seconds; an older picture (the Worker refreshing it) too
         if(!seen&&(snap.stage==="buses"||Date.now()-snap.asOf>60000)) soon=3000;
