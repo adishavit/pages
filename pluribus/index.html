@@ -345,7 +345,7 @@ setTimeout(function(){ if(window.__appStarted) return; var d=document.createElem
 <script>if(!window.L)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <script>
 "use strict";
-const VERSION="v238"; window.__appStarted=true;
+const VERSION="v239"; window.__appStarted=true;
 const PAGE_LOADED=Date.now();
 // ---------- debug log ----------
 const LOG=[];
@@ -1300,21 +1300,28 @@ function probePairs(rows){
   }
   return {pairs:out,veh:new Set(out.map(p=>p.v)).size,dwellPairs};
 }
-const CARRY_MS=12*60000;   // a cell with no fresh data keeps its last picture this long (buses move on, boxes fail: the colours must not blink)
+const CARRY_MS=12*60000, MAX_LAG_MS=8*60000;   // Stride's positions lag the clock by up to ~8 min   // a cell with no fresh data keeps its last picture this long (buses move on, boxes fail: the colours must not blink)
 function buildProfile(now=Date.now()){
   const L=routeLen(); if(L<500||!stops.length){prof=null;return;}
   const old=prof;
   const own=[]; for(const [ref,m] of vehicles) for(const f of m.values()) own.push({...f,siri_ride__vehicle_ref:ref});
-  const fresh=probeRows.concat(own).filter(f=>{const t=tms(f);return t<=now&&now-t<CARRY_MS;});
+  // Evidence is aged against the newest traffic data, not the clock (as the phone app did up to v219): Stride runs
+  // minutes behind (5-8 min on 2026-11-30) and clock ageing faded the whole picture to nothing within one 5-min read.
+  // Up to MAX_LAG_MS behind the clock: if positions stop arriving altogether the picture still fades.
+  // The 10th-newest position, not the newest: a bus whose clock runs fast (seen: 3.6 min) must not age everyone else out.
+  const ts=[]; for(const f of probeRows){ const t=tms(f); if(t<=now) ts.push(t); }
+  ts.sort((a,b)=>b-a);
+  const ref=Math.max(ts.length?ts[Math.min(9,ts.length-1)]:now,now-MAX_LAG_MS);
+  const fresh=probeRows.concat(own).filter(f=>{const t=tms(f);return t<=now&&ref-t<CARRY_MS;});
   const input=probePairs(fresh);
   let prior=null;
-  for(let it=0;it<ASM.iter;it++) prior=profilePass(prior,input,now);
+  for(let it=0;it<ASM.iter;it++) prior=profilePass(prior,input,ref);
   prof=prior;
   // per cell: when it was last measured (>= minConf and >= MIN_JAM_BUSES buses); cells that lost their data keep the previous picture for CARRY_MS
   const mt=prof.mt;
   const good=(P,k)=>P.conf[k]>=ASM.minConf&&(!P.nv||P.nv[k]>=MIN_JAM_BUSES);
   for(let k=0;k<prof.n;k++){
-    if(!good(prof,k)&&old&&old.mt&&old.n===prof.n&&good(old,k)&&now-old.mt[k]<CARRY_MS){ prof.pace[k]=old.pace[k]; prof.conf[k]=old.conf[k]; if(prof.nv) prof.nv[k]=old.nv?old.nv[k]:MIN_JAM_BUSES; mt[k]=old.mt[k]; } }
+    if(!good(prof,k)&&old&&old.mt&&old.n===prof.n&&good(old,k)&&ref-old.mt[k]<CARRY_MS){ prof.pace[k]=old.pace[k]; prof.conf[k]=old.conf[k]; if(prof.nv) prof.nv[k]=old.nv?old.nv[k]:MIN_JAM_BUSES; mt[k]=old.mt[k]; } }
   prof.mt=mt;
 }
 function profilePass(prev,input,now){
@@ -1362,13 +1369,13 @@ function profilePass(prev,input,now){
 }
 const haveTraffic=()=>!!prof&&prof.conf.some(c=>c>=ASM.minConf);
 const MIN_JAM_BUSES=3, PLAN_V_MAX=40/3.6;
-// @end-route-model
 function cellLevel(k){ // 0 green, 1 orange, 2 red, null = not enough data
   if(!prof||prof.conf[k]<ASM.minConf) return null;
   if(prof.nv&&prof.nv[k]<MIN_JAM_BUSES) return null;   // too few buses to say anything about traffic
   const r=Math.min(1/prof.pace[k],PLAN_V_MAX)/Math.min(1/prof.plan[k],PLAN_V_MAX);   // speed / planned speed; planned speed capped (timetable gaps can imply 100+ km/h in a city)
   return r>=0.85?0:r>=0.55?1:2;
 }
+// @end-route-model
 const LEVEL_COLOR=["#2e7d32","#f29900","#c62828"];
 // @route-model
 // A leg runs at one pace and ends at a cell boundary, a stop, or the destination.
@@ -1521,7 +1528,8 @@ async function produceStep(publish=()=>{},positions=null){   // positions: a rea
   }
   if(probeAt&&probeState!=="disabled"){ try{
     const t0=Date.now(); buildProfile(); probeState=haveTraffic()?"ok":"no data"; saveProf();
-    const cov=prof?Math.round(prof.conf.filter(c=>c>=ASM.minConf).length*prof.C/100)/10:0;
+    let drawn=0; if(prof) for(let k=0;k<prof.n;k++) if(cellLevel(k)!=null) drawn++;
+    const cov=prof?Math.round(drawn*prof.C/100)/10:0;   // what the strip and map actually colour
     probeInfo=`${prof?prof.obs:0} running measurements from ${prof?prof.veh:0} buses (${prof?prof.dwellPairs:0} at-stop excluded, ${zoneAlong.length} stops on route) · ${cov} km of ${(routeLen()/1000).toFixed(1)} covered · ${probeRows.length} positions · ${trafficRead?trafficRead.areas:0} areas · ${trafficRead?trafficRead.failed:0} failed · model ${Date.now()-t0} ms`;
   }catch(e){ log("profile failed: "+e.message); } }
   try{ const m=buildModel(); recordPredictions(m); lastModel=m; }catch(e){ log("accuracy step failed: "+e.message); }

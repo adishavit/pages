@@ -162,3 +162,16 @@ test("after a deploy, a fresh snapshot of the previous version is served at once
   assert.equal((await service.read("1","2")).id,"v2/1/"+time);
   service.close();
 });
+
+test("a traffic read is shared for a minute, not for the rest of its 5-min window",async()=>{
+  const {createTrafficStore}=require("./traffic");
+  let time=Date.UTC(2026,10,30,10,0,10), reads=0;
+  const upstream=async()=>{ reads++; return Response.json([]); };
+  const store=createTrafficStore(upstream,()=>time);
+  const window={from:time-15*60000,to:time+290000}, box=[31.7,35.1,31.8,35.2];
+  await store.collect("a",[box],window);
+  time+=30000; await store.collect("b",[box],window);
+  assert.equal(reads,1);                                   // second route within a minute: shared
+  time+=60000; await store.collect("c",[box],window);
+  assert.equal(reads,2);                                   // later in the window: read again
+});

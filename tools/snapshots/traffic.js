@@ -1,5 +1,5 @@
 // Share observations. Road matching, heading and congestion remain route-specific.
-const PAGE_SIZE=1000, WINDOW_MS=300000;
+const PAGE_SIZE=1000, WINDOW_MS=300000, REUSE_MS=60000;
 const area=([south,west,north,east])=>(north-south)*(east-west);
 const contains=(a,b)=>a[0]<=b[0] && a[1]<=b[1] && a[2]>=b[2] && a[3]>=b[3];
 const inside=(p,b)=>p.lat>=b[0] && p.lon>=b[1] && p.lat<=b[2] && p.lon<=b[3];
@@ -61,14 +61,17 @@ function createTrafficStore(upstream=fetch,clock=Date.now,storage){
     finally{if(waiting.length) waiting.shift()(); else running--;}
   }
   function read(box,window){
-    // A late-arriving route can reuse an already fetched enclosing rectangle.
+    // Another route reading within the last minute shares the rows (an enclosing rectangle too); an older read is
+    // not reused: positions keep arriving during the window and a late reader must not get an early picture.
+    const now=clock(), recent=at=>now-at<REUSE_MS;
     for(const entry of cache.values())
-      if(entry.from===window.from && entry.to===window.to && contains(entry.box,box)) return entry.result;
+      if(entry.from===window.from && entry.to===window.to && contains(entry.box,box) && recent(entry.at)) return entry.result;
     const key=[window.from,window.to,...box].join("/");
-    const persisted=storage?.get("area/"+key,clock());
-    if(persisted) return Promise.resolve(persisted);
-    const entry={box,...window};
+    const persisted=storage?.get("area/"+key,now);
+    if(persisted && recent(persisted.at||0)) return Promise.resolve(persisted);
+    const entry={box,...window,at:now};
     entry.result=limitedRead(box,window).then(data=>{
+      data.at=now;
       console.log(JSON.stringify({trafficBox:box,window:window.to,pages:data.pages,bytes:data.bytes}));
       storage?.put("area/"+key,data,window.to+WINDOW_MS);
       return data;
