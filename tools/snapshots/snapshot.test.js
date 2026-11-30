@@ -60,13 +60,14 @@ test("100 readers share each paginated position read, get one first answer, then
     assert.equal(clocks[0],clocks[1]);
   }finally{service.close();}
 });
-test("failed refresh preserves original timestamps, backs off, and expires",async()=>{
+test("failed refresh preserves original timestamps, backs off, and turns stale",async()=>{
   let time=1000000, calls=0, closed=0;
   const service=createService(()=>({async read(){if(++calls>1) throw Error("offline");return {asOf:time};},close(){closed++;}}),()=>time);
   await service.read("1","2"); time+=61000;
   assert.equal((await service.read("1","2")).asOf,1000000);
   await service.read("1","2"); assert.equal(calls,2);
-  time+=120000; await assert.rejects(service.read("1","2"));
+  time+=120000;                                              // past MAX_AGE, refresh failing: the old picture, marked stale
+  const stale=await service.read("1","2"); assert.equal(stale.stage,"stale"); assert.equal(stale.asOf,1000000);
   time+=610000; service.sweep(); assert.equal(closed,1);
 });
 

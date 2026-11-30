@@ -1,5 +1,5 @@
 const {createTrafficStore}=require("./traffic");
-const FRESH=60000, MAX_AGE=180000, IDLE=600000;
+const FRESH=60000, MAX_AGE=180000, IDLE=600000, KEEP=86400000, STALE_WAIT=3000;
 function createService(makeModel,clock=Date.now,storage){
   const traffic=createTrafficStore(fetch,clock,storage);
 
@@ -27,13 +27,20 @@ function createService(makeModel,clock=Date.now,storage){
     if(e.value && clock()-e.value.asOf<FRESH && ours(e.value)) return e.value;   // another version's picture: refreshed now
     if(!e.pending && clock()>=e.retry){
       let first; e.first=new Promise(resolve=>first=resolve);
-      const publish=value=>{ if(!value||value===e.value) return; e.value=value; storage?.put("route/"+key,value,value.asOf+MAX_AGE); first(); };
+      const publish=value=>{ if(!value||value===e.value) return; e.value=value; storage?.put("route/"+key,value,value.asOf+KEEP); first(); };
       e.pending=Promise.resolve().then(()=>e.model.read(publish)).then(value=>{ publish(value); e.retry=0; })
         .catch(err=>{ e.retry=clock()+15000; console.error("Snapshot refresh failed",key,err.message); })
         .finally(()=>{ e.pending=null; first(); });
     }
-    if(e.pending && !(e.value && clock()-e.value.asOf<MAX_AGE)) await e.first;
-    if(!e.value || clock()-e.value.asOf>=MAX_AGE) throw Error("Snapshot unavailable");
+    const usable=()=>e.value && clock()-e.value.asOf<MAX_AGE;
+    if(e.pending && !usable()){
+      // an older picture (kept 24 h) is still worth answering when the refresh is slow (Stride took 28 s per
+      // request on 2026-11-30): its line, road and timetable draw at once; the page asks again for live buses
+      if(e.value){ let t; await Promise.race([e.first,new Promise(r=>t=setTimeout(r,STALE_WAIT))]); clearTimeout(t); }
+      else await e.first;
+    }
+    if(!e.value) throw Error("Snapshot unavailable");
+    if(!usable()) return {...e.value,stage:"stale"};
     return e.value;
   }
   return {read,sweep,close(){for(const e of routes.values()) e.model.close(); routes.clear();}};

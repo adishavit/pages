@@ -9,7 +9,7 @@ const dom=new JSDOM(html,{url:"https://example.org/?line=19&ref=10804",runScript
 const w=dom.window, run=c=>w.eval(c);
 (async()=>{ try{
   // 1) Stride's timetable never answers; the snapshot does: stops, title and trips come from it
-  run(`render=()=>{}; refresh=()=>{}; window.calls=[];
+  run(`window.__refresh=refresh; render=()=>{}; refresh=()=>{}; window.calls=[];
     window.setup={ttDate:"2026-11-23",route:{line_ref:10804,route_short_name:"19",route_mkt:"15019",agency_name:"A"},routeOpts:[],twins:[],
       title:{num:"19",from:"A",to:"B"},stops:[0,1,2].map(i=>({seq:i+1,name:"S"+i,city:"ירושלים",lat:31.78+i*.01,lon:35.2,code:String(100+i),off:i*120})),
       rides:[{id:1,start_time:new Date(Date.now()+600000).toISOString()}]};
@@ -26,6 +26,22 @@ const w=dom.window, run=c=>w.eval(c);
   run(`rides=[{id:9,start_time:new Date().toISOString()},{id:10,start_time:new Date().toISOString()}]; sharedRoute=null;`);
   await run("bootFromSnapshot()");
   assert.equal(run("rides.length"),2);
+
+  // 1b) a stale snapshot (Worker refreshing, Stride slow): the line and road come from it; refresh asks again in 3 s
+  run(`stops=[]; rides=[]; road=null; sharedRoute=null; window.produced=0; produceStep=async()=>{produced++;};
+    getJSON=async(label)=>{ if(label.startsWith("route snapshot")) return {schema:1,stage:"stale",line:"19",ref:"10804",asOf:Date.now()-3600000,id:"old",
+      rows:[],arrivals:[],live:[],road:setup.stops.map(s=>[s.lat,s.lon]),probeState:"ok",probeInfo:"",liveState:"ok",profile:null,setup};
+      return new Promise(()=>{}); };`);
+  await run("bootFromSnapshot()");
+  assert.equal(run("stops.length"),3); assert.equal(run("road.length"),3); assert.equal(run("sharedRoute"),null);
+  run("refresh=window.__refresh||refresh");
+  run(`refresh=__refresh; inFlight=false; refresh.staleSince=0;`);
+  await run("refresh()");
+  assert.equal(run("produced"),0,"produced here although the Worker is refreshing");
+  assert.ok(run("nextAt-Date.now()")<=3000);
+  run("refresh.staleSince=Date.now()-61000; clearTimeout(timer)"); await run("refresh()");
+  assert.equal(run("produced"),1,"stale for over a minute: produce here");
+  run("clearTimeout(timer)");
 
   // 2) today's trips without times: asked once, then remembered for 10 min
   run(`localStorage.clear(); window.pages=0;

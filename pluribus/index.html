@@ -345,7 +345,7 @@ setTimeout(function(){ if(window.__appStarted) return; var d=document.createElem
 <script>if(!window.L)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <script>
 "use strict";
-const VERSION="v234"; window.__appStarted=true;
+const VERSION="v235"; window.__appStarted=true;
 const PAGE_LOADED=Date.now();
 // ---------- debug log ----------
 const LOG=[];
@@ -2470,6 +2470,11 @@ async function refresh(){
     if(SNAP_URL&&Date.now()>=snapRetryAt){
       try{ snap=await getJSON("route snapshot",SNAP_URL+"/"+encodeURIComponent(LINE)+"/"+REF,SNAP_WAIT_MS,false);
         if(genStale(g)) return;
+        if(snap.stage==="stale"){   // the Worker is refreshing an older picture (Stride slow): ask again in 3 s
+          if(!refresh.staleSince) refresh.staleSince=Date.now();
+          if(Date.now()-refresh.staleSince<60000){ soon=3000; log("snapshot: refreshing ("+snap.id+")"); return; }
+          throw Error("stale for over a minute"); }
+        refresh.staleSince=0;
         const seen=sharedRoute&&sharedRoute.id===snap.id;
         applySnapshot(snap); detectPasses(); log(`shared snapshot ${snap.id} (${snap.stage||"full"})`);
         // traffic and predictions follow within seconds; an older picture (the Worker refreshing it) too
@@ -2499,6 +2504,7 @@ async function bootFromSnapshot(){
       stops=su.stops.map(x=>({...x})); rides=su.rides||[]; LINE_FAIL="";
       log(`line from the shared snapshot: ${stops.length} stops, ${rides.length} trips (timetable ${ttDate})`);
       setUrl(); renderLineOpts(); renderTitle(); }
+    if(snap.stage==="stale"){ if(!road&&Array.isArray(snap.road)&&snap.road.length>1){ road=snap.road; drawStops(); } render(); if(!okCount&&!inFlight) refresh(); return; }
     applySnapshot(snap); detectPasses(); render(); if(typeof refitSheet==='function') requestAnimationFrame(refitSheet);
     if(!okCount&&!inFlight) refresh();
   }catch(e){ log("snapshot at start: "+e.message); }
