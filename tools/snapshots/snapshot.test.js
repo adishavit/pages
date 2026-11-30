@@ -147,3 +147,17 @@ test("a line's setup survives eviction: a new instance with the same storage ref
   assert.deepEqual(seen.filter(setup),[]);                  // timetable and road from storage
   assert.equal(snap.road.length,3);
 });
+
+test("after a deploy, a fresh snapshot of the previous version is served at once but refreshed",async()=>{
+  let time=5000000, reads=0;
+  const make=()=>({async read(publish){ reads++; const v={asOf:time,stage:"full",id:"v2/1/"+time}; publish(v); return v; },close(){}});
+  make.version="v2";
+  const stored=new Map([["route/1/2",{asOf:time-1000,stage:"full",id:"v1/1/x"}]]);
+  const service=createService(make,()=>time,{get:k=>stored.get(k)||null,put:(k,v)=>stored.set(k,v)});
+  const first=await service.read("1","2");
+  assert.equal(first.id,"v1/1/x");            // no wait for the new version
+  await new Promise(r=>setImmediate(r));
+  assert.equal(reads,1);
+  assert.equal((await service.read("1","2")).id,"v2/1/"+time);
+  service.close();
+});

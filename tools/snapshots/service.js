@@ -23,7 +23,8 @@ function createService(makeModel,clock=Date.now,storage){
       routes.set(key,e);
     }
     e.used=clock();
-    if(e.value && clock()-e.value.asOf<FRESH) return e.value;
+    const current=makeModel.version, ours=v=>!current||String(v.id||"").startsWith(current+"/");
+    if(e.value && clock()-e.value.asOf<FRESH && ours(e.value)) return e.value;   // another version's picture: refreshed now
     if(!e.pending && clock()>=e.retry){
       let first; e.first=new Promise(resolve=>first=resolve);
       const publish=value=>{ if(!value||value===e.value) return; e.value=value; storage?.put("route/"+key,value,value.asOf+MAX_AGE); first(); };

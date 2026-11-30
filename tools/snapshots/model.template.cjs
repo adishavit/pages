@@ -53,4 +53,5 @@ function createModel(LINE,ref,upstream=fetch,traffic=createTrafficStore(upstream
     return snapshot;
   },close(){memory.clear();}};
 }
+createModel.version=MODEL_VERSION;   // build.js: the app's VERSION (a stored snapshot of another version is refreshed at once)
 module.exports={createModel};
