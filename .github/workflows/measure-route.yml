@@ -1,0 +1,19 @@
+name: Measure published route load
+on:
+  push:
+    branches: [research/route-load-v241]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm install --no-save puppeteer-core@24
+      - name: Wait for Pages rollout
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run watch 46499263883 --exit-status --interval 10
+      - run: CHROME_BIN="$(command -v google-chrome)" node tools/replay/measure-route.cjs
