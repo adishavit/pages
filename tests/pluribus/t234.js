@@ -1,0 +1,41 @@
+// v234: the line is drawn from the snapshot's setup without waiting for Stride's timetable; "not published yet" is
+// remembered for 10 min; the timetable cache lasts the day.
+const assert=require("node:assert/strict"), fs=require("node:fs"), path=require("node:path"), {JSDOM}=require("jsdom");
+let html=fs.readFileSync(path.join(__dirname,"../../pluribus/index.html"),"utf8")
+  .replace('name="pluribus-snapshots" content=""','name="pluribus-snapshots" content="https://snap.test/v1"');
+html=html.slice(0,html.indexOf("// ---------- start ----------"))+"</script>";
+const dom=new JSDOM(html,{url:"https://example.org/?line=19&ref=10804",runScripts:"dangerously",pretendToBeVisual:true,
+  beforeParse(w){ try{w.localStorage.setItem("mapstyle3","osmL");}catch(_){} }});
+const w=dom.window, run=c=>w.eval(c);
+(async()=>{ try{
+  // 1) Stride's timetable never answers; the snapshot does: stops, title and trips come from it
+  run(`render=()=>{}; refresh=()=>{}; window.calls=[];
+    window.setup={ttDate:"2026-11-23",route:{line_ref:10804,route_short_name:"19",route_mkt:"15019",agency_name:"A"},routeOpts:[],twins:[],
+      title:{num:"19",from:"A",to:"B"},stops:[0,1,2].map(i=>({seq:i+1,name:"S"+i,city:"ירושלים",lat:31.78+i*.01,lon:35.2,code:String(100+i),off:i*120})),
+      rides:[{id:1,start_time:new Date(Date.now()+600000).toISOString()}]};
+    getJSON=async(label)=>{ calls.push(label); if(label.startsWith("route snapshot")) return {schema:1,stage:"full",line:"19",ref:"10804",asOf:Date.now(),id:"s1",
+      rows:[],arrivals:[],live:[],road:setup.stops.map(s=>[s.lat,s.lon]),probeState:"ok",probeInfo:"",liveState:"ok",profile:null,setup};
+      return new Promise(()=>{}); };`);
+  assert.equal(run("stops.length"),0);
+  await run("bootFromSnapshot()");
+  assert.equal(run("stops.length"),3);
+  assert.equal(run("rides.length"),1);
+  assert.equal(run("title.to"),"B");
+  assert.equal(run("sharedRoute.id"),"s1");
+  // a timetable already loaded is never replaced by the snapshot's
+  run(`rides=[{id:9,start_time:new Date().toISOString()},{id:10,start_time:new Date().toISOString()}]; sharedRoute=null;`);
+  await run("bootFromSnapshot()");
+  assert.equal(run("rides.length"),2);
+
+  // 2) today's trips without times: asked once, then remembered for 10 min
+  run(`localStorage.clear(); window.pages=0;
+    getPages=async(label)=>{ pages++; return [{id:5,start_time:null}]; };
+    getJSON=async()=>[];`);
+  assert.equal(await run(`publishedRides("rides",77).then(r=>r.length)`),0);
+  assert.equal(await run(`publishedRides("rides",77).then(r=>r.length)`),0);
+  assert.equal(run("pages"),1,"asked Stride again about an unpublished day");
+
+  // 3) timetable answers are kept for the day (not 20 min)
+  assert.ok(run("TT_TTL")>=12*3600000);
+  console.log("Harness passed");
+}catch(e){ console.error(e); process.exitCode=1; } finally { w.close(); } })();
