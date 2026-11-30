@@ -345,7 +345,7 @@ setTimeout(function(){ if(window.__appStarted) return; var d=document.createElem
 <script>if(!window.L)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <script>
 "use strict";
-const VERSION="v228"; window.__appStarted=true;
+const VERSION="v229"; window.__appStarted=true;
 const PAGE_LOADED=Date.now();
 // ---------- debug log ----------
 const LOG=[];
@@ -1026,7 +1026,7 @@ let newestMs=null, strideNewestMs=null;
 // Set the endpoint at deployment. Each immutable response covers one line direction.
 const SNAP_URL=document.querySelector('meta[name="pluribus-snapshots"]').content;
 // Shared snapshots when the Worker answers; on failure the page polls Stride itself (road, traffic, ETAs) and asks the
-// Worker again after 5 minutes.
+// Worker again after a minute (it keeps building the line meanwhile).
 let snapshotBase=SNAP_URL, snapRetryAt=0;
 let sharedRoute=null;
 function applySnapshot(data){
@@ -2384,7 +2384,7 @@ async function refresh(){
     if(snapshotBase&&(!REF||!stops.length)) return;
     if(SNAP_URL&&REF&&stops.length&&(snapshotBase||Date.now()>=snapRetryAt)){
       try{
-        const snapshot=await getJSON("route snapshot",SNAP_URL+"/"+encodeURIComponent(LINE)+"/"+REF,45000,false);
+        const snapshot=await getJSON("route snapshot",SNAP_URL+"/"+encodeURIComponent(LINE)+"/"+REF,10000,false);   // warm: <1 s; a line the Worker has not built yet takes 10-60 s: poll Stride meanwhile
         if(genStale(g)) return;
         applySnapshot(snapshot); snapshotBase=SNAP_URL;
         detectPasses();
@@ -2392,7 +2392,7 @@ async function refresh(){
         return;
       }catch(e){
         if(genStale(g)) return;
-        snapRetryAt=Date.now()+5*60000; log("shared snapshot failed ("+e.message+"): polling Stride directly");
+        snapRetryAt=Date.now()+60000; log("shared snapshot failed ("+e.message+"): polling Stride directly");
         if(snapshotBase){ snapshotBase=""; sharedRoute=null; probeAt=0; loadRoad().then(()=>{ loadStopZones(); fetchProbes(); render(); }); }
       }
     }
