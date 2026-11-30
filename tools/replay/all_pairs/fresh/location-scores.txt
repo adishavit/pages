@@ -1,0 +1,36 @@
+fitted 91071 training pairs
+eligible 8013 ranked 8013 station-pair norm coverage 0.9947585174092101
+rides forecasts base calibrated gain lower upper traffic calibrated_traffic
+overall [27, 8013, 141.8, 138.8, 3.1, -15.8, 22.1, 141.9, 138.8]
+2026-11-27 [11, 2736, 110.5, 94.1, 16.5, -8.7, 40.6, 110.6, 94.1]
+2026-11-29 [7, 2592, 105.4, 103.6, 1.8, -25.2, 28.7, 105.4, 103.6]
+2026-11-30 [9, 2685, 208.4, 220.7, -12.3, -57.7, 27.8, 208.5, 220.7]
+19 [15, 7966, 126.6, 114.4, 12.3, -6.0, 30.2, 126.8, 114.4]
+480 [11, 32, 168.6, 173.2, -4.6, -46.2, 32.3, 168.6, 173.2]
+484 [1, 15, 75.1, 125.3, -50.2, -50.2, -50.2, 75.2, 125.3]
+ranked sources {np.str_('traffic'): 8006, np.str_('est'): 7}
+ALL GPS pairs
+27 8013 {'route GPS history': 229.3, 'plus this ride': 234.2, 'plus peers': 190.5, 'this ride and peers': 184.9, 'Pluribus own': 141.8, 'calibrated own': 138.8}
+gain plus this ride to this ride and peers 49.3 [15.2, 87.8]
+gain plus peers to this ride and peers 5.6 [1.4, 10.1]
+gain Pluribus own to calibrated own 3.1 [-17.3, 22.0]
+matched Pluribus own
+27 8013 {'route GPS history': 229.3, 'plus this ride': 234.2, 'plus peers': 190.5, 'this ride and peers': 184.9, 'Pluribus own': 141.8, 'calibrated own': 138.8}
+gain plus this ride to this ride and peers 49.3 [15.2, 87.8]
+gain plus peers to this ride and peers 5.6 [1.4, 10.1]
+gain Pluribus own to calibrated own 3.1 [-17.3, 22.0]
+all GPS line 19
+15 7966 {'route GPS history': 228.9, 'plus this ride': 237.5, 'plus peers': 168.3, 'this ride and peers': 162.3, 'Pluribus own': 126.6, 'calibrated own': 114.4}
+gain plus this ride to this ride and peers 75.2 [21.9, 138.9]
+gain plus peers to this ride and peers 6.1 [0.1, 12.2]
+gain Pluribus own to calibrated own 12.3 [-7.5, 30.4]
+all GPS line 480
+11 32 {'route GPS history': 234.4, 'plus this ride': 236.9, 'plus peers': 217.3, 'this ride and peers': 214.4, 'Pluribus own': 168.6, 'calibrated own': 173.2}
+gain plus this ride to this ride and peers 22.5 [-6.8, 61.5]
+gain plus peers to this ride and peers 2.9 [-1.9, 7.8]
+gain Pluribus own to calibrated own -4.6 [-46.6, 34.1]
+all GPS line 484
+1 15 {'route GPS history': 178.5, 'plus this ride': 154.5, 'plus peers': 227.9, 'this ride and peers': 200.1, 'Pluribus own': 75.1, 'calibrated own': 125.3}
+gain plus this ride to this ride and peers -45.6 [-45.6, -45.6]
+gain plus peers to this ride and peers 27.8 [27.8, 27.8]
+gain Pluribus own to calibrated own -50.2 [-50.2, -50.2]
