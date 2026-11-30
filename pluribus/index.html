@@ -276,6 +276,7 @@ details#diag{margin-top:16px;border-top:1px solid var(--line);padding-top:10px}
 #pick[hidden]{display:none}
 #busCard{position:absolute;z-index:1004;top:calc(60px + env(safe-area-inset-top));left:8px;right:8px;max-height:45vh;overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:14px;box-shadow:0 6px 24px rgba(0,0,0,.25);padding:8px 12px 10px;font-size:13px}
 #busCard[hidden]{display:none}
+.leaflet-tooltip.bustip{text-align:center;line-height:1.35}
 #busCard .hd{display:flex;justify-content:space-between;align-items:center;font-size:15px}
 #busCard table{width:100%;border-collapse:collapse;margin-top:6px}#busCard td{padding:3px 0;border-top:1px solid var(--line)}
 .bm.sel{outline:3px solid #ffcf33;outline-offset:1px}
@@ -1811,6 +1812,17 @@ function busTag(b){
 }
 const busTagHtml=(b,est)=>{ const g=busTag(b); return `${esc(g.big)}<small>${est?"est.":esc(g.small)}</small>`; };
 const busName=b=>`${esc(title.num)}${b.start!=null?` <span class="mut" style="font-weight:400">· ${hm(b.start)} dep.</span>`:""}`;
+// map tooltip of a bus: time to my stop (the next stop when none is picked or the bus passed it); same estimate as the strip
+function busTipHtml(b){
+  const now=Date.now(), a=busNowAlong(b);
+  if(b.start!=null&&now<b.start&&a<300) return `Departs ${hm(b.start)}`;
+  const mine=MY_STOP&&stops.find(x=>x.code===MY_STOP), s=mine&&mine.along>a+30?mine:stops.find(x=>x.along>a+30);
+  if(!s) return "At the end of the line";
+  const t=selAt(b,s), name=`<span class="rtl">${esc(s.name)}</span>`;
+  if(!t||t==="passed") return name;
+  const m=Math.round((t.t-now)/60000);
+  return `<b>${m<1?"&lt;1":m} min</b> · ${hm(t.t)}<br>${name}`;
+}
 function stopAtAlong(a){let s=stops[0];for(const x of stops) if(x.along<=a+30) s=x; return s;}
 function nextStopAfter(a){return stops.find(x=>x.along>a+30)||null;}
 
@@ -1876,7 +1888,7 @@ function renderMap(model){
       e.m.on("click",ev=>{ L.DomEvent.stopPropagation(ev); selectBus(ref); }); }
     else e.m.setIcon(busIcon(b));
     Object.assign(e,{along:b.along,fixT:tms(b.r),sp:b.sp,start:b.start,stale:b.stale,fix:[b.r.lat,b.r.lon]});
-    e.m.bindTooltip(`<b>${esc(title.num)}</b>${b.start!=null?` · dep. ${hm(b.start)}`:""}<br>seen ${hm(tms(b.r))}`);
+    const tip=busTipHtml(b); if(e.m.getTooltip()) e.m.setTooltipContent(tip); else e.m.bindTooltip(tip,{className:"bustip"});
   }
   for(const[ref,e]of busMarkers) if(!keep.has(ref)){e.m.remove();busMarkers.delete(ref);}
   estLayer.clearLayers();   // the selected bus also shows where it was last reported, and how long ago
