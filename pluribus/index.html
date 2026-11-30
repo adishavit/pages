@@ -345,7 +345,7 @@ setTimeout(function(){ if(window.__appStarted) return; var d=document.createElem
 <script>if(!window.L)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <script>
 "use strict";
-const VERSION="v239"; window.__appStarted=true;
+const VERSION="v240"; window.__appStarted=true;
 const PAGE_LOADED=Date.now();
 // ---------- debug log ----------
 const LOG=[];
@@ -1300,7 +1300,7 @@ function probePairs(rows){
   }
   return {pairs:out,veh:new Set(out.map(p=>p.v)).size,dwellPairs};
 }
-const CARRY_MS=12*60000, MAX_LAG_MS=8*60000;   // Stride's positions lag the clock by up to ~8 min   // a cell with no fresh data keeps its last picture this long (buses move on, boxes fail: the colours must not blink)
+const CARRY_MS=12*60000, MAX_LAG_MS=20*60000;   // Stride's positions lag the clock by 5-14 min (2026-11-30); a feed silent for longer fades   // a cell with no fresh data keeps its last picture this long (buses move on, boxes fail: the colours must not blink)
 function buildProfile(now=Date.now()){
   const L=routeLen(); if(L<500||!stops.length){prof=null;return;}
   const old=prof;
@@ -1455,7 +1455,7 @@ function runName(r){ // plain words: "near X" when the jam's head is close to a 
 // @route-model
 function probeWindow(now){
   const bucket=Math.floor(now/PROBE_MS)*PROBE_MS;
-  return {from:bucket-15*60000,to:bucket+PROBE_MS};
+  return {from:bucket-25*60000,to:bucket+PROBE_MS};   // 25 min: Stride lags 5-14 min (2026-11-30); a profile uses 12 min of data
 }
 // @end-route-model
 // Positions of all lines inside the route's boxes for one window, via the relay (shared cache) or Stride. The snapshot

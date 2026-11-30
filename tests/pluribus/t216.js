@@ -106,7 +106,7 @@ async function check() {
     })));
     buildProfile(queueClock);`);
   assert.equal(run('prof.conf.some((_,k)=>cellLevel(k)===2)'),true);
-  run('buildProfile(queueClock+20*60000)');
+  run('buildProfile(queueClock+35*60000)');
   assert.equal(run('haveTraffic()'),false);
   run('probeRows=probeRows.filter(r=>r.siri_ride__vehicle_ref==="0"); buildProfile(queueClock)');
   assert.equal(run('haveTraffic()'),false);
