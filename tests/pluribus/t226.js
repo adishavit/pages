@@ -75,7 +75,7 @@ const w=dom.window, run=c=>w.eval(c);
 
   // 6) the quick road: a traced road kept earlier is used at once, without fetching
   run(`loadRoad=__realLoadRoad; road=null; loadRoad.forKey=""; loadTracedRoad.done=""; drawStops=()=>{}; calls.length=0;
-    store("road2:"+REF+":"+stops.map(s=>s.code).join(","),JSON.stringify([[32,35],[32.01,35.01]]));
+    store("road5:"+roadStopsKey(),JSON.stringify([[32,35],[32.01,35.01]]));
     store(tracedKey(),JSON.stringify({t:Date.now(),p:[[1,1],[2,2],[3,3],[4,4]],cov:3}));`);
   await run("loadRoad()");
   assert.equal(run("road.length"),4);
