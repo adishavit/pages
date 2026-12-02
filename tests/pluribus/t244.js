@@ -48,6 +48,32 @@ try{
   assert.match(run("document.querySelector('.hot').textContent"),/\+5 min/);
   assert.match(run("hotLayer.getLayers().find(layer=>layer.getPopup()).getPopup().getContent()"),/5 min estimated traffic delay/);
 
+  run(`{
+    const rect=(left,top,right,bottom)=>({left,top,right,bottom,width:right-left,height:bottom-top});
+    const frame=map.getContainer();
+    const toPoint=map.latLngToContainerPoint, getFrame=frame.getBoundingClientRect;
+    const getSheet=$('sheet').getBoundingClientRect;
+    const bus=document.createElement('div'); bus.className='bm'; frame.appendChild(bus);
+    bus.getBoundingClientRect=()=>rect(134,80,166,120);
+    frame.getBoundingClientRect=()=>rect(0,0,320,400);
+    $('sheet').getBoundingClientRect=()=>rect(0,240,320,400);
+    const label=delayBadges[0].marker.getElement().firstElementChild;
+    Object.defineProperties(label,{offsetWidth:{value:70},offsetHeight:{value:24}});
+    map.latLngToContainerPoint=()=>L.point(150,100);
+    placeDelayBadges();
+    window.movedForBus=Boolean(delayBadges[0].position?.dx||delayBadges[0].position?.dy);
+    window.hasLeader=delayBadges[0].leader.getLatLngs().length===2;
+    bus.getBoundingClientRect=()=>rect(0,0,320,240);
+    placeDelayBadges();
+    window.hiddenForBus=delayBadges[0].marker.getElement().style.visibility==='hidden'&&delayBadges[0].leader.getLatLngs().length===0;
+    bus.remove(); placeDelayBadges();
+    window.restoredWithoutBus=delayBadges[0].marker.getElement().style.visibility==='';
+    map.latLngToContainerPoint=toPoint; frame.getBoundingClientRect=getFrame;
+    $('sheet').getBoundingClientRect=getSheet;
+  }`);
+  assert.equal(run("movedForBus && hasLeader"),true,"move the delay badge away from the bus and link it to the road");
+  assert.equal(run("hiddenForBus && restoredWithoutBus"),true,"hide badges that do not fit and restore them when there is room");
+
   run(`road=[[32.001,34],[32.001,34.011]]; setRoute(road);`);
   assert.equal(run("freeFlowPaces(prof,clock)[0]"),0,"a changed path cannot reuse the old cells' baselines");
 

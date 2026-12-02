@@ -347,7 +347,7 @@ setTimeout(function(){ if(window.__appStarted) return; var d=document.createElem
 <script>if(!window.L)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <script>
 "use strict";
-const VERSION="v245"; window.__appStarted=true;
+const VERSION="v246"; window.__appStarted=true;
 const PAGE_LOADED=Date.now();
 // ---------- debug log ----------
 const LOG=[];
@@ -745,6 +745,7 @@ function setMapStyle(id,initial){
 // ---------- map ----------
 const HAVE_MAP=typeof L!=="undefined";
 let map=null, stopLayer, hotLayer, trailLayer, estLayer, meLayer, routeLine=null, fitted=false;
+let delayBadges=[], delayLayoutTimer=0;
 const busMarkers=new Map();   // ref -> {m, from, to, t0}
 const estMarkers=new Map();   // ref -> {m, line, along, fixT, sp}: predicted position, creeping along the road
 // Trips appear ~5 min before departure, parked at the first station: a bus still there doesn't move until it leaves.
@@ -767,6 +768,7 @@ function tickEst(jump){
     if(!e.stale){ const a=estAlongNow(e); if(a-e.along>50) p=pointAt(a); }   // moved on since the report: on the road at the estimate; else at the report itself
     if(p) jump?e.m.setLatLng(p):animate(e,p,1000,true);   // 1-s steps at constant speed
   }
+  scheduleDelayLayout();
 }
 setInterval(()=>tickEst(false),1000);
 if(HAVE_MAP){
@@ -789,10 +791,11 @@ if(HAVE_MAP){
     L.DomUtil.setPosition(this._icon,p); this._icon.style.zIndex=Math.round(p.y+this.options.zIndexOffset); } return this; }});
   L.control.attribution({position:"topright",prefix:false}).addTo(map);
   setMapStyle(MAP_STYLE,true);
-  map.createPane("warnPane").style.zIndex=440;    // ⚠️ jam marks: above the lines, below stations and buses
+  map.createPane("warnPane").style.zIndex=440;    // delay badges: above lines, below stations and buses
   map.createPane("stopsPane").style.zIndex=450;
   { const cp=map.createPane("chevPane"); cp.style.zIndex=445; cp.style.pointerEvents="none"; }   // direction chevrons: above lines, below stations   // stations above the route and congestion lines, below bus markers
   stopLayer=L.layerGroup().addTo(map); hotLayer=L.layerGroup().addTo(map); trailLayer=L.layerGroup().addTo(map); estLayer=L.layerGroup().addTo(map); meLayer=L.layerGroup().addTo(map);
+  map.on("move zoomend resize",scheduleDelayLayout);
   const zc=()=>{ map.getContainer().classList.toggle("far",map.getZoom()<12); map.getContainer().classList.toggle("near",map.getZoom()>=16); }; map.on("zoomend",zc); zc(); { let chevT=0; map.on("zoomend moveend",()=>{ clearTimeout(chevT); chevT=setTimeout(drawChevrons,150); }); }   // after the map settles
 
 }else{ $("map").innerHTML='<p style="padding:5em 1em">Map library failed to load. Lists still update.</p>'; log("Leaflet missing"); }
@@ -898,7 +901,9 @@ function drawChevrons(){ if(!HAVE_MAP||routePts.length<2||!stops.length) return;
 let stopMarks=[], LAB_SHOWN=null, labSig="";
 function declutterMap(){ if(!HAVE_MAP||!LAB_SHOWN) return;
   for(const {i,m} of stopMarks){ const t=m.getTooltip&&m.getTooltip(), el=t&&t.getElement&&t.getElement(); if(!el) continue;
-    el.style.visibility=LAB_SHOWN.has(i)||i===0||i===stops.length-1?"":"hidden"; } }
+    el.style.visibility=LAB_SHOWN.has(i)||i===0||i===stops.length-1?"":"hidden"; }
+  scheduleDelayLayout();
+}
 function setLabShown(set){ LAB_SHOWN=set; const sig=[...set.keys()].sort((a,b)=>a-b).join(","); if(sig!==labSig){ labSig=sig; declutterMap(); } }
 // ---- the road the bus really drives. A car router (OSRM) asked to pass through every stop loops around blocks where a
 // car can't reach a bus stop (bus lanes, one-way streets: Begin Rd in Tel Aviv). So: take the GPS track of a recent trip
@@ -2035,11 +2040,63 @@ function animate(entry,to,D=1200,linear=false){   // linear: the 1-s steps of th
   if(REDUCE.matches){ cancelAnimationFrame(entry.raf); entry.m.setLatLng(to); return; }
   const t0=performance.now();
   const step=now=>{const k=Math.min(1,(now-t0)/D),e=linear?k:k<.5?2*k*k:1-Math.pow(-2*k+2,2)/2;
-    entry.m.setLatLng([from.lat+(to[0]-from.lat)*e,from.lng+(to[1]-from.lng)*e]); if(k<1) entry.raf=requestAnimationFrame(step);};
+    entry.m.setLatLng([from.lat+(to[0]-from.lat)*e,from.lng+(to[1]-from.lng)*e]);
+    scheduleDelayLayout(); if(k<1) entry.raf=requestAnimationFrame(step);};
   cancelAnimationFrame(entry.raf); entry.raf=requestAnimationFrame(step);
+}
+function scheduleDelayLayout(){
+  if(!delayBadges.length||delayLayoutTimer||document.hidden) return;
+  delayLayoutTimer=setTimeout(()=>{delayLayoutTimer=0;placeDelayBadges();},80);
+}
+function findDelayBadgePosition(anchors,previous,width,height,bounds,occupied){
+  const fits=(anchor,dx,dy)=>{
+    const x=anchor.x+dx,y=anchor.y+dy;
+    const rect={left:x-width/2-5,right:x+width/2+5,top:y-height/2-5,bottom:y+height/2+5};
+    if(rect.left<bounds.left||rect.top<bounds.top||rect.right>bounds.right||rect.bottom>bounds.bottom) return null;
+    if(occupied.some(o=>rect.left<o.right&&rect.right>o.left&&rect.top<o.bottom&&rect.bottom>o.top)) return null;
+    return {index:anchor.index,dx,dy,x,y,anchor,rect};
+  };
+  if(previous){const same=fits(anchors[previous.index],previous.dx,previous.dy); if(same) return same;}
+  // Try the road first. Off-road positions stay close and get a short leader back to the affected stretch.
+  const up=Math.ceil(height/2)+30, side=Math.ceil(width/2)+30;
+  for(const [dx,dy] of [[0,0],[0,-up],[side,0],[-side,0],[0,up],[side,-up],[-side,-up],[side,up],[-side,up]]){
+    for(const anchor of anchors){const candidate=fits(anchor,dx,dy); if(candidate) return candidate;}
+  }
+  return null;
+}
+function placeDelayBadges(){
+  if(!delayBadges.length) return;
+  const container=map.getContainer(), frame=container.getBoundingClientRect();
+  const bounds={left:0,right:frame.width,top:0,bottom:Math.min(frame.bottom,$("sheet").getBoundingClientRect().top)-frame.top};
+  if(!frame.width||!frame.height) return;
+  const occupied=[];
+  for(const el of document.querySelectorAll("#map .bm, #map .stn, #map .stoplbl, #map .bustip, #top .chip")){
+    if(el.style.visibility==="hidden") continue;
+    const r=el.getBoundingClientRect();
+    if(r.width&&r.height) occupied.push({left:r.left-frame.left,right:r.right-frame.left,top:r.top-frame.top,bottom:r.bottom-frame.top});
+  }
+  // The badge list is ordered by delay. Earlier badges reserve their space before later ones are placed.
+  for(const badge of delayBadges){
+    const element=badge.marker.getElement(), label=element?.firstElementChild;
+    if(!label) continue;
+    const anchors=[.5,.4,.6,.25,.75,.1,.9].map((f,index)=>{
+      const latLng=pointAt(badge.a0+(badge.a1-badge.a0)*f), p=map.latLngToContainerPoint(latLng);
+      return {index,x:p.x,y:p.y,latLng};
+    });
+    const spot=findDelayBadgePosition(anchors,badge.position,label.offsetWidth,label.offsetHeight,bounds,occupied);
+    element.style.visibility=spot?"":"hidden";
+    if(!spot){badge.leader.setLatLngs([]); continue;}
+    const shifted=spot.dx!==0||spot.dy!==0;
+    const latLng=shifted?map.containerPointToLatLng([spot.x,spot.y]):spot.anchor.latLng;
+    badge.position=spot;
+    if(!badge.marker.getLatLng().equals(latLng)) badge.marker.setLatLng(latLng);
+    badge.leader.setLatLngs(shifted?[spot.anchor.latLng,latLng]:[]);
+    occupied.push(spot.rect);
+  }
 }
 function renderHot(){
   if(!HAVE_MAP) return; hotLayer.clearLayers();
+  delayBadges=[];
   const runs=trafficRuns();
   for(const r of runs){
     const d=trafficDelay(r.a0,r.a1,false);
@@ -2051,13 +2108,10 @@ function renderHot(){
   labeled.sort((a,b)=>b.delay.seconds-a.delay.seconds);
   for(const r of labeled.slice(0,2)){
     const d=r.delay, badge=trafficDelayLabel(d);
-    let position=(r.a0+r.a1)/2, clearance=-1;
-    for(let k=1;k<10;k++){
-      const a=r.a0+(r.a1-r.a0)*k/10, nearest=Math.min(...stops.map(s=>Math.abs(s.along-a)));
-      if(nearest>clearance){clearance=nearest;position=a;}
-    }
     const detail=`<b>${badge} estimated traffic delay</b><br>${esc(runName(r))}<br>${trafficDuration(d.current)} through ${(d.distance/1000).toFixed(1)} km of slowdown<br>${trafficDuration(d.reference)} vs ${delayBaseline(d)}`;
-    L.marker(pointAt(position),{pane:"warnPane",alt:`${badge} estimated traffic delay`,icon:L.divIcon({className:"",iconSize:[0,0],html:`<div class="hot${r.lv===2?" heavy":""}">${badge}</div>`})}).bindPopup(detail).addTo(hotLayer);
+    const leader=L.polyline([],{pane:"warnPane",color:LEVEL_COLOR[r.lv],weight:2,opacity:.85,interactive:false}).addTo(hotLayer);
+    const marker=L.marker(pointAt((r.a0+r.a1)/2),{pane:"warnPane",alt:`${badge} estimated traffic delay`,icon:L.divIcon({className:"",iconSize:[0,0],html:`<div class="hot${r.lv===2?" heavy":""}">${badge}</div>`})}).bindPopup(detail).addTo(hotLayer);
+    delayBadges.push({a0:r.a0,a1:r.a1,marker,leader,position:null});
   }
 }
 function renderMap(model){
@@ -2081,6 +2135,7 @@ function renderMap(model){
     if(sb){ const ag=Math.max(0,Math.round((Date.now()-tms(sb.r))/60000));
       L.circleMarker([sb.r.lat,sb.r.lon],{radius:4,weight:2,color:"#fff",fillColor:"#283593",fillOpacity:.7,opacity:1,interactive:true}).bindTooltip(`Last reported ${ag<1?"under a minute":ag+" min"} ago`).addTo(estLayer); } }
   tickEst(true);
+  placeDelayBadges();
 }
 function renderDiagram(model,preds){
   const el=$("diagram"); if(!stops.length){el.innerHTML="";return;}
