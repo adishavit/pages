@@ -347,7 +347,7 @@ setTimeout(function(){ if(window.__appStarted) return; var d=document.createElem
 <script>if(!window.L)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <script>
 "use strict";
-const VERSION="v244"; window.__appStarted=true;
+const VERSION="v245"; window.__appStarted=true;
 const PAGE_LOADED=Date.now();
 // ---------- debug log ----------
 const LOG=[];
@@ -1528,7 +1528,7 @@ function cellLevel(k){ // 0 green, 1 orange, 2 red, null = not enough data
   const reference=trafficReferencePace(prof,k);
   if(!Number.isFinite(reference)) return null;
   const r=reference/prof.pace[k];
-  return r>=0.85?0:r>=0.55?1:2;
+  return r>=0.75?0:r>=0.35?1:2;
 }
 // @end-route-model
 const LEVEL_COLOR=["#2e7d32","#f29900","#c62828"];
@@ -2046,9 +2046,11 @@ function renderHot(){
     const tip=`${esc(runName(r))} · ${Math.round(3.6*d.distance/d.current)} km/h · ${Math.round(3.6*d.distance/d.reference)} km/h baseline (${delayBaseline(d)})`;
     L.polyline(slice(r.a0,r.a1),{color:LEVEL_COLOR[r.lv],weight:5,opacity:1}).bindTooltip(tip).addTo(hotLayer);
   }
-  for(const r of trafficHotspots(runs)){
+  // Use the unrounded delay for eligibility. Small estimates are still available in the Traffic panel.
+  const labeled=trafficHotspots(runs).filter(r=>r.delay.seconds>=5*60);
+  labeled.sort((a,b)=>b.delay.seconds-a.delay.seconds);
+  for(const r of labeled.slice(0,2)){
     const d=r.delay, badge=trafficDelayLabel(d);
-    if(!badge) continue;
     let position=(r.a0+r.a1)/2, clearance=-1;
     for(let k=1;k<10;k++){
       const a=r.a0+(r.a1-r.a0)*k/10, nearest=Math.min(...stops.map(s=>Math.abs(s.along-a)));

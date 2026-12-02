@@ -13,9 +13,10 @@ try{
   run(`road=[[32,34],[32,34.011]];
     setRoute(road);
     stops=[{name:"First",along:0},{name:"Last",along:routeLen()}];
-    prof={C:100,n:6,pace:[.12,.12,.5,.1,.1,.04],plan:Array(6).fill(.048),conf:Array(6).fill(1),nv:[6,6,2,6,6,6],mt:[]};
+    prof={C:100,n:6,pace:[.12,.12,.5,.1,.1,.06],plan:Array(6).fill(.048),conf:Array(6).fill(1),nv:[6,6,2,6,6,6],mt:[]};
     probeState="ok"; probeAt=Date.now();`);
-  assert.equal(run("cellLevel(0)"),2,"30 km/h on a 75 km/h highway is heavy congestion");
+  assert.equal(run("cellLevel(0)"),1,"40% of baseline is slow");
+  assert.equal(run("cellLevel(5)"),0,"80% or more of baseline is green");
   assert.equal(run("cellLevel(2)"),null,"an unsupported cell has no color");
   assert.equal(run("trafficHotspots().length"),1,"a short gap does not split a jam into two badges");
   assert.ok(Math.abs(run("trafficHotspots()[0].delay.seconds")-24.8)<.001,"a gap contributes no delay");
@@ -40,8 +41,12 @@ try{
   run(`prof.pace[0]=prof.pace[1]=.6; renderTraffic(); renderHot();`);
   assert.match(run('$("traffic").textContent'),/\+2 min/);
   assert.match(run('$("traffic").textContent'),/bus free flow/);
-  assert.match(run("document.querySelector('.hot').textContent"),/\+2 min/);
-  assert.match(run("hotLayer.getLayers().find(layer=>layer.getPopup()).getPopup().getContent()"),/2 min estimated traffic delay/);
+  assert.equal(run("document.querySelectorAll('.hot').length"),0,"small delays do not get a map badge");
+  run(`prof.pace[0]=prof.pace[1]=1.56; renderHot();`);
+  assert.equal(run("document.querySelectorAll('.hot').length"),0,"an estimate below five minutes cannot round its way onto the map");
+  run(`prof.pace[0]=prof.pace[1]=1.7; renderHot();`);
+  assert.match(run("document.querySelector('.hot').textContent"),/\+5 min/);
+  assert.match(run("hotLayer.getLayers().find(layer=>layer.getPopup()).getPopup().getContent()"),/5 min estimated traffic delay/);
 
   run(`road=[[32.001,34],[32.001,34.011]]; setRoute(road);`);
   assert.equal(run("freeFlowPaces(prof,clock)[0]"),0,"a changed path cannot reuse the old cells' baselines");
@@ -57,7 +62,7 @@ try{
     setTracedRoad(merged.points,merged.paces); setRoute(road);
     prof.mapFlow=mapReferencePaces(Math.ceil(routeLen()/100),100);
     prof.freeFlow=null;
-    prof.pace[0]=.1; prof.plan[0]=.12;`);
+    prof.pace[0]=.12; prof.plan[0]=.12;`);
   assert.ok(Math.abs(run("trafficReferencePace(prof,0)")-3.6/96)<1e-8,"the first road cell uses Valhalla's modeled speed");
   assert.equal(run("prof.mapFlow[3]"),0,"the motorway ramp cannot borrow a mainline speed");
   assert.equal(run("prof.mapFlow[7]"),0,"city streets still use the bus timetable until GPS history is available");
@@ -66,5 +71,13 @@ try{
   run("prof.freeFlow=[.1];");
   assert.equal(run("cellLevel(0)"),0,"observed bus free flow takes priority over the map");
   assert.equal(run("trafficProfileData().mapFlow[0]"),run("prof.mapFlow[0]"));
+
+  run(`setRoute([[32,34],[32,34.03]]);
+    stops=[{name:"First",along:0},{name:"Last",along:routeLen()}];
+    const pace=[1.2,1.2,1.2,.1,.1,1.6,1.6,1.6,.1,.1,1.8,1.8,1.8];
+    prof={C:100,n:pace.length,pace,plan:pace.map(()=>.1),conf:pace.map(()=>1),nv:pace.map(()=>6)};
+    renderHot();`);
+  assert.equal(run("document.querySelectorAll('.hot').length"),2,"only the two largest qualifying delays get badges");
+  assert.equal(run("[...document.querySelectorAll('.hot')].map(n=>n.textContent).join(',')"),"+9 min,+8 min");
   console.log("Harness passed");
 }finally{dom.window.close();}
