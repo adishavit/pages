@@ -38,7 +38,8 @@ button{font:inherit;color:inherit;cursor:pointer}
 #swap:active{background:var(--card)}
 #lineChip .num{display:inline-block;background:var(--acc);color:#fff;border-radius:8px;padding:1px 8px;margin-right:6px;font-weight:700}
 .icon{width:44px;height:44px;padding:0;display:grid;place-items:center;font-size:17px;color:#3c4043}@media (prefers-color-scheme:dark){.icon{color:var(--fg)}}
-.icon.on{background:var(--acc);color:#fff}   /* location on: filled blue */
+#btnMe[data-state="browsing"]{color:var(--acc)}
+#btnMe[data-state="following"]{background:var(--acc);color:#fff}
 .leaflet-control-attribution{font-size:10px}
 /* bottom sheet */
 #sheet{position:absolute;z-index:1001;left:0;right:0;bottom:0;height:var(--h,310px);background:var(--bg);border-radius:26px 26px 0 0;box-shadow:var(--sheet-shadow);display:flex;flex-direction:column;transition:height .32s var(--ease-out);padding-bottom:env(safe-area-inset-bottom)}
@@ -333,6 +334,7 @@ details#diag{margin-top:16px;border-top:1px solid var(--line);padding-top:10px}
       <h3>Map style</h3>
       <select id="mapStyle" style="font:inherit;padding:8px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--fg);max-width:100%"></select>
       <label id="alignRow" style="display:none;gap:8px;align-items:center;margin-top:10px;font-size:14px"><input type="checkbox" id="alignFacing"> Line up facing stops (out-and-back loop lines)</label>
+      <button hidden id="stopLocation" class="chip">Turn off location</button>
       <h3>About</h3>
       <div class="mut" style="font-size:12px">Positions: <b>green</b> = live (~1 min old), <b>red</b> = recent (a few minutes old), <b>grey</b> = no recent update, dashed = estimate. Arrival times may come from the operator, traffic measurements, recent bus speed, or the timetable. Delays compare with today's timetable.</div>
       <details id="diag" hidden><summary>Diagnostics</summary>
@@ -360,7 +362,7 @@ setTimeout(function(){ if(window.__appStarted) return; var d=document.createElem
 <script>if(!window.L)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <script>
 "use strict";
-const VERSION="v254"; window.__appStarted=true;
+const VERSION="v255"; window.__appStarted=true;
 const PAGE_LOADED=Date.now();
 // ---------- debug log ----------
 const LOG=[];
@@ -925,7 +927,7 @@ function drawStops(){
     stopMarks.push({stop:s,dot,label,gap,priority:mine||dest?0:end?1:2});
   });
   stopMarks.sort((a,b)=>a.priority-b.priority);
-  if(!fitted&&stops.length){ fitRoute(); fitted=true; }   // after switching to another line the map glides from where it was to the new route, like the Whole route button
+  if(!fitted&&stops.length){ if(!meFollowing) fitRoute(); fitted=true; }   // after switching to another line the map glides from where it was to the new route, like the Whole route button
   drawChevrons();   // switched direction/line: keep the map exactly where it was
   scheduleMapLabelLayout();
 }
@@ -2653,7 +2655,7 @@ function selectBus(ref){ openPicker(false);
   SEL_BUS=ref; CARD_OPEN=true;
   const b=lastModel.find(x=>x.ref===SEL_BUS);
   toast(`Selected ${title.num}${b&&b.start!=null?" "+hm(b.start):""}`);
-  if(b&&HAVE_MAP) map.panTo(pointAt(busNowAlong(b)),{animate:true});
+  if(b&&HAVE_MAP){ browseMap(); map.panTo(pointAt(busNowAlong(b)),{animate:true}); }
   render(); }
 function renderBusCard(model){ const el=$("busCard"); if(!el) return;
   const b=SEL_BUS?model.find(x=>x.ref===SEL_BUS):null;
@@ -3071,6 +3073,7 @@ function lensMap(){
   if(!lensHi) lensHi=L.polyline(pts,{color:"#000",weight:12,opacity:.16,interactive:false,lineCap:"round"}).addTo(map); else lensHi.setLatLngs(pts);
   if(lensMapUser) return;   // the user took over the map: keep the outline, stop moving it
   const cz=map._getBoundsCenterZoom(L.latLngBounds(pts),{paddingTopLeft:L.point(30,80),paddingBottomRight:L.point(30,sheetH()+20)});
+  browseMap();
   lensMapGo(cz.center,Math.min(LENS_MAP_MAXZ,cz.zoom)); }
 function lensMapEnd(){
   if(lensHi){ lensHi.remove(); lensHi=null; }
@@ -3158,7 +3161,7 @@ $("lineChip").addEventListener("click",e=>{
 $("pickX").addEventListener("click",()=>openPicker(false));
 $("recent").addEventListener("click",e=>{const b=e.target.closest(".opt");if(b)switchTo(b.dataset.ref,b.dataset.line);});
 if(HAVE_MAP) map.on("click",()=>openPicker(false));
-$("btnFit").addEventListener("click",fitRoute);
+$("btnFit").addEventListener("click",()=>{ browseMap(); fitRoute(); });
 (function(){const cb=$("alignFacing"); cb.checked=ALIGN_FACING;
   cb.addEventListener("change",()=>{ ALIGN_FACING=cb.checked; store("alignFacing",ALIGN_FACING?null:"0"); render(); }); })();
 (function(){const sel=$("mapStyle"); sel.innerHTML=Object.entries(STYLES).map(([k,v])=>`<option value="${k}">${esc(v.name)}</option>`).join(""); sel.value=MAP_STYLE;
@@ -3171,26 +3174,70 @@ $("lineForm").addEventListener("submit",async e=>{e.preventDefault();const n=$("
 $("copyLog").addEventListener("click",()=>{const txt=$("ver").textContent+"\n"+LOG.join("\n");
   const sel=()=>{const r=document.createRange();r.selectNodeContents($("dbg"));const w=getSelection();w.removeAllRanges();w.addRange(r);toast("Selected: use Copy");};
   try{navigator.clipboard.writeText(txt).then(()=>toast("Log copied"),sel);}catch(_){sel();}});
-// my location (hidden until the page is served over HTTPS: browsers only give location to secure pages)
-if(!window.isSecureContext) $("btnMe").style.display="none";
-let meWatch=null, meCentered=false;
-// the on/off choice is remembered across reloads (localStorage "meOn"); a restored watch doesn't re-centre the map
+// A live location watch can keep updating the dot while the rider explores the map.
+const meButton=$("btnMe"), stopLocation=$("stopLocation");
+let meWatch=null, meFollowing=false, meDot=null, meAccuracy=null;
 const meSave=v=>{try{localStorage.setItem("meOn",v?"1":"0");}catch(_){}};
-function meStop(){const btn=$("btnMe");if(meWatch!==null)navigator.geolocation.clearWatch(meWatch);meWatch=null;ME=null;btn.classList.remove("on");HAVE_MAP&&meLayer.clearLayers();renderStrip(lastModel||[]);}
-function meStart(restored){
-  const btn=$("btnMe");
-  if(!window.isSecureContext){if(!restored)toast("Your location isn't available on this page");log("location blocked: not a secure context");return;}
-  if(!navigator.geolocation){if(!restored)toast("No location support");return;}
-  btn.classList.add("on");meCentered=!!restored;
-  meWatch=navigator.geolocation.watchPosition(p=>{const la=p.coords.latitude,lo=p.coords.longitude; ME={lat:la,lon:lo,acc:p.coords.accuracy}; renderStrip(lastModel||[]);
-    if(HAVE_MAP){meLayer.clearLayers();L.circle([la,lo],{radius:p.coords.accuracy,color:"#1a73e8",weight:1,fillOpacity:.1}).addTo(meLayer);
-      L.marker([la,lo],{icon:L.divIcon({className:"",iconSize:[16,16],iconAnchor:[8,8],html:'<div class="medot"></div>'})}).addTo(meLayer);
-      if(!meCentered){map.setView([la,lo],14);meCentered=true;}}
-    if(!myStop()&&stops.length){let n=stops[0],nd=Infinity;for(const s of stops){const d=dist(la,lo,s.lat,s.lon);if(d<nd){nd=d;n=s;}} if(nd<400) setMyStop(n.code);}
-  },e=>{toast("Location: "+e.message);if(e.code===1)meSave(false);btn.classList.remove("on");meWatch=null;ME=null;renderStrip(lastModel||[]);},{enableHighAccuracy:true,maximumAge:10000,timeout:30000});
+function syncLocationButton(){
+  const active=meWatch!==null;
+  meButton.dataset.state=!active?"off":meFollowing?"following":"browsing";
+  const label=!active?"Show my location":meFollowing?(ME?"Following my location":"Finding my location"):"Recenter on my location";
+  meButton.title=label;
+  meButton.setAttribute("aria-label",label);
+  stopLocation.hidden=!active;
 }
-$("btnMe").addEventListener("click",()=>{ if(meWatch!==null){meStop();meSave(false);} else {meSave(true);meStart(false);} });
-try{ if(localStorage.getItem("meOn")==="1") meStart(true); }catch(_){}
+function browseMap(){
+  if(meFollowing){ meFollowing=false; syncLocationButton(); }
+}
+function meStop(){
+  if(meWatch!==null) navigator.geolocation.clearWatch(meWatch);
+  meWatch=null; meFollowing=false; ME=null; meDot=null; meAccuracy=null;
+  if(HAVE_MAP) meLayer.clearLayers();
+  meSave(false); syncLocationButton(); renderStrip(lastModel||[]);
+}
+function meStart(restored){
+  meFollowing=!restored;
+  const watch=navigator.geolocation.watchPosition(p=>{
+    if(meWatch!==watch) return;
+    const {latitude:lat,longitude:lon,accuracy:acc}=p.coords, pos=[lat,lon];
+    const first=!ME;
+    ME={lat,lon,acc}; renderStrip(lastModel||[]);
+    if(HAVE_MAP){
+      if(!meDot){
+        meAccuracy=L.circle(pos,{radius:acc,color:"#1a73e8",weight:1,fillOpacity:.1}).addTo(meLayer);
+        meDot=L.marker(pos,{icon:L.divIcon({className:"",iconSize:[16,16],iconAnchor:[8,8],html:'<div class="medot"></div>'})}).addTo(meLayer);
+      }else{
+        meDot.setLatLng(pos); meAccuracy.setLatLng(pos).setRadius(acc);
+      }
+      if(meFollowing){
+        if(first&&!restored) map.setView(pos,Math.max(14,map.getZoom()));
+        else map.panTo(pos);
+      }
+    }
+    if(first) syncLocationButton();
+    if(!myStop()&&stops.length){let n=stops[0],nd=Infinity;for(const s of stops){const d=dist(lat,lon,s.lat,s.lon);if(d<nd){nd=d;n=s;}} if(nd<400) setMyStop(n.code);}
+  },e=>{
+    if(meWatch!==watch) return;
+    toast("Location: "+e.message);
+    if(e.code===1) meStop();
+  },{enableHighAccuracy:true,maximumAge:10000,timeout:30000});
+  meWatch=watch; meSave(true); syncLocationButton();
+}
+if(window.isSecureContext&&navigator.geolocation){
+  meButton.addEventListener("click",()=>{
+    if(lensMapTgt||lensMapSaved){ lensMapTgt=null; lensMapUser=true; if(HAVE_MAP) map.options.zoomSnap=.25; }
+    if(meWatch===null){ meStart(false); return; }
+    meFollowing=true; syncLocationButton();
+    if(ME&&HAVE_MAP) map.panTo([ME.lat,ME.lon]);
+  });
+  stopLocation.addEventListener("click",meStop);
+  if(HAVE_MAP){
+    map.on("dragstart boxzoomstart",browseMap);
+    map.getContainer().addEventListener("keydown",e=>{ if(e.key.startsWith("Arrow")) browseMap(); });
+  }
+  syncLocationButton();
+  try{ if(localStorage.getItem("meOn")==="1") meStart(true); }catch(_){}
+}else meButton.style.display="none";
 
 // ---------- start ----------
 setSheet(0);   // start minimal: most of the screen for the map
