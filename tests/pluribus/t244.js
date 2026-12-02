@@ -60,19 +60,46 @@ try{
     const label=delayBadges[0].marker.getElement().firstElementChild;
     Object.defineProperties(label,{offsetWidth:{value:70},offsetHeight:{value:24}});
     map.latLngToContainerPoint=()=>L.point(150,100);
+    const anchor=delayBadges[0].marker.getLatLng();
     placeDelayBadges();
     window.movedForBus=Boolean(delayBadges[0].position?.dx||delayBadges[0].position?.dy);
-    window.hasLeader=delayBadges[0].leader.getLatLngs().length===2;
+    window.fixedOffsetTip=label.dataset.tip==='bottom'&&label.style.getPropertyValue('--dy')==='-42px'&&delayBadges[0].marker.getLatLng().equals(anchor);
     bus.getBoundingClientRect=()=>rect(0,0,320,240);
     placeDelayBadges();
-    window.hiddenForBus=delayBadges[0].marker.getElement().style.visibility==='hidden'&&delayBadges[0].leader.getLatLngs().length===0;
+    window.hiddenForBus=delayBadges[0].marker.getElement().style.visibility==='hidden';
     bus.remove(); placeDelayBadges();
-    window.restoredWithoutBus=delayBadges[0].marker.getElement().style.visibility==='';
+    window.restoredWithoutBus=delayBadges[0].marker.getElement().style.visibility===''&&label.dataset.tip===''&&label.style.getPropertyValue('--dy')==='0px';
     map.latLngToContainerPoint=toPoint; frame.getBoundingClientRect=getFrame;
     $('sheet').getBoundingClientRect=getSheet;
   }`);
-  assert.equal(run("movedForBus && hasLeader"),true,"move the delay badge away from the bus and link it to the road");
-  assert.equal(run("hiddenForBus && restoredWithoutBus"),true,"hide badges that do not fit and restore them when there is room");
+  assert.equal(run("movedForBus && fixedOffsetTip"),true,"slide the bubble away and point the tip toward the anchored route");
+  assert.equal(run("hiddenForBus && restoredWithoutBus"),true,"restore a clear badge to the route without a tip");
+
+  run(`{
+    const getZoom=map.getZoom, pane=map.getPane('warnPane');
+    map.getZoom=()=>11.75; updateDelayBadgeVisibility();
+    window.overviewHidesDelays=pane.style.visibility==='hidden';
+    map.getZoom=()=>12; updateDelayBadgeVisibility();
+    window.detailShowsDelays=pane.style.visibility==='';
+    map.fire('zoomstart');
+    window.zoomHidesDelays=pane.style.visibility==='hidden';
+    map.fire('zoomend'); updateDelayBadgeVisibility();
+    window.zoomRestoresDelays=pane.style.visibility==='';
+    map.getZoom=getZoom;
+  }`);
+  assert.equal(run("overviewHidesDelays && detailShowsDelays"),true,"overview zoom hides the delay badges");
+  assert.equal(run("zoomHidesDelays && zoomRestoresDelays"),true,"hide the pane immediately during zoom and restore on settle");
+
+  run(`{
+    const previous=prof;
+    const pace=[.2,.2,.4,.2,1.9,.8,.2,.2];
+    prof={C:100,n:pace.length,pace,plan:pace.map(()=>.1),conf:pace.map(()=>1),nv:pace.map(()=>6)};
+    renderHot();
+    prof=previous;
+  }`);
+  assert.equal(run("delayBadges[0].a0"),400,"skip the weaker red patch");
+  assert.equal(run("delayBadges[0].a1"),600,"try positions in the strongest red stretch first");
+  assert.equal(run("Math.round(delayBadges[0].center)"),478,"pull the preferred position toward the slowest cells");
 
   run(`road=[[32.001,34],[32.001,34.011]]; setRoute(road);`);
   assert.equal(run("freeFlowPaces(prof,clock)[0]"),0,"a changed path cannot reuse the old cells' baselines");
