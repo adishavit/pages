@@ -237,13 +237,16 @@ details#diag{margin-top:16px;border-top:1px solid var(--line);padding-top:10px}
 .srow.dest .dot{background:#64b5f6;border-color:#0d47a1;width:20px;height:20px;left:16px}.srow.dest .nm{font-weight:700}
 .far .stoplbl.n{display:none}
 .hot{--bubble:#794600;position:absolute;transform:translate(calc(-50% + var(--dx,0px)),calc(-50% + var(--dy,0px)));transition:transform .18s var(--ease-out);padding:4px 8px;border-radius:999px;background:var(--bubble);color:#fff;font:700 12px BusUI,system-ui,sans-serif;white-space:nowrap;box-shadow:0 1px 5px #0006}
+.leaflet-warn-pane{transition:opacity .12s ease-out,visibility 0s}
+.leaflet-warn-pane.delay-overview{opacity:0;visibility:hidden;transition-delay:0s,.12s}
+.leaflet-warn-pane.delay-overview .leaflet-interactive{pointer-events:none}
 .hot.heavy{--bubble:#a51e24}
 .hot[data-tip]:not([data-tip=""])::after{content:"";position:absolute;width:8px;height:8px;background:var(--bubble);transform:rotate(45deg);pointer-events:none}
 .hot[data-tip="top"]::after,.hot[data-tip="bottom"]::after{left:calc(50% - 4px)}
 .hot[data-tip="top"]::after{top:-4px}.hot[data-tip="bottom"]::after{bottom:-4px}
 .hot[data-tip="left"]::after,.hot[data-tip="right"]::after{top:calc(50% - 4px)}
 .hot[data-tip="left"]::after{left:-4px}.hot[data-tip="right"]::after{right:-4px}
-@media(prefers-reduced-motion:reduce){.hot{transition:none}}
+@media(prefers-reduced-motion:reduce){.hot,.leaflet-warn-pane.delay-overview,.leaflet-warn-pane{transition:none}}
 .seg{position:absolute;left:24px;width:4px;top:50%;height:100%;z-index:1;opacity:.95}
 .smedot{position:absolute;width:12px;height:12px;margin:-6px 0 0 -6px;box-sizing:border-box;border-radius:50%;background:#1a73e8;border:2px solid #fff;box-shadow:0 0 3px #000;z-index:6;pointer-events:none}
 /* "you are here" pulse: a ring that grows and fades, like map apps (off for reduced motion) */
@@ -353,7 +356,7 @@ setTimeout(function(){ if(window.__appStarted) return; var d=document.createElem
 <script>if(!window.L)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <script>
 "use strict";
-const VERSION="v247"; window.__appStarted=true;
+const VERSION="v248"; window.__appStarted=true;
 const PAGE_LOADED=Date.now();
 // ---------- debug log ----------
 const LOG=[];
@@ -803,8 +806,10 @@ if(HAVE_MAP){
   { const cp=map.createPane("chevPane"); cp.style.zIndex=445; cp.style.pointerEvents="none"; }   // direction chevrons: above lines, below stations   // stations above the route and congestion lines, below bus markers
   stopLayer=L.layerGroup().addTo(map); hotLayer=L.layerGroup().addTo(map); trailLayer=L.layerGroup().addTo(map); estLayer=L.layerGroup().addTo(map); meLayer=L.layerGroup().addTo(map);
   map.on("move resize",scheduleDelayLayout);
-  map.on("zoomstart",()=>{delayZooming=true;updateDelayBadgeVisibility();});
-  map.on("zoomend",()=>{delayZooming=false;requestAnimationFrame(updateDelayBadgeVisibility);});
+  map.on("zoomstart",()=>{delayZooming=true;});
+  // Leaflet moves the existing markers with the route. Recheck collisions after the other
+  // zoomend handlers update the station and bus labels, before the browser paints.
+  map.on("zoomend",()=>{delayZooming=false;queueMicrotask(updateDelayBadgeVisibility);});
   updateDelayBadgeVisibility();
   const zc=()=>{ map.getContainer().classList.toggle("far",map.getZoom()<12); map.getContainer().classList.toggle("near",map.getZoom()>=16); }; map.on("zoomend",zc); zc(); { let chevT=0; map.on("zoomend moveend",()=>{ clearTimeout(chevT); chevT=setTimeout(drawChevrons,150); }); }   // after the map settles
 
@@ -2059,9 +2064,10 @@ function scheduleDelayLayout(){
   delayLayoutTimer=setTimeout(()=>{delayLayoutTimer=0;updateDelayBadgeVisibility();},80);
 }
 function updateDelayBadgeVisibility(){
-  const visible=!delayZooming&&map.getZoom()>=MIN_DELAY_ZOOM;
+  if(delayZooming) return;
+  const visible=map.getZoom()>=MIN_DELAY_ZOOM;
   if(visible) placeDelayBadges();
-  map.getPane("warnPane").style.visibility=visible?"":"hidden";
+  map.getPane("warnPane").classList.toggle("delay-overview",!visible);
 }
 function findDelayBadgePosition(anchors,previous,width,height,bounds,occupied){
   const fits=(anchor,dx=0,dy=0,tip="")=>{

@@ -9,7 +9,7 @@ const dom=new JSDOM(html,{url:"https://example.org/?line=484&ref=19095",runScrip
     w.SVGSVGElement.prototype.createSVGRect=()=>({});
   }});
 const run=code=>dom.window.eval(code);
-try{
+(async()=>{try{
   run(`road=[[32,34],[32,34.011]];
     setRoute(road);
     stops=[{name:"First",along:0},{name:"Last",along:routeLen()}];
@@ -75,20 +75,26 @@ try{
   assert.equal(run("movedForBus && fixedOffsetTip"),true,"slide the bubble away and point the tip toward the anchored route");
   assert.equal(run("hiddenForBus && restoredWithoutBus"),true,"restore a clear badge to the route without a tip");
 
-  run(`{
-    const getZoom=map.getZoom, pane=map.getPane('warnPane');
-    map.getZoom=()=>11.75; updateDelayBadgeVisibility();
-    window.overviewHidesDelays=pane.style.visibility==='hidden';
-    map.getZoom=()=>12; updateDelayBadgeVisibility();
-    window.detailShowsDelays=pane.style.visibility==='';
-    map.fire('zoomstart');
-    window.zoomHidesDelays=pane.style.visibility==='hidden';
-    map.fire('zoomend'); updateDelayBadgeVisibility();
-    window.zoomRestoresDelays=pane.style.visibility==='';
-    map.getZoom=getZoom;
-  }`);
-  assert.equal(run("overviewHidesDelays && detailShowsDelays"),true,"overview zoom hides the delay badges");
-  assert.equal(run("zoomHidesDelays && zoomRestoresDelays"),true,"hide the pane immediately during zoom and restore on settle");
+  run(`window.realZoom=map.getZoom;
+    window.overview=()=>map.getPane('warnPane').classList.contains('delay-overview');
+    window.originalBadge=delayBadges[0].marker.getElement();
+    map.getZoom=()=>11.75; updateDelayBadgeVisibility();`);
+  assert.equal(run("overview()"),true,"overview zoom hides the delay badges");
+  run(`map.getZoom=()=>12; updateDelayBadgeVisibility(); map.fire('zoomstart');
+    map.getZoom=()=>13; updateDelayBadgeVisibility();`);
+  assert.equal(run("overview()"),false,"zooming between detail levels leaves the badge visible");
+  run("map.fire('zoomend')");
+  await Promise.resolve();
+  assert.equal(run("!overview() && originalBadge===delayBadges[0].marker.getElement()"),true,"zoom retains the same badge element");
+  run("map.fire('zoomstart'); map.getZoom=()=>11.75; updateDelayBadgeVisibility();");
+  assert.equal(run("overview()"),false,"keep the previous visibility while a pinch can still reverse");
+  run("map.fire('zoomend')");
+  await Promise.resolve();
+  assert.equal(run("overview()"),true,"settling below the cutoff hides the pane before the next frame");
+  run("map.fire('zoomstart'); map.getZoom=()=>12; map.fire('zoomend');");
+  await Promise.resolve();
+  assert.equal(run("overview()"),false,"settling at the cutoff reveals the pane before the next frame");
+  run("map.getZoom=realZoom");
 
   run(`{
     const previous=prof;
@@ -133,4 +139,4 @@ try{
   assert.equal(run("document.querySelectorAll('.hot').length"),2,"only the two largest qualifying delays get badges");
   assert.equal(run("[...document.querySelectorAll('.hot')].map(n=>n.textContent).join(',')"),"+9 min,+8 min");
   console.log("Harness passed");
-}finally{dom.window.close();}
+}finally{dom.window.close();}})().catch(error=>{console.error(error);process.exitCode=1;});
