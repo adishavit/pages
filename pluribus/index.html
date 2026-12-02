@@ -360,7 +360,7 @@ setTimeout(function(){ if(window.__appStarted) return; var d=document.createElem
 <script>if(!window.L)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <script>
 "use strict";
-const VERSION="v252"; window.__appStarted=true;
+const VERSION="v253"; window.__appStarted=true;
 const PAGE_LOADED=Date.now();
 // ---------- debug log ----------
 const LOG=[];
@@ -771,10 +771,29 @@ function goTime(along,fixT,start,stale){ const now=Date.now();
   if(now<s) return s;                                        // before its departure time: waits
   return now-fixT<3*60000?now:Math.max(fixT,s);              // late but still reported there: leaves now; reports stopped: left on time
 }
-const goT=b=>goTime(b.along,tms(b.r),b.start,b.stale);
+// Not departed yet: the operator's feed still names the first stop as the bus's next stop (Stride: distance_from_journey_start
+// is 0). Late buses are then either waiting at the first stop or still driving there (from the depot or a previous trip),
+// so the bus is not moved along the route; it is expected to leave after the typical wait measured for what we see.
+// Waits (min after the fix, late trips, raw feed 26-28 Nov, 96 directions): at the first stop 3; driving in, by distance
+// to it, <400 m 4, <1.5 km 5, <4 km 10, farther 22. The flag is on 99% of the time at the first stop before departure,
+// 86% while driving in, 2.7% after departure; it clears ~1.4 min after the bus leaves.
+const ND_AT_MIN=3, ND_IN=[[400,4],[1500,5],[4000,10],[Infinity,22]];
+function notDeparted(fx,r,start){
+  if(!stops.length) return null;
+  const sf=[...fx].reverse().find(f=>!f.live);
+  // still driving in although the flag is off: its fixes go backward along the route (e.g. it passed the line's road on its
+  // way to the start and is now coming back to it), so it has not started the trip
+  const trip=f=>f.siri_ride__scheduled_start_time, back=r._sn&&sf&&fx.some(f=>f!==r&&f._sn&&trip(f)===trip(sf)&&tms(f)<tms(r)&&f._sn.along>r._sn.along+300);
+  if(!sf||(sf.distance_from_journey_start!==0&&!back)) return null;
+  const s1=stops[0], d=dist(r.lat,r.lon,s1.lat,s1.lon);
+  if(r.live&&d>150&&tms(r)>tms(sf)) return null;            // a newer live position away from the first stop: going by that
+  if(d>150&&fx.some(f=>f!==r&&tms(f)<tms(r)&&dist(f.lat,f.lon,s1.lat,s1.lon)<=150)) return null;   // was at the first stop, now away from it: it left (the flag clears ~1.4 min late)
+  const wait=d<=150?ND_AT_MIN:ND_IN.find(([m])=>d<m)[1];
+  return {at:d<=150,d,depT:Math.max(start??-Infinity,tms(r)+wait*60000)};
+}
+const goT=b=>b.nd?Math.max(b.nd.depT,Date.now()):goTime(b.along,tms(b.r),b.start,b.stale);
 // @end-route-model
-function estAlongNow(e){ const age=Math.max(0,(Date.now()-goTime(e.along,e.fixT,e.start,false))/1000);
-  return projectedAlong(e.along,e.sp,age); }   // congestion-aware when bus speeds exist
+const estAlongNow=e=>busNowAlong(e.b);   // congestion-aware when bus speeds exist
 function tickEst(jump){
   if(!HAVE_MAP||document.hidden) return;
   for(const[,e]of busMarkers){ if(e.along==null) continue;
@@ -1967,17 +1986,17 @@ function buildModel(){
     const fx=all.filter(f=>tms(r)-tms(f)<=KEEP_MIN*60000);
     const behind=((r.live?newestMs:(strideNewestMs??newestMs))-tms(r))/60000;
     const silentMin=(now-tms(r))/60000, snEnd=routePts.length>1?r._sn.along:0;
-    if(silentMin>3&&routePts.length>1&&tripDone(snEnd,tms(r))) continue;   // reached the terminus: trip finished
+    const start=startOf(ref), nd=notDeparted(fx,r,start);
+    if(!nd&&silentMin>3&&routePts.length>1&&tripDone(snEnd,tms(r))) continue;   // reached the terminus: trip finished
     const stale=behind>STALE_MIN||silentMin>15;
-    const sn=routePts.length>1?r._sn:{along:0,d:0};
-    if(routePts.length>1&&sn.d>OFF_ROUTE_M&&ref!==SEL_BUS) continue;   // not on this route (depot run, other variant, parked off the road): no tag, no ETA
-    const start=startOf(ref);
+    const sn=routePts.length<2?{along:0,d:0}:nd&&!nd.at?{along:stops[0].along,d:nd.d}:r._sn;   // driving in: counted from the first stop
+    if(!nd&&routePts.length>1&&sn.d>OFF_ROUTE_M&&ref!==SEL_BUS) continue;   // not on this route (depot run, other variant, parked off the road): no tag, no ETA
     const sp=recentTripSpeed(fx,start);
     // heading: from movement, else reported bearing
     let brg=null; const prev=[...fx].reverse().find(f=>f!==r&&dist(f.lat,f.lon,r.lat,r.lon)>30);
     if(prev) brg=brgOf(prev,r);
     else if(Number.isFinite(r.bearing)&&r.bearing>0) brg=r.bearing;
-    const ageS=Math.max(0,(now-tms(r))/1000), moveS=Math.max(0,(now-goTime(sn.along,tms(r),start,stale))/1000);
+    const ageS=Math.max(0,(now-tms(r))/1000), moveS=Math.max(0,(now-goT({nd,along:sn.along,r,start,stale}))/1000);
     const estAlong=stale?sn.along:projectedAlong(sn.along,sp,moveS);   // traffic model if we have bus speeds
     const etas=upcomingEtas(ref).filter(u=>!Number.isFinite(u.s.along)||u.s.along>=sn.along-150);   // drop stops already passed
     let delay=null, delaySrc="";
@@ -1986,7 +2005,7 @@ function buildModel(){
       if(e&&so!=null){delay=(e.eta-(start+so*1000))/60000;delaySrc="ETA";}
       else{const o=offAtAlong(sn.along); if(o!=null&&sn.d<500){delay=(tms(r)-(start+o*1000))/60000;delaySrc="position";}}
     }
-    out.push({ref,fx,r,stale,behind,live:!!r.live,along:sn.along,off:sn.d,sp,brg,ageS,estAlong,start,etas,delay,delaySrc});
+    out.push({ref,fx,r,stale,behind,live:!!r.live,along:sn.along,off:sn.d,sp,brg,ageS,estAlong,start,etas,delay,delaySrc,nd});
   }
   // a grey (stale) bus that a later-departing, up-to-date bus has already overtaken is gone (finished, or stopped
   // reporting): drop it. Recomputed every time, so if it reports again it comes back.
@@ -2034,6 +2053,7 @@ function myStopPredictions(model){
   const now=Date.now(), preds=[], seen=new Set();
   const pos=new Map(model.map(b=>[b.ref,b]));
   for(const b of model){                                      // buses with a position: congestion model, else best-ranked method
+    if(!b.stale&&b.nd&&s===stops[0]){ preds.push({t:goT(b),src:"dep",ref:b.ref}); seen.add(b.ref); continue; }   // not left the first stop yet
     if(b.stale||b.along>s.along-30) continue;                 // not past my stop as of its last fix
     const prediction=rankedPrediction(b,s); if(!prediction) continue;
     preds.push({...prediction,ref:b.ref}); seen.add(b.ref);
@@ -2208,7 +2228,7 @@ function renderMap(model){
     if(!e){ const ref=b.ref; e={m:new SmoothMarker([b.r.lat,b.r.lon],{icon:busIcon(b),zIndexOffset:1000}).addTo(map)};busMarkers.set(b.ref,e);
       e.m.on("click",ev=>{ L.DomEvent.stopPropagation(ev); selectBus(ref); }); }
     else e.m.setIcon(busIcon(b));
-    Object.assign(e,{along:b.along,fixT:tms(b.r),sp:b.sp,start:b.start,stale:b.stale,fix:[b.r.lat,b.r.lon]});
+    Object.assign(e,{b,along:b.along,fixT:tms(b.r),sp:b.sp,start:b.start,stale:b.stale,fix:[b.r.lat,b.r.lon]});
     const tip=busTipHtml(b); if(e.m.getTooltip()) e.m.setTooltipContent(tip); else e.m.bindTooltip(tip,{className:"bustip"});
   }
   for(const[ref,e]of busMarkers) if(!keep.has(ref)){e.m.remove();busMarkers.delete(ref);}
