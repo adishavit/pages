@@ -76,7 +76,7 @@ const w=dom.window, run=c=>w.eval(c);
   await run("refresh()");
   assert.equal(run("liveReads"),1,"reuse the operator result across successive snapshots");
   assert.equal(run("buildModel().some(b=>b.ref==='incoming'&&b.live&&rankedPrediction(b,myStop())?.src==='ETA')"),true);
-  run("positionAge=60000; stationFallback=null");
+  run("positionAge=60000; stationFallback.clear()");
   await run("refresh()");
   assert.equal(run("liveReads"),1,"fresh GPS data does not incur an extra request");
   run("clearTimeout(timer); MY_STOP=''");

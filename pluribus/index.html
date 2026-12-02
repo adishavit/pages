@@ -360,7 +360,7 @@ setTimeout(function(){ if(window.__appStarted) return; var d=document.createElem
 <script>if(!window.L)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <script>
 "use strict";
-const VERSION="v253"; window.__appStarted=true;
+const VERSION="v254"; window.__appStarted=true;
 const PAGE_LOADED=Date.now();
 // ---------- debug log ----------
 const LOG=[];
@@ -1180,13 +1180,14 @@ function applySnapshot(data){
      !Array.isArray(data.rows) || !Array.isArray(data.arrivals) || !Array.isArray(data.road) || data.road.length<2 || !Array.isArray(data.live))
     throw Error("Invalid or expired route snapshot");
   if(sharedRoute && sharedRoute.ref===data.ref && (sharedRoute.asOf>data.asOf || sharedRoute.id===data.id)) return;   // older, or already shown
-  const byBus=new Map(data.arrivals.map(([bus,entries])=>[bus,new Map(entries)]));
+  const keep=data.stage==="buses"&&!data.arrivals.length&&sharedRoute?.ref===data.ref;   // first stage after a rebuild (e.g. a deploy)
+  const byBus=keep?sharedRoute.byBus:new Map(data.arrivals.map(([bus,entries])=>[bus,new Map(entries)]));
   const visits=new Map(data.live.map(([bus,entries])=>[bus,new Map(entries)]));
   for(const m of [vehicles,rideStart,vehTrip,identityTime,liveEta]) m.clear();
   newestMs=null; strideNewestMs=null;
   merge(data.rows);
   for(const [bus,entries] of visits) liveEta.set(bus,entries);
-  sharedRoute={ref:data.ref,asOf:data.asOf,id:data.id,byBus,road:data.road};
+  sharedRoute={ref:data.ref,asOf:data.asOf,id:data.id,byBus,road:data.road,newest:data.newestObservation??null};
   const shown=prof, shownLen=routeLen();
   setTracedRoad(data.road,data.roadPaces);
   drawStops();   // a different road rebuilds the traffic boxes, which clears the congestion
@@ -1216,11 +1217,17 @@ async function fetchStride(){
 // Live: ONE stop per refresh (curlbus rate-limits); my stop every other turn, then terminus and stops spread along the route.
 // The live feed only reports buses APPROACHING the stop asked about. So: every other turn my stop; the other turns
 // the stop just ahead of each bus on the road, in rotation (fixed spread of stops until any bus is known).
+// the stop just ahead of each bus on the road, the selected bus (the one I watch or ride) first
+function liveAhead(){
+  // ahead of where it is drawn: a bus behind its drawn place still approaches that stop (the feed lists the upcoming buses)
+  const next=b=>{ const a=busNowAlong(b), s=stops.find(x=>x.along>a+150)??(b.along<stops[stops.length-1].along-150?stops[stops.length-1]:null); return s?s.code:null; };
+  const bs=lastModel.filter(b=>!b.stale&&b.off<300).sort((a,b)=>(b.ref===SEL_BUS)-(a.ref===SEL_BUS));
+  return [...new Set(bs.map(next).filter(Boolean))];
+}
 function liveStopCode(){
   const n=stops.length; if(!n) return null;
   const spread=[n-1,Math.round(n*0.65),Math.round(n*0.35)].map(i=>stops[Math.min(n-1,Math.max(0,i))].code);
-  const ahead=[...new Set(lastModel.filter(b=>!b.stale&&b.off<300).map(b=>{ const a=busNowAlong(b), s=stops.find(x=>x.along>a+150); return s?s.code:null; }).filter(Boolean))];
-  const others=ahead.length?ahead:spread, turn=liveTurn++;
+  const ahead=liveAhead(), others=ahead.length?ahead:spread, turn=liveTurn++;
   if(MY_STOP&&turn%2===0) return MY_STOP;
   return others[Math.floor(turn/2)%others.length];
 }
@@ -1841,7 +1848,7 @@ function rankedPrediction(b,s){
       const visit=b.etas.find(u=>u.code===s.code);
       if(visit) return {src:"ETA",t:Math.max(Date.now(),visit.eta)};
     }
-    return sharedRoute.byBus.get(b.ref)?.get(s.code) ?? null;
+    if(!(b.live&&tms(b.r)>(sharedRoute.newest??Infinity)+120000)) return sharedRoute.byBus.get(b.ref)?.get(s.code) ?? null;
   }
   const predictions=methodPreds(b,s);
   const src=methodRank(predictions)[0];
@@ -2850,16 +2857,26 @@ function pollInterval(){
   return iv;
 }
 function schedule(ms){clearTimeout(timer);nextAt=Date.now()+ms;timer=setTimeout(refresh,ms);}
-let stationFallback=null;
-async function supplementSnapshotAtStop(code){
-  const key=DIR_GEN+"/"+code, g=DIR_GEN;
-  let entry=stationFallback;
-  if(entry?.key!==key||Date.now()-entry.at>=REFRESH_MS){
-    entry={key,at:Date.now(),rows:null,arrivals:new Map()};
-    stationFallback=entry;
+// The live feed answers per stop and only for buses approaching it: at most one stop per refresh. The answers of the
+// last few minutes are kept, so every new snapshot (which replaces the positions) gets them back.
+const stationFallback=new Map();
+async function supplementSnapshotLive(){
+  const g=DIR_GEN;
+  for(const [k,x] of stationFallback) if(x.gen!==g||Date.now()-x.at>STALE_MIN*60000) stationFallback.delete(k);
+  // the stop read longest ago among: my stop, the stop ahead of the selected bus, of the other buses (ties in that order),
+  // unless it was read within the last minute
+  const age=c=>Date.now()-(stationFallback.get(c)?.at??-Infinity);
+  const code=[...new Set([MY_STOP,...liveAhead()].filter(Boolean))].reduce((x,c)=>x==null||age(c)>age(x)?c:x,null);
+  if(code&&age(code)>=REFRESH_MS){
+    const entry={gen:g,at:Date.now(),rows:null,arrivals:new Map()};
     entry.rows=await fetchLive(code,entry.arrivals);
+    if(entry.rows) stationFallback.set(code,entry);
   }
-  if(genStale(g)||myStop()?.code!==code||!entry.rows) return;
+  if(genStale(g)) return;
+  for(const x of stationFallback.values()) supplementWith(x);
+  liveState="ok";
+}
+function supplementWith(entry){
   merge(entry.rows.filter(row=>Date.now()-tms(row)<=STALE_MIN*60000));
   for(const [ref,visits] of entry.arrivals){
     if(!liveEta.has(ref)) liveEta.set(ref,new Map());
@@ -2867,7 +2884,6 @@ async function supplementSnapshotAtStop(code){
     for(const [stop,visit] of visits)
       if(visit.seen>(current.get(stop)?.seen??0)) current.set(stop,{...visit,stopFallback:true});
   }
-  liveState="ok";
 }
 async function refresh(){
   if(switching) return;
@@ -2892,11 +2908,10 @@ async function refresh(){
         if(refresh.lastId!==snap.id){ refresh.lastId=snap.id; refresh.sameSince=Date.now(); refresh.sameN=0; } else refresh.sameN++;
         const seen=Date.now()-refresh.sameSince>60000;
         applySnapshot(snap);
-        const boarding=myStop();
-        // A newly generated snapshot can contain old GPS data. Use the cached operator stop feed in that case.
-        if(boarding&&Date.now()-(snap.newestObservation??0)>STALE_MIN*60000){
+        // A newly generated snapshot can contain old GPS data (Stride minutes behind): add the live feed's positions
+        if(Date.now()-(snap.newestObservation??0)>STALE_MIN*60000){
           render();
-          await supplementSnapshotAtStop(boarding.code);
+          await supplementSnapshotLive();
           if(genStale(g)) return;
         }
         detectPasses(); log(`shared snapshot ${snap.id} (${snap.stage||"full"})`);
