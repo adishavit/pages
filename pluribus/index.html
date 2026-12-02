@@ -573,7 +573,7 @@ async function loadLine(requestedRef=REF){
     // directions from another day (today's not published yet): after midnight yesterday's trips are the current ones;
     // otherwise take the same weekday's trips, shifted to today
     if(d!==today&&!overnight) trips=[];
-    if(!trips.length && (d===today||!overnight)){
+    if(!trips.length){   // also overnight when yesterday has no times (Stride, 3 Dec 00:55: none for 2 Dec)
       for(const k of [7,14]){ const dd=dayIL(-k);
         const older=(await getPages("routes-"+dd,routesUrl(dd))).find(r=>r.line_ref===candidate.line_ref); if(!older) continue;
         const sh=t=>t?new Date(Date.parse(t)+k*86400000).toISOString():t;

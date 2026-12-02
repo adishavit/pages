@@ -42,5 +42,14 @@ const w=dom.window, run=c=>w.eval(c);
   assert.equal(await run("loadLine(19095)"),true,"loads from yesterday's directions");
   assert.equal(run("rides[0].start_time"),"2026-12-03T09:00:00.000Z","the same weekday's trip, shifted to today");
   run("window.Date=RealDate; clearTimeout(lineRetryT);");
+  // overnight (00:55, 3 Dec, as Stride was): no routes for today, yesterday's trips have no times: the same weekday a
+  // week back, shifted (before, the line failed with "No published departure times" until morning)
+  run(`window.Date=class extends RealDate{ constructor(...a){super(...(a.length?a:["2026-12-02T22:55:00Z"]));} static now(){return RealDate.parse("2026-12-02T22:55:00Z");} };
+    getPages=async label=>label==="routes-2026-12-02"?[{id:2,line_ref:19095}]:label==="routes-2026-11-26"?[{id:7,line_ref:19095}]:
+      label==="rides"?[]:label==="rides-2026-11-26"?[{id:9,start_time:"2026-11-26T22:30:00Z"}]:
+      label==="stops"?[0,1].map(i=>({stop_sequence:i+1,gtfs_stop__code:2454+i,gtfs_stop__lat:32+i*.01,gtfs_stop__lon:35,arrival_time:new Date(100000*i).toISOString()})):[];`);
+  assert.equal(await run("loadLine(19095)"),true,"overnight without yesterday's times: "+run("LINE_FAIL"));
+  assert.equal(run("rides[0].start_time"),"2026-12-03T22:30:00.000Z");
+  run("window.Date=RealDate; clearTimeout(lineRetryT);");
   console.log("Harness passed");
 }catch(e){ console.error(e); process.exitCode=1; } finally { w.close(); } })();
