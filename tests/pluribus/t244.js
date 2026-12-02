@@ -51,7 +51,8 @@ const run=code=>dom.window.eval(code);
   run(`{
     const rect=(left,top,right,bottom)=>({left,top,right,bottom,width:right-left,height:bottom-top});
     const frame=map.getContainer();
-    const toPoint=map.latLngToContainerPoint, getFrame=frame.getBoundingClientRect;
+    const toPoint=map.latLngToContainerPoint, getFrame=frame.getBoundingClientRect, getZoom=map.getZoom;
+    map.getZoom=()=>14;
     const getSheet=$('sheet').getBoundingClientRect;
     const bus=document.createElement('div'); bus.className='bm'; frame.appendChild(bus);
     bus.getBoundingClientRect=()=>rect(134,80,166,120);
@@ -61,32 +62,46 @@ const run=code=>dom.window.eval(code);
     Object.defineProperties(label,{offsetWidth:{value:70},offsetHeight:{value:24}});
     map.latLngToContainerPoint=()=>L.point(150,100);
     const anchor=delayBadges[0].marker.getLatLng();
-    placeDelayBadges();
+    layoutMapLabels();
     window.movedForBus=Boolean(delayBadges[0].position?.dx||delayBadges[0].position?.dy);
     window.fixedOffsetTip=label.dataset.tip==='bottom'&&label.style.getPropertyValue('--dy')==='-42px'&&delayBadges[0].marker.getLatLng().equals(anchor);
     bus.getBoundingClientRect=()=>rect(0,0,320,240);
-    placeDelayBadges();
+    layoutMapLabels();
     window.hiddenForBus=delayBadges[0].marker.getElement().style.visibility==='hidden';
-    bus.remove(); placeDelayBadges();
+    bus.remove(); layoutMapLabels();
     window.restoredWithoutBus=delayBadges[0].marker.getElement().style.visibility===''&&label.dataset.tip===''&&label.style.getPropertyValue('--dy')==='0px';
-    map.latLngToContainerPoint=toPoint; frame.getBoundingClientRect=getFrame;
+    map.latLngToContainerPoint=toPoint; frame.getBoundingClientRect=getFrame; map.getZoom=getZoom;
     $('sheet').getBoundingClientRect=getSheet;
   }`);
   assert.equal(run("movedForBus && fixedOffsetTip"),true,"slide the bubble away and point the tip toward the anchored route");
   assert.equal(run("hiddenForBus && restoredWithoutBus"),true,"restore a clear badge to the route without a tip");
 
+  run(`{
+    const station=(x,y)=>({gap:15,rect:{left:x-9,right:x+9,top:y-9,bottom:y+9},
+      label:{offsetWidth:65,offsetHeight:16,dataset:{}}});
+    const first=station(110,60), close=station(110,62), isolated=station(130,120);
+    const occupied=[{left:124,right:165,top:46,bottom:74}];
+    placeStopLabels([first,close,isolated],{left:0,right:280,top:0,bottom:180},occupied);
+    window.stopLabelSides=[first.label.dataset.side,close.label.dataset.side,isolated.label.dataset.side];
+    placeStopLabels([first],{left:0,right:280,top:0,bottom:180},[]);
+    window.stopLabelReturnsRight=first.label.dataset.side==="right";
+  }`);
+  assert.deepEqual([...run("stopLabelSides")],["left",undefined,"right"],
+    "move a name clear of a bus, omit a blocked neighbor, and show the isolated station independently of the strip");
+  assert.equal(run("stopLabelReturnsRight"),true,"return to the default right side once it is clear");
+
   run(`window.realZoom=map.getZoom;
     window.overview=()=>map.getPane('warnPane').classList.contains('delay-overview');
     window.originalBadge=delayBadges[0].marker.getElement();
-    map.getZoom=()=>11.75; updateDelayBadgeVisibility();`);
+    map.getZoom=()=>11.75; layoutMapLabels();`);
   assert.equal(run("overview()"),true,"overview zoom hides the delay badges");
-  run(`map.getZoom=()=>12; updateDelayBadgeVisibility(); map.fire('zoomstart');
-    map.getZoom=()=>13; updateDelayBadgeVisibility();`);
+  run(`map.getZoom=()=>12; layoutMapLabels(); map.fire('zoomstart');
+    map.getZoom=()=>13; layoutMapLabels();`);
   assert.equal(run("overview()"),false,"zooming between detail levels leaves the badge visible");
   run("map.fire('zoomend')");
   await Promise.resolve();
   assert.equal(run("!overview() && originalBadge===delayBadges[0].marker.getElement()"),true,"zoom retains the same badge element");
-  run("map.fire('zoomstart'); map.getZoom=()=>11.75; updateDelayBadgeVisibility();");
+  run("map.fire('zoomstart'); map.getZoom=()=>11.75; layoutMapLabels();");
   assert.equal(run("overview()"),false,"keep the previous visibility while a pinch can still reverse");
   run("map.fire('zoomend')");
   await Promise.resolve();
