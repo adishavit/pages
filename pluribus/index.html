@@ -3186,6 +3186,11 @@ function syncLocationButton(){
   meButton.setAttribute("aria-label",label);
   stopLocation.hidden=!active;
 }
+function centerOnLocation(pos, zoom=map.getZoom()){
+  if(REDUCE.matches){ map.setView(pos,zoom,{animate:false}); return; }
+  if(zoom!==map.getZoom()) map.flyTo(pos,zoom,{animate:true,duration:.75});
+  else map.panTo(pos,{animate:true,duration:.55});
+}
 function browseMap(){
   if(meFollowing){ meFollowing=false; syncLocationButton(); }
 }
@@ -3210,8 +3215,7 @@ function meStart(restored){
         meDot.setLatLng(pos); meAccuracy.setLatLng(pos).setRadius(acc);
       }
       if(meFollowing){
-        if(first&&!restored) map.setView(pos,Math.max(14,map.getZoom()));
-        else map.panTo(pos);
+        centerOnLocation(pos,first&&!restored?Math.max(14,map.getZoom()):map.getZoom());
       }
     }
     if(first) syncLocationButton();
@@ -3228,7 +3232,7 @@ if(window.isSecureContext&&navigator.geolocation){
     if(lensMapTgt||lensMapSaved){ lensMapTgt=null; lensMapUser=true; if(HAVE_MAP) map.options.zoomSnap=.25; }
     if(meWatch===null){ meStart(false); return; }
     meFollowing=true; syncLocationButton();
-    if(ME&&HAVE_MAP) map.panTo([ME.lat,ME.lon]);
+    if(ME&&HAVE_MAP) centerOnLocation([ME.lat,ME.lon]);
   });
   stopLocation.addEventListener("click",meStop);
   if(HAVE_MAP){
