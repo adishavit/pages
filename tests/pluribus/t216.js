@@ -20,7 +20,7 @@ async function check() {
   assert.equal((await run('getPages("positions","https://example.org/?limit=2")')).length, 3);
   assert.deepEqual(offsets, [0,2]);
 
-  run('getPages=async(label,url)=>{ if(!["routes","overnight routes"].includes(label)) throw Error("unexpected lookup"); return []; }; useBuiltin();');
+  run('getPages=async(label,url)=>{ if(!/^routes(-[0-9-]+)?$/.test(label)) throw Error("unexpected lookup"); return []; }; useBuiltin();');
   assert.equal(await run("loadLine()"), false);
   assert.equal(run("rides.length"), 0);
   assert.match(run("LINE_FAIL"), /today/);
@@ -53,7 +53,7 @@ async function check() {
       static now(){return RealDate.parse("2026-11-29T22:10:00Z");}
     };
     window.routeFeed=getPages;
-    getPages=(label,url)=>label==="routes"?[]:routeFeed(label==="overnight routes"?"routes":label,url);`);
+    getPages=(label,url)=>label==="routes"?[]:routeFeed(/^routes-/.test(label)?"routes":label,url);   // today: none yet; yesterday: the line`);
   assert.equal(await run("loadLine(19095)"),true);
   assert.equal(run("ttDate"),"2026-11-29");
   assert.equal(run("Date.parse(rides[1].start_time)"),1800003600000);

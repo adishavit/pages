@@ -362,7 +362,7 @@ setTimeout(function(){ if(window.__appStarted) return; var d=document.createElem
 <script>if(!window.L)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <script>
 "use strict";
-const VERSION="v255"; window.__appStarted=true;
+const VERSION="v256"; window.__appStarted=true;
 const PAGE_LOADED=Date.now();
 // ---------- debug log ----------
 const LOG=[];
@@ -485,6 +485,12 @@ let ttDate=null;
 const jnum=j=>String(j||"").split("_")[0];       // journey ref without its date suffix
 let LINE_FAIL="", lineRetry=0, lineRetryT=null;   // timetable lookup failed (Stride slow/down): retry with backoff
 const routesUrl=(d,line=LINE)=>`${API}/gtfs_routes/list?route_short_name=${encodeURIComponent(line)}&date_from=${d}&date_to=${d}&limit=50`;
+// A line's directions: today's, else yesterday's, else a week ago's. Stride loads a day's timetable hours late (00:10
+// on 3 Dec: line 480 had 0 routes for 3 Dec, 8 for 2 Dec), and a line may not run today; it still exists.
+async function routesNear(line,label="routes"){
+  for(const k of [0,1,7]){ const d=dayIL(-k), options=await getPages(k?`${label}-${d}`:label,routesUrl(d,line)); if(options.length) return {options,d}; }
+  return {options:[],d:todayIL()};
+}
 // @end-route-model
 function step(t){ if(!stops.length){ const h=$("heroTxt"); h.textContent=t; h.classList.add("msg"); } else if(switching) toast(t); }
 // @route-model
@@ -517,12 +523,9 @@ async function loadLine(requestedRef=REF){
   let candidateRef=requestedRef;
   try{
     step("Finding line "+LINE+"…");
-    let options=await getPages("routes",routesUrl(d));
     const overnight=+new Date().toLocaleString("en-GB",{hour:"2-digit",hour12:false,timeZone:TZ})<4;
-    if(!options.length && overnight && requestedRef){
-      d=dayIL(-1);
-      options=await getPages("overnight routes",routesUrl(d));
-    }
+    const near=await routesNear(LINE); let options=near.options; d=near.d;
+    if(d!==today) log(`no timetable for line ${LINE} on ${today} yet: directions from ${d}`);
     if(genStale(generation)) return false;
     if(!options.length) throw new Error("No published timetable for today");
     if(!candidateRef){
@@ -539,7 +542,10 @@ async function loadLine(requestedRef=REF){
       .sort((a,b)=>Date.parse(a.start_time)-Date.parse(b.start_time));
     // Stride may publish a day's trips hours before their times (seen 2026-11-30 08:30: every line, all start times
     // empty, no stop times). Use the same weekday one or two weeks back, shifted; loadLine retries for today's.
-    if(!trips.length && d===today){
+    // directions from another day (today's not published yet): after midnight yesterday's trips are the current ones;
+    // otherwise take the same weekday's trips, shifted to today
+    if(d!==today&&!overnight) trips=[];
+    if(!trips.length && (d===today||!overnight)){
       for(const k of [7,14]){ const dd=dayIL(-k);
         const older=(await getPages("routes-"+dd,routesUrl(dd))).find(r=>r.line_ref===candidate.line_ref); if(!older) continue;
         const sh=t=>t?new Date(Date.parse(t)+k*86400000).toISOString():t;
@@ -3168,9 +3174,14 @@ $("btnFit").addEventListener("click",()=>{ browseMap(); fitRoute(); });
   sel.addEventListener("change",()=>setMapStyle(sel.value));})();
 $("accReset").addEventListener("click",()=>{acc={};store(accKey(),null);renderAccuracy();toast("Accuracy stats reset");});
 $("lineOpts").addEventListener("click",e=>{const b=e.target.closest(".opt");if(b)switchTo(b.dataset.ref,b.dataset.line);});
+let findSeq=0;
 $("lineForm").addEventListener("submit",async e=>{e.preventDefault();const n=$("lineIn").value.trim();if(!n)return;
-  const d=todayIL();try{const rt=await getPages("routes",routesUrl(d,n));
-    if(!rt.length){toast(`No line ${n} today`);return;} pickOpts=rt; renderLineOpts();}catch(err){toast("Search failed");}});
+  const el=$("lineOpts"), my=++findSeq; pickOpts=null; el.textContent="Searching…";   // Stride can take 15-30 s
+  try{const {options,d}=await routesNear(n); if(my!==findSeq) return;
+    if(!options.length){el.textContent=`No line ${n} in the timetable`;return;}
+    pickOpts=options; renderLineOpts();
+    if(d!==todayIL()) el.insertAdjacentHTML("afterbegin",`<div class="mut">No timetable for ${esc(n)} today yet · directions as of ${esc(d)}</div>`);
+  }catch(err){ if(my===findSeq){el.textContent="";toast("Search failed");} }});
 $("copyLog").addEventListener("click",()=>{const txt=$("ver").textContent+"\n"+LOG.join("\n");
   const sel=()=>{const r=document.createRange();r.selectNodeContents($("dbg"));const w=getSelection();w.removeAllRanges();w.addRange(r);toast("Selected: use Copy");};
   try{navigator.clipboard.writeText(txt).then(()=>toast("Log copied"),sel);}catch(_){sel();}});
