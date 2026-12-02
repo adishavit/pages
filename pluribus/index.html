@@ -228,9 +228,9 @@ details#diag{margin-top:16px;border-top:1px solid var(--line);padding-top:10px}
 .stn{position:absolute;left:0;top:0;width:12px;height:12px;transform:translate(-50%,-50%);border-radius:50%;background:#fff;border:3px solid #1565c0;box-sizing:content-box;cursor:pointer}
 .stn.mine{width:18px;height:18px;background:#ffcf33;border-color:#c60}.stn.dest{width:18px;height:18px;background:#64b5f6;border-color:#0d47a1}
 .leaflet-zoom-anim .leaflet-overlay-pane path{transition:stroke-width .25s cubic-bezier(0,0,0.25,1)}   /* match Leaflet's zoom animation */
-.stoplbl{position:absolute;top:0;left:var(--stop-gap);transform:translateY(-50%);cursor:pointer;line-height:1.4;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:4px;padding:0 4px;font-size:11px;white-space:nowrap;direction:rtl;box-shadow:none}
-.stoplbl.mine{background:#ffcf33;color:#000;border-color:#c60;font-weight:700}
-.stoplbl.dest{background:#64b5f6;color:#000;border-color:#0d47a1;font-weight:700}
+.stoplbl{position:absolute;top:0;left:var(--stop-gap);transform:translateY(-50%);cursor:pointer;line-height:1.2;background:var(--bg);color:var(--fg);border-radius:2px;padding:0 1px;font-size:11px;white-space:nowrap;direction:rtl}
+.stoplbl.mine{background:#ffcf33;color:#000;font-weight:700}
+.stoplbl.dest{background:#64b5f6;color:#000;font-weight:700}
 .sd.dropoff:not(.mine):not(.dest),.sd.boardonly:not(.mine):not(.dest),.stn.dropoff:not(.mine):not(.dest),.stn.boardonly:not(.mine):not(.dest){background:repeating-linear-gradient(45deg,#fff 0 1.5px,#c9cdd3 1.5px 3px)}   /* only one option here (drop-off only / boarding only): full ring, light hatch inside; once chosen it takes the normal yellow / blue */
 .sd.dest{width:14px;height:14px;margin:-7px 0 0 -7px;background:#64b5f6;border-color:#0d47a1}
 .slab.dest>span{background:#64b5f6;color:#000;font-weight:700;border-radius:3px}
@@ -360,7 +360,7 @@ setTimeout(function(){ if(window.__appStarted) return; var d=document.createElem
 <script>if(!window.L)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <script>
 "use strict";
-const VERSION="v249"; window.__appStarted=true;
+const VERSION="v250"; window.__appStarted=true;
 const PAGE_LOADED=Date.now();
 // ---------- debug log ----------
 const LOG=[];
@@ -884,6 +884,8 @@ function layoutRoute(){
 function drawStops(){
   layoutRoute();
   if(!HAVE_MAP) return;
+  // A live snapshot can rebuild the route while the same stations are on screen.
+  const previousSides=new Map(stopMarks.map(({stop,label})=>[stop,label.dataset.side]));
   stopLayer.clearLayers(); if(routeLine) routeLine.remove();
   // the road shape, once known; no dashed placeholder (it flickered on load). If the road can't be fetched at all,
   // a faint straight line joins the stations.
@@ -893,13 +895,15 @@ function drawStops(){
   stops.forEach((s,i)=>{
     const mine=s.code===MY_STOP, dest=s.code===TO_STOP, end=i===0||i===stops.length-1;
     // HTML markers (not vector circles): they keep their size while you pinch-zoom
-    const kind=mine?" mine":dest?" dest":"", gap=mine||dest?18:15;
+    const kind=mine?" mine":dest?" dest":"", gap=mine||dest?14:11;
     const icon=L.divIcon({className:"",iconSize:[0,0],
       html:`<div class="stn${kind}${stopCls(s)}"></div><div class="stoplbl${kind}" style="--stop-gap:${gap}px">${esc(s.name)}</div>`});
     const marker=L.marker([s.lat,s.lon],{pane:"stopsPane",icon,keyboard:false})
       .on("click",()=>tapStation(s.code)).addTo(stopLayer);
     const [dot,label]=marker.getElement().children;
-    stopMarks.push({dot,label,gap,priority:mine||dest?0:end?1:2});
+    const side=previousSides.get(s);
+    if(side) label.dataset.side=side;
+    stopMarks.push({stop:s,dot,label,gap,priority:mine||dest?0:end?1:2});
   });
   stopMarks.sort((a,b)=>a.priority-b.priority);
   if(!fitted&&stops.length){ fitRoute(); fitted=true; }   // after switching to another line the map glides from where it was to the new route, like the Whole route button
@@ -2070,16 +2074,17 @@ function fitsMapLabel(rect,bounds,occupied,gap=0){
     !occupied.some(o=>left-gap<o.right&&right+gap>o.left&&top-gap<o.bottom&&bottom+gap>o.top);
 }
 function placeStopLabels(marks,bounds,occupied){
-  // Give selected stops and termini first choice. Try the right side before the left.
+  // Earlier stops in the priority order claim space first. New labels default to the right.
   for(const {label,gap,rect} of marks){
     const x=(rect.left+rect.right)/2,y=(rect.top+rect.bottom)/2;
     let placement=null;
     if(x>=bounds.left&&x<=bounds.right&&y>=bounds.top&&y<=bounds.bottom){
       const w=label.offsetWidth,h=label.offsetHeight;
-      for(const side of ["right","left"]){
+      const sides=label.dataset.side==="left"?["left","right"]:["right","left"];
+      for(const side of sides){
         const left=side==="right"?x+gap:x-gap-w;
         const candidate={left,right:left+w,top:y-h/2,bottom:y+h/2};
-        if(fitsMapLabel(candidate,bounds,occupied,3)){placement={side,rect:candidate};break;}
+        if(fitsMapLabel(candidate,bounds,occupied,1)){placement={side,rect:candidate};break;}
       }
     }
     if(placement){

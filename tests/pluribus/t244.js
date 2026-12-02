@@ -77,18 +77,26 @@ const run=code=>dom.window.eval(code);
   assert.equal(run("hiddenForBus && restoredWithoutBus"),true,"restore a clear badge to the route without a tip");
 
   run(`{
-    const station=(x,y)=>({gap:15,rect:{left:x-9,right:x+9,top:y-9,bottom:y+9},
-      label:{offsetWidth:65,offsetHeight:16,dataset:{}}});
+    const station=(x,y)=>({gap:11,rect:{left:x-9,right:x+9,top:y-9,bottom:y+9},
+      label:{offsetWidth:65,offsetHeight:13,dataset:{}}});
     const first=station(110,60), close=station(110,62), isolated=station(130,120);
     const occupied=[{left:124,right:165,top:46,bottom:74}];
-    placeStopLabels([first,close,isolated],{left:0,right:280,top:0,bottom:180},occupied);
+    const bounds={left:0,right:280,top:0,bottom:180};
+    placeStopLabels([first,close,isolated],bounds,occupied);
     window.stopLabelSides=[first.label.dataset.side,close.label.dataset.side,isolated.label.dataset.side];
-    placeStopLabels([first],{left:0,right:280,top:0,bottom:180},[]);
-    window.stopLabelReturnsRight=first.label.dataset.side==="right";
+    placeStopLabels([first],bounds,[]);
+    window.stopLabelKeepsLeft=first.label.dataset.side==="left";
+    placeStopLabels([first],bounds,[{left:48,right:92,top:52,bottom:68}]);
+    window.stopLabelCanFlip=first.label.dataset.side==="right";
+    const nearby=[station(110,116),station(110,130)];
+    placeStopLabels(nearby,bounds,[]);
+    window.nearbySides=nearby.map(mark=>mark.label.dataset.side);
   }`);
   assert.deepEqual([...run("stopLabelSides")],["left",undefined,"right"],
     "move a name clear of a bus, omit a blocked neighbor, and show the isolated station independently of the strip");
-  assert.equal(run("stopLabelReturnsRight"),true,"return to the default right side once it is clear");
+  assert.equal(run("stopLabelKeepsLeft"),true,"keep the visible label on the left when both sides fit");
+  assert.equal(run("stopLabelCanFlip"),true,"move to the right if the left becomes blocked");
+  assert.deepEqual([...run("nearbySides")],["right","right"],"one pixel is enough clearance between adjacent labels");
 
   run(`window.realZoom=map.getZoom;
     window.overview=()=>map.getPane('warnPane').classList.contains('delay-overview');
