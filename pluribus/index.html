@@ -360,7 +360,7 @@ setTimeout(function(){ if(window.__appStarted) return; var d=document.createElem
 <script>if(!window.L)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <script>
 "use strict";
-const VERSION="v251"; window.__appStarted=true;
+const VERSION="v252"; window.__appStarted=true;
 const PAGE_LOADED=Date.now();
 // ---------- debug log ----------
 const LOG=[];
@@ -1818,6 +1818,10 @@ function oursTxt(t,ref){ return t!=null&&(ref==null||Math.abs(t-ref)>=60000)?` Â
 function rankedPrediction(b,s){
   if(snapshotBase){
     if(!sharedRoute || sharedRoute.ref!==String(REF) || Date.now()-sharedRoute.asOf>180000) return null;
+    if(liveEta.get(b.ref)?.get(s.code)?.stopFallback){
+      const visit=b.etas.find(u=>u.code===s.code);
+      if(visit) return {src:"ETA",t:Math.max(Date.now(),visit.eta)};
+    }
     return sharedRoute.byBus.get(b.ref)?.get(s.code) ?? null;
   }
   const predictions=methodPreds(b,s);
@@ -2841,7 +2845,7 @@ async function supplementSnapshotAtStop(code){
     if(!liveEta.has(ref)) liveEta.set(ref,new Map());
     const current=liveEta.get(ref);
     for(const [stop,visit] of visits)
-      if(visit.seen>(current.get(stop)?.seen??0)) current.set(stop,visit);
+      if(visit.seen>(current.get(stop)?.seen??0)) current.set(stop,{...visit,stopFallback:true});
   }
   liveState="ok";
 }
