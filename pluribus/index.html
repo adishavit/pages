@@ -360,7 +360,7 @@ setTimeout(function(){ if(window.__appStarted) return; var d=document.createElem
 <script>if(!window.L)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <script>
 "use strict";
-const VERSION="v250"; window.__appStarted=true;
+const VERSION="v251"; window.__appStarted=true;
 const PAGE_LOADED=Date.now();
 // ---------- debug log ----------
 const LOG=[];
@@ -1205,10 +1205,10 @@ function liveStopCode(){
   if(MY_STOP&&turn%2===0) return MY_STOP;
   return others[Math.floor(turn/2)%others.length];
 }
-async function fetchLive(){
+async function fetchLive(code, arrivals=liveEta){
   const generation=DIR_GEN;
   if(Date.now()<liveRetryAt) return null;
-  const code=liveStopCode(); if(!code) return null;
+  code??=liveStopCode(); if(!code) return null;
   let d;
   try{ d=await getJSON(`live-${code}`,`${LIVE_BASE}/${code}`,25000,false,{Accept:"application/json"}); }
   catch(e){
@@ -1227,7 +1227,7 @@ async function fetchLive(){
     if(!lineRefs().some(x=>String(x)===String(v.line_id))) continue;
     const vr=String(v.vehicle_ref??("trip:"+v.trip_id)), eta=parseTs(v.eta);
     if(v.trip_id) updateIdentity(vr,parseTs(v.timestamp),NaN,jnum(v.trip_id));
-    if(Number.isFinite(eta)){ if(!liveEta.has(vr)) liveEta.set(vr,new Map()); liveEta.get(vr).set(String(sc),{eta,seen:Date.now()}); }
+    if(Number.isFinite(eta)){ if(!arrivals.has(vr)) arrivals.set(vr,new Map()); arrivals.get(vr).set(String(sc),{eta,seen:Date.now()}); }
     if(!v.location){noLoc++;continue;}
     const ms=parseTs(v.timestamp);
     if(!Number.isFinite(ms)||ms>Math.min(Date.now(),Number.isFinite(respMs)?respMs:Infinity)+60000){noLoc++;continue;}
@@ -2826,6 +2826,25 @@ function pollInterval(){
   return iv;
 }
 function schedule(ms){clearTimeout(timer);nextAt=Date.now()+ms;timer=setTimeout(refresh,ms);}
+let stationFallback=null;
+async function supplementSnapshotAtStop(code){
+  const key=DIR_GEN+"/"+code, g=DIR_GEN;
+  let entry=stationFallback;
+  if(entry?.key!==key||Date.now()-entry.at>=REFRESH_MS){
+    entry={key,at:Date.now(),rows:null,arrivals:new Map()};
+    stationFallback=entry;
+    entry.rows=await fetchLive(code,entry.arrivals);
+  }
+  if(genStale(g)||myStop()?.code!==code||!entry.rows) return;
+  merge(entry.rows.filter(row=>Date.now()-tms(row)<=STALE_MIN*60000));
+  for(const [ref,visits] of entry.arrivals){
+    if(!liveEta.has(ref)) liveEta.set(ref,new Map());
+    const current=liveEta.get(ref);
+    for(const [stop,visit] of visits)
+      if(visit.seen>(current.get(stop)?.seen??0)) current.set(stop,visit);
+  }
+  liveState="ok";
+}
 async function refresh(){
   if(switching) return;
   if(inFlight){log("refresh skipped (running)");return;}
@@ -2848,7 +2867,15 @@ async function refresh(){
         // 10 s) for up to a minute of the same first stage, then the normal poll
         if(refresh.lastId!==snap.id){ refresh.lastId=snap.id; refresh.sameSince=Date.now(); refresh.sameN=0; } else refresh.sameN++;
         const seen=Date.now()-refresh.sameSince>60000;
-        applySnapshot(snap); detectPasses(); log(`shared snapshot ${snap.id} (${snap.stage||"full"})`);
+        applySnapshot(snap);
+        const boarding=myStop();
+        // A newly generated snapshot can contain old GPS data. Use the cached operator stop feed in that case.
+        if(boarding&&Date.now()-(snap.newestObservation??0)>STALE_MIN*60000){
+          render();
+          await supplementSnapshotAtStop(boarding.code);
+          if(genStale(g)) return;
+        }
+        detectPasses(); log(`shared snapshot ${snap.id} (${snap.stage||"full"})`);
         // traffic and predictions follow within seconds; an older picture (the Worker refreshing it) too
         if(!seen&&(snap.stage==="buses"||Date.now()-snap.asOf>60000)) soon=Math.min(10000,3000+refresh.sameN*2000);
       }catch(e){ if(genStale(g)) return; snap=null; snapRetryAt=Date.now()+60000; log("snapshot Worker unavailable ("+e.message+"): producing here"); }

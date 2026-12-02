@@ -57,6 +57,30 @@ const w=dom.window, run=c=>w.eval(c);
   assert.ok(run("nextAt-Date.now()")>10000,"first stage unchanged for a minute: normal polling");
   run("clearTimeout(timer)");
 
+  // A recently produced snapshot can still be missing the bus approaching the selected stop.
+  run(`MY_STOP="101"; window.liveReads=0; window.snapSeq=0; window.positionAge=13*60000;
+    getJSON=async(label,url)=>{
+      if(label.startsWith("route snapshot")) return {schema:1,stage:"full",line:"19",ref:"10804",asOf:Date.now(),id:"gps-"+ ++snapSeq,
+        newestObservation:Date.now()-positionAge,rows:[],arrivals:[],live:[],road:setup.stops.map(s=>[s.lat,s.lon]),probeState:"off",probeInfo:"",liveState:"untried",profile:null,setup};
+      if(label==="live-101"&&url.endsWith("/101")){
+        liveReads++;
+        const timestamp=new Date(Date.now()-10000).toISOString();
+        return {timestamp,visits:{"101":[{line_id:10804,vehicle_ref:"incoming",timestamp,eta:new Date(Date.now()+60000).toISOString(),
+          location:{lat:31.785,lon:35.2}}]}};
+      }
+      throw Error("unexpected request "+label);
+    };`);
+  await run("refresh()");
+  assert.equal(run("liveReads"),1,"an old GPS observation triggers a read for the selected station");
+  assert.equal(run("buildModel().some(b=>b.ref==='incoming'&&b.live&&b.etas.some(e=>e.code==='101'))"),true);
+  await run("refresh()");
+  assert.equal(run("liveReads"),1,"reuse the operator result across successive snapshots");
+  assert.equal(run("buildModel().some(b=>b.ref==='incoming'&&b.live&&b.etas.some(e=>e.code==='101'))"),true);
+  run("positionAge=60000; stationFallback=null");
+  await run("refresh()");
+  assert.equal(run("liveReads"),1,"fresh GPS data does not incur an extra request");
+  run("clearTimeout(timer); MY_STOP=''");
+
   // 2) today's trips without times: asked once, then remembered for 10 min
   run(`localStorage.clear(); window.pages=0;
     getPages=async(label)=>{ pages++; return [{id:5,start_time:null}]; };
