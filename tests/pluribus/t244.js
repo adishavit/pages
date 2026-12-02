@@ -1,0 +1,70 @@
+const assert=require("node:assert/strict"), fs=require("node:fs"), path=require("node:path"), {JSDOM}=require("jsdom");
+const leaflet=fs.readFileSync(require.resolve("leaflet/dist/leaflet.js"),"utf8");
+const html=fs.readFileSync(path.join(__dirname,"../../pluribus/index.html"),"utf8")
+  .replace(/<script src="https:\/\/unpkg\.com\/leaflet@[^>]*><\/script>/,()=>`<script>${leaflet}</script>`)
+  .split("// ---------- start ----------")[0]+"</script>";
+const dom=new JSDOM(html,{url:"https://example.org/?line=484&ref=19095",runScripts:"dangerously",pretendToBeVisual:true,
+  beforeParse(w){
+    w.localStorage.setItem("mapstyle3","osmL");
+    w.SVGSVGElement.prototype.createSVGRect=()=>({});
+  }});
+const run=code=>dom.window.eval(code);
+try{
+  run(`road=[[32,34],[32,34.011]];
+    setRoute(road);
+    stops=[{name:"First",along:0},{name:"Last",along:routeLen()}];
+    prof={C:100,n:6,pace:[.12,.12,.5,.1,.1,.04],plan:Array(6).fill(.048),conf:Array(6).fill(1),nv:[6,6,2,6,6,6],mt:[]};
+    probeState="ok"; probeAt=Date.now();`);
+  assert.equal(run("cellLevel(0)"),2,"30 km/h on a 75 km/h highway is heavy congestion");
+  assert.equal(run("cellLevel(2)"),null,"an unsupported cell has no color");
+  assert.equal(run("trafficHotspots().length"),1,"a short gap does not split a jam into two badges");
+  assert.ok(Math.abs(run("trafficHotspots()[0].delay.seconds")-24.8)<.001,"a gap contributes no delay");
+  assert.ok(Math.abs(run("trafficDelay(350,450).seconds")-5.2)<.001,"count only the part still ahead of the bus and before its target");
+
+  run(`window.clock=Date.UTC(2026,11,2,12);
+    window.freeFlowKey="freeflow1:"+trafficRoadKey();
+    for(let d=3;d>=1;d--){
+      const observed=clock-d*FLOW_DAY;
+      const sample={n:6,pace:[.06,.12,.12,.12,.12,.12],conf:Array(6).fill(1),nv:[6,6,2,6,6,6],mt:Array(6).fill(observed)};
+      freeFlowPaces(sample,observed);
+    }
+    flowHistory=null;
+    prof.mt=Array(6).fill(clock);
+    prof.freeFlow=freeFlowPaces(prof,clock);`);
+  assert.equal(run("prof.freeFlow[0]"),.06,"a baseline survives reloading and uses completed days");
+  assert.equal(run("prof.freeFlow[2]"),0,"low-support cells never train a baseline");
+  assert.equal(run("cellLevel(1)"),0,"ordinary running pace on a slow road stays green");
+  assert.equal(run("trafficProfileData().freeFlow[0]"),.06,"the same baseline is sent with the shared profile");
+  assert.ok(run("load(freeFlowKey)"),"only aggregate daily paces are persisted");
+
+  run(`prof.pace[0]=prof.pace[1]=.6; renderTraffic(); renderHot();`);
+  assert.match(run('$("traffic").textContent'),/\+2 min/);
+  assert.match(run('$("traffic").textContent'),/bus free flow/);
+  assert.match(run("document.querySelector('.hot').textContent"),/\+2 min/);
+  assert.match(run("hotLayer.getLayers().find(layer=>layer.getPopup()).getPopup().getContent()"),/2 min estimated traffic delay/);
+
+  run(`road=[[32.001,34],[32.001,34.011]]; setRoute(road);`);
+  assert.equal(run("freeFlowPaces(prof,clock)[0]"),0,"a changed path cannot reuse the old cells' baselines");
+
+  dom.window.traceShape="__c`|@_gez_A?ozD?ozD?owH";
+  run(`window.matched=roadTraceAttributes({shape:traceShape,edges:[
+      {begin_shape_index:0,end_shape_index:1,road_class:"motorway",use:"road",speed:96,speed_limit:110},
+      {begin_shape_index:1,end_shape_index:2,road_class:"motorway",use:"ramp",speed:55,speed_limit:70},
+      {begin_shape_index:2,end_shape_index:3,road_class:"primary",use:"road",speed:60,speed_limit:60}
+    ]});
+    const stations=[{lat:32,lon:34.0002},{lat:32,lon:34.0108}];
+    const merged=mergeRoadTrace(matched,matched.points,stations);
+    setTracedRoad(merged.points,merged.paces); setRoute(road);
+    prof.mapFlow=mapReferencePaces(Math.ceil(routeLen()/100),100);
+    prof.freeFlow=null;
+    prof.pace[0]=.1; prof.plan[0]=.12;`);
+  assert.ok(Math.abs(run("trafficReferencePace(prof,0)")-3.6/96)<1e-8,"the first road cell uses Valhalla's modeled speed");
+  assert.equal(run("prof.mapFlow[3]"),0,"the motorway ramp cannot borrow a mainline speed");
+  assert.equal(run("prof.mapFlow[7]"),0,"city streets still use the bus timetable until GPS history is available");
+  assert.equal(run("cellLevel(0)"),2);
+  assert.equal(run("delayBaseline(trafficDelay(0,100))"),"mapped road speed");
+  run("prof.freeFlow=[.1];");
+  assert.equal(run("cellLevel(0)"),0,"observed bus free flow takes priority over the map");
+  assert.equal(run("trafficProfileData().mapFlow[0]"),run("prof.mapFlow[0]"));
+  console.log("Harness passed");
+}finally{dom.window.close();}

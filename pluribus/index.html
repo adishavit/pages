@@ -236,7 +236,8 @@ details#diag{margin-top:16px;border-top:1px solid var(--line);padding-top:10px}
 .slab.dest>span{background:#64b5f6;color:#000;font-weight:700;border-radius:3px}
 .srow.dest .dot{background:#64b5f6;border-color:#0d47a1;width:20px;height:20px;left:16px}.srow.dest .nm{font-weight:700}
 .far .stoplbl.n{display:none}
-.hot{position:absolute;transform:translate(-50%,-50%);font-size:20px;filter:drop-shadow(0 1px 2px rgba(0,0,0,.6))}
+.hot{position:absolute;transform:translate(-50%,-50%);padding:4px 8px;border-radius:999px;background:#794600;color:#fff;font:700 12px BusUI,system-ui,sans-serif;white-space:nowrap;box-shadow:0 1px 5px #0006}
+.hot.heavy{background:#a51e24}
 .seg{position:absolute;left:24px;width:4px;top:50%;height:100%;z-index:1;opacity:.95}
 .smedot{position:absolute;width:12px;height:12px;margin:-6px 0 0 -6px;box-sizing:border-box;border-radius:50%;background:#1a73e8;border:2px solid #fff;box-shadow:0 0 3px #000;z-index:6;pointer-events:none}
 /* "you are here" pulse: a ring that grows and fades, like map apps (off for reduced motion) */
@@ -346,7 +347,7 @@ setTimeout(function(){ if(window.__appStarted) return; var d=document.createElem
 <script>if(!window.L)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <script>
 "use strict";
-const VERSION="v243"; window.__appStarted=true;
+const VERSION="v244"; window.__appStarted=true;
 const PAGE_LOADED=Date.now();
 // ---------- debug log ----------
 const LOG=[];
@@ -644,7 +645,7 @@ async function switchDirInPlace(ref){
     road=null; roadFailed=false;
     setUrl(); renderTitle(); drawStops(); render();
     if(sw&&sw.stage!=="stale"&&sw.stage!=="route"){ try{ applySnapshot(sw); detectPasses(); }catch(e){ log("switch snapshot: "+e.message); } }   // road, buses, congestion at once
-    if(!road){ if(sw&&Array.isArray(sw.road)&&sw.road.length>1){ road=sw.road; drawStops(); } else loadRoad().catch(e=>log("road: "+e.message)); }
+    if(!road){ if(sw&&Array.isArray(sw.road)&&sw.road.length>1){ setTracedRoad(sw.road,sw.roadPaces); drawStops(); } else loadRoad().catch(e=>log("road: "+e.message)); }
     probeState=sharedRoute?probeState:"off"; restoreSavedProf();   // this direction's last picture at once (if recent); the sweep shows while waiting
     render(); loadTwins();
     log(`switched to line_ref ${REF} in place`);
@@ -914,15 +915,81 @@ function projAfter(P,C,lat,lon,from){ const kx=Math.cos(lat*Math.PI/180)*111320,
   for(let i=1;i<P.length;i++){ if(C[i]<from) continue; const[ay,ax]=P[i-1],[by,bx]=P[i], ux=(bx-ax)*kx,uy=(by-ay)*ky,px=(lon-ax)*kx,py=(lat-ay)*ky,L2=ux*ux+uy*uy;
     const t=L2?Math.max(0,Math.min(1,(px*ux+py*uy)/L2)):0, d=Math.hypot(px-t*ux,py-t*uy); if(d<best.d-5) best={a:Math.max(from,C[i-1]+t*(C[i]-C[i-1])),d}; }
   return best; }
-function polySlice(P,C,a,b){ const at=x=>{ let i=1; while(i<C.length-1&&C[i]<x) i++; const s=C[i]-C[i-1], t=s?(x-C[i-1])/s:0; return [P[i-1][0]+(P[i][0]-P[i-1][0])*t,P[i-1][1]+(P[i][1]-P[i-1][1])*t]; };
-  const o=[at(a)]; for(let i=0;i<C.length;i++) if(C[i]>a&&C[i]<b) o.push(P[i]); o.push(at(b)); return o; }
+function polySlice(P,C,a,b,references){
+  const at=(x,i)=>{ const span=C[i]-C[i-1], t=span?(x-C[i-1])/span:0; return [P[i-1][0]+(P[i][0]-P[i-1][0])*t,P[i-1][1]+(P[i][1]-P[i-1][1])*t]; };
+  let i=1;
+  while(i<C.length-1&&C[i]<a) i++;
+  const points=[at(a,i)], paces=[];
+  for(;i<C.length-1&&C[i]<b;i++) if(C[i]>a){ points.push(P[i]); paces.push(references?.[i-1]||0); }
+  points.push(at(b,i)); paces.push(references?.[i-1]||0);
+  return {points,paces};
+}
+let roadPaceShape=null, roadPaces=null;
+function setTracedRoad(points,paces){
+  road=points;
+  roadPaceShape=points;
+  roadPaces=Array.isArray(paces)&&paces.length===points.length-1?paces:null;
+}
+function roadTraceAttributes(data){
+  if(typeof data.shape!=="string"||!Array.isArray(data.edges)) return null;
+  const points=dec6(data.shape);
+  if(points.length<2) return null;
+  const paces=Array(points.length-1).fill(0);
+  for(const edge of data.edges){
+    const a=edge.begin_shape_index,b=edge.end_shape_index;
+    if(!Number.isInteger(a)||!Number.isInteger(b)||a<0||b>=points.length||a>=b) continue;
+    // Static edge speeds omit signals, turns and stops. Use them on highway mainlines.
+    if((edge.road_class!=="motorway"&&edge.road_class!=="trunk")||edge.use!=="road") continue;
+    const speed=Math.min(edge.speed,edge.speed_limit>0?edge.speed_limit:Infinity,110);
+    if(Number.isFinite(speed)&&speed>0) paces.fill(3.6/speed,a,b);
+  }
+  return {points,paces};
+}
+async function matchBusTrace(shape){
+  const options={shape,costing:"bus",shape_match:"map_snap",trace_options:{search_radius:60}};
+  const request=async(path,body)=>{
+    const res=await fetch(VALHALLA+path,{method:"POST",signal:AbortSignal.timeout?AbortSignal.timeout(30000):undefined,body:JSON.stringify(body)});
+    return res.json();
+  };
+  try{
+    const result=roadTraceAttributes(await request("/trace_attributes",{...options,filters:{action:"include",attributes:[
+      "shape","edge.begin_shape_index","edge.end_shape_index","edge.road_class","edge.use","edge.speed","edge.speed_limit"
+    ]}}));
+    if(result) return result;
+  }catch(e){ log("road attributes unavailable: "+e.message); }
+  const result=await request("/trace_route",options);
+  if(!result.trip) throw Error("map matching: "+(result.error||"no trip"));
+  return {points:result.trip.legs.flatMap(l=>dec6(l.shape)),paces:null};
+}
+function mergeRoadTrace({points:trace,paces:references},fallback,stations){
+  const traceCum=polyCum(trace), fallbackCum=polyCum(fallback);
+  const points=[], paces=[], traceStops=[], fallbackStops=[];
+  let ta=0, fa=0, cov=0;
+  for(const s of stations){
+    const t=projAfter(trace,traceCum,s.lat,s.lon,ta), f=projAfter(fallback,fallbackCum,s.lat,s.lon,fa);
+    traceStops.push(t); fallbackStops.push(f);
+    if(t.d<60) ta=t.a;
+    fa=f.a;
+  }
+  for(let i=0;i<stations.length-1;i++){
+    const [a,b]=[traceStops[i],traceStops[i+1]];
+    const useTrace=a.d<60&&b.d<60&&b.a>a.a;
+    const seg=useTrace?polySlice(trace,traceCum,a.a,b.a,references):polySlice(fallback,fallbackCum,fallbackStops[i].a,fallbackStops[i+1].a);
+    if(useTrace) cov++;
+    const previous=points.at(-1);
+    if(previous&&dist(...previous,...seg.points[0])>5) seg.paces[0]=0;
+    paces.push(...seg.paces);
+    points.push(...(previous?seg.points.slice(1):seg.points));
+  }
+  return {points,paces,cov};
+}
 // Road caches are keyed by each stop's code AND position (~10 m): a road routed to a stop on the other carriageway
 // (a timetable with other stop points, e.g. last week's fallback) drove loops around blocks and stayed cached (484, 2026-11-30)
 const roadStopsKey=()=>REF+":"+stops.map(s=>s.code+"@"+(+s.lat).toFixed(4)+","+(+s.lon).toFixed(4)).join(",");
 const tracedKey=()=>"road6:"+roadStopsKey();
 function tracedFromCache(){   // a traced road kept from earlier (7 days): use it at once
   const key=tracedKey(), c=load(key); if(!c) return false;
-  try{ const o=JSON.parse(c); if(Date.now()-o.t<7*864e5){ if(loadTracedRoad.done!==key){ road=o.p; loadTracedRoad.done=key; log(`road: traced (cache, ${o.cov}/${stops.length-1} stretches)`); } return true; } }catch(_){}
+  try{ const o=JSON.parse(c); if(Date.now()-o.t<7*864e5){ if(loadTracedRoad.done!==key){ setTracedRoad(o.p,o.paces); loadTracedRoad.done=key; log(`road: traced (cache, ${o.cov}/${stops.length-1} stretches)`); } return true; } }catch(_){}
   return false; }
 async function loadTracedRoad(){
   if(stops.length<2||!road||roadFailed) return;
@@ -937,18 +1004,11 @@ async function loadTracedRoad(){
     if(!best||best.length<8) throw new Error("no recorded trip");
     const shape=best.map(p=>({lat:p.lat,lon:p.lon,time:Math.round(Date.parse(p.recorded_at_time)/1000)}));
     if(genStale(g)) return;
-    const res=await fetch(VALHALLA+"/trace_route",{method:"POST",signal:AbortSignal.timeout?AbortSignal.timeout(30000):undefined,body:JSON.stringify({shape,costing:"bus",shape_match:"map_snap",trace_options:{search_radius:60}})});
-    const j=await res.json(); if(!j.trip) throw new Error("map matching: "+(j.error||res.status));
-    const T=j.trip.legs.flatMap(l=>dec6(l.shape)), TC=polyCum(T), O=road, OC=polyCum(O);
-    const out=[]; let ta=0, oa=0, cov=0; const tp=[], op=[];
-    for(const s of stops){ const t=projAfter(T,TC,s.lat,s.lon,ta), o=projAfter(O,OC,s.lat,s.lon,oa); tp.push(t); op.push(o); if(t.d<60) ta=t.a; oa=o.a; }
-    for(let i=0;i<stops.length-1;i++){
-      const useT=tp[i].d<60&&tp[i+1].d<60&&tp[i+1].a>tp[i].a;
-      const seg=useT?polySlice(T,TC,tp[i].a,tp[i+1].a):polySlice(O,OC,op[i].a,op[i+1].a); if(useT) cov++;
-      out.push(...(out.length?seg.slice(1):seg)); }
-    if(cov===0) throw new Error("recorded trip doesn't match the stops");
+    const matched=await matchBusTrace(shape);
     if(genStale(g)) return;
-    road=out; store(key,JSON.stringify({t:Date.now(),p:out,cov})); loadTracedRoad.done=key;
+    const {points:out,paces,cov}=mergeRoadTrace(matched,road,stops);
+    if(cov===0) throw new Error("recorded trip doesn't match the stops");
+    setTracedRoad(out,paces); store(key,JSON.stringify({t:Date.now(),p:out,paces,cov})); loadTracedRoad.done=key;
     log(`road: traced from a recorded trip (${best.length} positions), ${cov}/${stops.length-1} stretches; router for the rest`); drawStops(); render();
   }catch(e){ log("traced road not available: "+e.message); }
   finally{ if(!genStale(g)) loadTracedRoad.busy=false; } }
@@ -1069,7 +1129,7 @@ async function readPollSnapshot(ref){
 }
 let sharedRoute=null;
 function drawSnapshotRoad(data){
-  if(!road && String(data.ref)===String(REF) && data.line===String(LINE) && Array.isArray(data.road)&&data.road.length>1){road=data.road;drawStops();}
+  if(!road && String(data.ref)===String(REF) && data.line===String(LINE) && Array.isArray(data.road)&&data.road.length>1){setTracedRoad(data.road,data.roadPaces);drawStops();}
 }
 function applySnapshot(data){
   if(data.schema!==1 || data.line!==String(LINE) || data.ref!==String(REF) ||
@@ -1085,15 +1145,15 @@ function applySnapshot(data){
   for(const [bus,entries] of visits) liveEta.set(bus,entries);
   sharedRoute={ref:data.ref,asOf:data.asOf,id:data.id,byBus,road:data.road};
   const shown=prof, shownLen=routeLen();
-  road=data.road;
+  setTracedRoad(data.road,data.roadPaces);
   drawStops();   // a different road rebuilds the traffic boxes, which clears the congestion
   if(data.stage!=="buses"||data.profile){
     prof=data.profile; probeAt=data.asOf; probeState=data.probeState; probeInfo=data.probeInfo; }
   else if(!prof&&shown&&Math.abs(shownLen-routeLen())<50) prof=shown;   // first stage, no traffic yet: keep what is shown (and the shimmer)
   liveState=data.liveState; snapshotBase=SNAP_URL;
   saveProf();
-  const sig=data.road.length+":"+data.road[0]+":"+data.road[data.road.length-1];   // keep its road for an instant start (when it changed)
-  if(applySnapshot.roadSig!==tracedKey()+sig){ applySnapshot.roadSig=tracedKey()+sig; store(tracedKey(),JSON.stringify({t:Date.now(),p:data.road,cov:"shared"})); }
+  const sig=tracedKey()+":"+trafficRoadKey()+":"+!!roadPaces;   // keep its road for an instant start (when it changed)
+  if(applySnapshot.roadSig!==sig){ applySnapshot.roadSig=sig; store(tracedKey(),JSON.stringify({t:Date.now(),p:data.road,paces:roadPaces,cov:"shared"})); }
 }
 // @route-model
 let liveState="untried", liveRetryAt=0, liveTurn=0, liveFails=0;
@@ -1211,7 +1271,7 @@ const angDiff=(a,b)=>{const d=Math.abs(a-b)%360;return d>180?360-d:d;};
 // @end-route-model
 function restoreSavedProf(){   // the last congestion picture of this direction (saved by the last probe run), while fresh data is on its way
   try{ const c=JSON.parse(load("prof220:"+REF)||"null");
-    if(!prof&&c&&Date.now()-c.p.tRef<CARRY_MS&&Math.abs(c.L-routeLen())<50){ prof=c.p; for(let k=0;k<prof.n;k++) if(Date.now()-prof.mt[k]>=CARRY_MS){prof.conf[k]=0;prof.pace[k]=prof.plan[k];prof.nv[k]=0;} log(`traffic: showing saved picture from ${hm(c.t)}`); return true; } }catch(_){}
+    if(!prof&&c&&(!c.road||c.road===trafficRoadKey())&&Date.now()-c.p.tRef<CARRY_MS&&Math.abs(c.L-routeLen())<50){ prof=c.p; for(let k=0;k<prof.n;k++) if(Date.now()-prof.mt[k]>=CARRY_MS){prof.conf[k]=0;prof.pace[k]=prof.plan[k];prof.nv[k]=0;} log(`traffic: showing saved picture from ${hm(c.t)}`); return true; } }catch(_){}
   return false; }
 function staggerStrip(){   // loading: each piece of the loop track pulses a little later than the one before -> a wave along the line
   if(!document.body.classList.contains("tload")) return;
@@ -1226,8 +1286,19 @@ function updateLoading(){   // waiting for the first congestion picture: sweepin
 }
 let glowLines=[];
 // @route-model
+// Cell indices are valid only on the same ordered road geometry. Reuse the hash on redraws.
+let trafficRoad=null, trafficRoadHash="";
+function trafficRoadKey(){
+  if(trafficRoad!==routePts){
+    trafficRoad=routePts;
+    let hash=2166136261;
+    for(const point of routePts) for(const coord of point) hash=Math.imul(hash^Math.round(coord*1e5),16777619);
+    trafficRoadHash=(hash>>>0).toString(36);
+  }
+  return REF+":"+trafficRoadHash;
+}
 function buildSections(){   // map boxes used only to FETCH positions
-  const L=routeLen(), sig=routePts.length+":"+Math.round(L);
+  const L=routeLen(), sig=trafficRoadKey();
   if(sig===sectionSig) return; sectionSig=sig; sections=[]; prof=null; computeZones();
   for(const[,m]of vehicles) for(const[,f]of m) delete f._sn;
   if(L<500||routePts.length<2) return;
@@ -1338,6 +1409,8 @@ function buildProfile(now=Date.now()){
   let prior=null;
   for(let it=0;it<ASM.iter;it++) prior=profilePass(prior,input,ref);
   prof=prior;
+  prof.freeFlow=freeFlowPaces(prof,now);
+  prof.mapFlow=mapReferencePaces(prof.n,prof.C);
   // per cell: when it was last measured (>= minConf and >= MIN_JAM_BUSES buses); cells that lost their data keep the previous picture for CARRY_MS
   const mt=prof.mt;
   const good=(P,k)=>P.conf[k]>=ASM.minConf&&(!P.nv||P.nv[k]>=MIN_JAM_BUSES);
@@ -1389,11 +1462,72 @@ function profilePass(prev,input,now){
   return {C,n,pace,conf,plan,nv,mt,tRef,obs:pairs.length,veh,dwellPairs};
 }
 const haveTraffic=()=>!!prof&&prof.conf.some(c=>c>=ASM.minConf);
-const MIN_JAM_BUSES=3, PLAN_V_MAX=40/3.6;
+const MIN_JAM_BUSES=3;
+const FLOW_DAY=86400000, FLOW_DAYS=14, FASTEST_BUS_PACE=3.6/110;
+let flowHistory=null;
+function measuredTraffic(p,k){
+  return !!p&&p.conf[k]>=ASM.minConf&&(!p.nv||p.nv[k]>=MIN_JAM_BUSES)&&p.pace[k]>0&&Number.isFinite(p.pace[k]);
+}
+function freeFlowPaces(profile,now){
+  if(!road) return null;
+  const key="freeflow1:"+trafficRoadKey(), day=Math.floor(now/FLOW_DAY);
+  if(flowHistory?.key!==key){
+    let days={};
+    try{days=JSON.parse(load(key)||"{}")||{};}catch(_){}
+    flowHistory={key,days,savedAt:-Infinity,dirty:false,day:null,baseline:null};
+  }
+  const state=flowHistory, days=state.days;
+  if(state.day!==day){
+    for(const d of Object.keys(days)) if(Number(d)<day-FLOW_DAYS||Number(d)>day||days[d]?.length!==profile.n) delete days[d];
+    const past=Object.entries(days).filter(([d])=>Number(d)<day).map(([,paces])=>paces);
+    // Median of the fastest supported profile per day. A single noisy day or today's jam cannot set free flow.
+    const baseline=new Float64Array(profile.n);
+    if(past.length>=3) for(let k=0;k<profile.n;k++){
+      const paces=past.map(p=>p[k]).filter(p=>p>=FASTEST_BUS_PACE&&p<=3.6/8).sort((a,b)=>a-b);
+      if(paces.length>=3) baseline[k]=paces[Math.floor(paces.length/2)];
+    }
+    state.baseline=baseline;
+    state.day=day;
+  }
+  let today=days[day];
+  for(let k=0;k<profile.n;k++){
+    const p=profile.pace[k];
+    if(!measuredTraffic(profile,k)||p<FASTEST_BUS_PACE||p>3.6/8||Math.floor(profile.mt[k]/FLOW_DAY)!==day||now-profile.mt[k]>MAX_LAG_MS) continue;
+    if(!today) today=days[day]=Array(profile.n).fill(0);
+    const pace=Math.max(FASTEST_BUS_PACE,Math.round(p*1000)/1000);
+    if(!today[k]||pace<today[k]){today[k]=pace;state.dirty=true;}
+  }
+  if(state.dirty&&now-state.savedAt>=PROBE_MS&&store(key,JSON.stringify(days),(FLOW_DAYS+1)*FLOW_DAY)){
+    state.savedAt=now; state.dirty=false;
+  }
+  return state.baseline;
+}
+let mapFlowMemo=null;
+function mapReferencePaces(n,cell){
+  if(roadPaceShape!==routePts||!roadPaces) return null;
+  if(mapFlowMemo?.roadPaces===roadPaces) return mapFlowMemo.paces;
+  const length=new Float64Array(n), paces=new Float64Array(n);
+  for(let i=0;i<roadPaces.length;i++){
+    const pace=roadPaces[i];
+    if(!(pace>0&&Number.isFinite(pace))) continue;
+    const from=routeCum[i], to=routeCum[i+1];
+    for(let k=Math.floor(from/cell);k<n&&k*cell<to;k++){
+      const meters=Math.min(to,(k+1)*cell)-Math.max(from,k*cell);
+      length[k]+=meters; paces[k]+=meters*pace;
+    }
+  }
+  for(let k=0;k<n;k++) paces[k]=length[k]>=0.9*Math.min(cell,routeLen()-k*cell)&&length[k]>0?paces[k]/length[k]:0;
+  mapFlowMemo={roadPaces,paces};
+  return paces;
+}
+function trafficReferencePace(p,k){
+  return p.freeFlow?.[k]||p.mapFlow?.[k]||Math.max(FASTEST_BUS_PACE,p.plan?.[k]);
+}
 function cellLevel(k){ // 0 green, 1 orange, 2 red, null = not enough data
-  if(!prof||prof.conf[k]<ASM.minConf) return null;
-  if(prof.nv&&prof.nv[k]<MIN_JAM_BUSES) return null;   // too few buses to say anything about traffic
-  const r=Math.min(1/prof.pace[k],PLAN_V_MAX)/Math.min(1/prof.plan[k],PLAN_V_MAX);   // speed / planned speed; planned speed capped (timetable gaps can imply 100+ km/h in a city)
+  if(!measuredTraffic(prof,k)) return null;
+  const reference=trafficReferencePace(prof,k);
+  if(!Number.isFinite(reference)) return null;
+  const r=reference/prof.pace[k];
   return r>=0.85?0:r>=0.55?1:2;
 }
 // @end-route-model
@@ -1462,10 +1596,45 @@ function trafficRuns(){ // contiguous stretches with the same level
   for(let k=0;k<prof.n;k++){const lv=cellLevel(k);
     if(cur&&cur.lv===lv) cur.k1=k; else { if(cur&&cur.lv!=null) runs.push(cur); cur={lv,k0:k,k1:k}; } }
   if(cur&&cur.lv!=null) runs.push(cur);
-  for(const r of runs){ r.a0=r.k0*prof.C; r.a1=Math.min(routeLen(),(r.k1+1)*prof.C); let d=0,t=0,pd=0;
-    for(let k=r.k0;k<=r.k1;k++){d+=prof.C;t+=prof.C*prof.pace[k];pd+=prof.C*prof.plan[k];} r.speed=d/t; r.plan=d/pd; }
+  for(const r of runs){ r.a0=r.k0*prof.C; r.a1=Math.min(routeLen(),(r.k1+1)*prof.C); }
   return runs;
 }
+function trafficDelay(from,to,slowOnly=true){
+  const delay={seconds:0,current:0,reference:0,distance:0,learned:0,mapped:0};
+  if(!prof) return delay;
+  for(let k=Math.max(0,Math.floor(from/prof.C));k<prof.n&&k*prof.C<to;k++){
+    const level=cellLevel(k);
+    if(level==null||(slowOnly&&level===0)) continue;
+    const length=Math.min(to,routeLen(),(k+1)*prof.C)-Math.max(from,k*prof.C);
+    if(length<=0) continue;
+    delay.distance+=length;
+    delay.current+=length*prof.pace[k];
+    delay.reference+=length*trafficReferencePace(prof,k);
+    if(prof.freeFlow?.[k]>0) delay.learned+=length;
+    else if(prof.mapFlow?.[k]>0) delay.mapped+=length;
+  }
+  delay.seconds=Math.max(0,delay.current-delay.reference);
+  return delay;
+}
+function trafficHotspots(runs=trafficRuns()){
+  const spots=[];
+  for(const r of runs){
+    if(!r.lv) continue;
+    const last=spots.at(-1);
+    if(last&&r.a0-last.a1<=150){last.a1=r.a1;last.lv=Math.max(last.lv,r.lv);}
+    else spots.push({...r});
+  }
+  return spots.filter(r=>r.a1-r.a0>=(r.lv===2?200:300)).map(r=>({...r,delay:trafficDelay(r.a0,r.a1)}));
+}
+function delayBaseline(d){
+  const sources=[];
+  if(d.learned) sources.push("bus free flow");
+  if(d.mapped) sources.push("mapped road speed");
+  if(d.distance-d.learned-d.mapped>0.001) sources.push("timetable");
+  return sources.join(" + ");
+}
+function trafficDelayLabel(d){return d.seconds>=30?`+${Math.round(d.seconds/60)} min`:"";}
+function trafficDuration(seconds){return seconds<60?`${Math.round(seconds)} sec`:`${Math.round(seconds/6)/10} min`;}
 function runName(r){ // plain words: "near X" when the jam's head is close to a station, else "between X and Y"
   if(!stops.length) return "";
   let n=null,nd=Infinity; for(const x of stops){const d=Math.abs(x.along-r.a1); if(d<nd){nd=d;n=x;}}
@@ -1558,7 +1727,11 @@ async function produceStep(publish=()=>{},positions=null){   // positions: a rea
   return !genStale(g);
 }
 function saveProf(){   // the last congestion picture of this direction, shown at once next time (restoreSavedProf)
-  if(prof&&haveTraffic()) store("prof220:"+REF,JSON.stringify({t:Date.now(),L:Math.round(routeLen()),p:{C:prof.C,n:prof.n,pace:[...prof.pace],nv:[...prof.nv],mt:[...(prof.mt||[])],conf:[...prof.conf],plan:[...prof.plan],tRef:prof.tRef,obs:prof.obs,veh:prof.veh,dwellPairs:prof.dwellPairs}})); }
+  if(prof&&haveTraffic()) store("prof220:"+REF,JSON.stringify({t:Date.now(),L:Math.round(routeLen()),road:trafficRoadKey(),p:trafficProfileData()}));
+}
+function trafficProfileData(){
+  return prof&&{...prof,pace:[...prof.pace],conf:[...prof.conf],plan:[...prof.plan],nv:[...(prof.nv||[])],mt:[...(prof.mt||[])],freeFlow:[...(prof.freeFlow||[])],mapFlow:[...(prof.mapFlow||[])]};
+}
 // The shared picture as sent to every viewer (applySnapshot reads it).
 function snapshotOf(stage){
   const asOf=Date.now(), model=buildModel(); lastModel=model;
@@ -1567,7 +1740,7 @@ function snapshotOf(stage){
   const history=[...vehicles.values()].flatMap(m=>[...m.values()]).filter(r=>tms(r)>=asOf-HISTORY_MIN*60000);
   return {schema:1,stage,line:String(LINE),ref:String(REF),id:VERSION+"/"+REF+"/"+asOf+(stage==="buses"?"b":stage==="route"?"r":""),asOf,
     newestObservation:history.reduce((t,r)=>Math.max(t,tms(r)),0)||null,
-    road:routePts,profile:prof&&{...prof,pace:[...prof.pace],conf:[...prof.conf],plan:[...prof.plan],nv:[...prof.nv],mt:[...prof.mt]},
+    road:routePts,roadPaces:roadPaceShape===routePts?roadPaces:null,profile:trafficProfileData(),
     probeState,probeInfo,rows:history.map(({_sn,...row})=>row),arrivals,
     live:[...liveEta].map(([bus,m])=>[bus,[...m]]),liveState,
     // the line's timetable too: a page draws the line from this at once, while it checks Stride itself
@@ -1706,16 +1879,14 @@ function renderAccuracy(){
 function renderTraffic(){
   const el=$("traffic"); if(!el) return;
   if(probeState==="disabled"||!probeAt){el.innerHTML="";return;}   // details in ⚙︎ Diagnostics
-  const runs=trafficRuns(), hot=[];
-  for(const r of runs.filter(x=>x.lv>=1)){ const last=hot[hot.length-1];       // merge adjacent slow/jam stretches into one hotspot
-    if(last&&r.a0-last.a1<=150){ const t=(last.a1-last.a0)/last.speed+(r.a1-r.a0)/r.speed, pt=(last.a1-last.a0)/last.plan+(r.a1-r.a0)/r.plan;
-      const len=(last.a1-last.a0)+(r.a1-r.a0); last.a1=r.a1; last.lv=Math.max(last.lv,r.lv); last.speed=len/t; last.plan=len/pt; }
-    else hot.push({...r}); }
-  for(let i=hot.length-1;i>=0;i--) if(hot[i].a1-hot[i].a0<(hot[i].lv===2?200:300)) hot.splice(i,1);
-  const cov=prof?Math.round(prof.conf.filter(c=>c>=ASM.minConf).length*prof.C/100)/10:0;
+  const hot=trafficHotspots();
+  const cov=prof?Math.round(prof.conf.filter((_,k)=>measuredTraffic(prof,k)).length*prof.C/100)/10:0;
   if(!hot.length){ el.innerHTML=cov?`<div class="mut" style="font-size:13px;padding:4px 2px">No sustained slowdown detected · ${cov} km with speed data out of ${(routeLen()/1000).toFixed(1)} km</div>`:""; return; }
   let h=`<div class="card"><h4>Traffic</h4>`;
-  for(const r of hot) h+=`<div>${r.lv===2?"🔴 Heavy":"🟠 Slow"}: <span class="rtl">${esc(runName(r))}</span> <span class="mut">· ${Math.round(r.speed*3.6)} km/h, usually ${Math.round(r.plan*3.6)}</span></div>`;
+  for(const r of hot){
+    const d=r.delay, badge=trafficDelayLabel(d), speed=Math.round(3.6*d.distance/d.current);
+    h+=`<div>${r.lv===2?"🔴 Heavy":"🟠 Slow"} · <span class="rtl">${esc(runName(r))}</span>${badge?` · <b>${badge}</b>`:""} <span class="mut">· ${speed} km/h · vs ${delayBaseline(d)}</span></div>`;
+  }
   el.innerHTML=h+"</div>";
 }
 
@@ -1869,13 +2040,22 @@ function animate(entry,to,D=1200,linear=false){   // linear: the 1-s steps of th
 }
 function renderHot(){
   if(!HAVE_MAP) return; hotLayer.clearLayers();
-  for(const r of trafficRuns()){
-    const tip=`${esc(runName(r))}: ${Math.round(r.speed*3.6)} km/h (planned ${Math.round(r.plan*3.6)})`;
-    L.polyline(slice(r.a0,r.a1),{color:LEVEL_COLOR[r.lv],weight:5,opacity:1}).bindTooltip(tip).addTo(hotLayer);   // recolours the route line underneath
-    if(r.lv===2&&r.a1-r.a0>=200){   // on the jam stretch, as far from stations as possible (never on top of them)
-      let best=(r.a0+r.a1)/2, bd=-1;
-      for(let k=1;k<10;k++){ const a=r.a0+(r.a1-r.a0)*k/10, d=Math.min(...stops.map(s=>Math.abs((s.along??1e9)-a))); if(d>bd){bd=d;best=a;} }
-      L.marker(pointAt(best),{pane:"warnPane",keyboard:false,icon:L.divIcon({className:"",iconSize:[0,0],html:'<div class="hot">⚠️</div>'})}).bindTooltip("Jam: "+tip).addTo(hotLayer); }
+  const runs=trafficRuns();
+  for(const r of runs){
+    const d=trafficDelay(r.a0,r.a1,false);
+    const tip=`${esc(runName(r))} · ${Math.round(3.6*d.distance/d.current)} km/h · ${Math.round(3.6*d.distance/d.reference)} km/h baseline (${delayBaseline(d)})`;
+    L.polyline(slice(r.a0,r.a1),{color:LEVEL_COLOR[r.lv],weight:5,opacity:1}).bindTooltip(tip).addTo(hotLayer);
+  }
+  for(const r of trafficHotspots(runs)){
+    const d=r.delay, badge=trafficDelayLabel(d);
+    if(!badge) continue;
+    let position=(r.a0+r.a1)/2, clearance=-1;
+    for(let k=1;k<10;k++){
+      const a=r.a0+(r.a1-r.a0)*k/10, nearest=Math.min(...stops.map(s=>Math.abs(s.along-a)));
+      if(nearest>clearance){clearance=nearest;position=a;}
+    }
+    const detail=`<b>${badge} estimated traffic delay</b><br>${esc(runName(r))}<br>${trafficDuration(d.current)} through ${(d.distance/1000).toFixed(1)} km of slowdown<br>${trafficDuration(d.reference)} vs ${delayBaseline(d)}`;
+    L.marker(pointAt(position),{pane:"warnPane",alt:`${badge} estimated traffic delay`,icon:L.divIcon({className:"",iconSize:[0,0],html:`<div class="hot${r.lv===2?" heavy":""}">${badge}</div>`})}).bindPopup(detail).addTo(hotLayer);
   }
 }
 function renderMap(model){
@@ -2314,6 +2494,9 @@ function renderBusCard(model){ const el=$("busCard"); if(!el) return;
   if(!b){ el.hidden=true; if(SEL_BUS&&model.length){ SEL_BUS=null; CARD_OPEN=false; } return; }
   if(!CARD_OPEN){ el.hidden=true; return; }
   const now=Date.now(), a=busNowAlong(b), age=Math.round((now-tms(b.r))/60000);
+  const target=[myStop(),toStop()].find(s=>s&&s.along>a+30);
+  const delay=b.stale?null:trafficDelay(a,target?.along??routeLen());
+  const badge=delay?trafficDelayLabel(delay):"";
   const next=stops.filter(s=>s.along>a+30).slice(0,6).map(s=>{
     const prediction=rankedPrediction(b,s);
     const operator=b.etas.find(e=>e.code===s.code)?.eta;
@@ -2321,6 +2504,7 @@ function renderBusCard(model){ const el=$("busCard"); if(!el) return;
   });
   el.innerHTML=`<div class="hd"><b>${esc(title.num)}${b.start!=null?` · departed ${hm(b.start)}`:""}</b><button class="chip icon" id="busX" aria-label="Hide">✕</button></div>
     <div class="mut">${b.stale?"no recent update":b.live?"live":"recent"} · position ${age<1?"under 1":age} min old ${delayHtml(b)}</div>
+    ${badge?`<div class="mut"><b>${badge} in traffic</b> ${target?`to <span class="rtl">${esc(shortName(target.name))}</span>`:"ahead"} · vs ${delayBaseline(delay)}</div>`:""}
     ${next.length?`<table>${next.map(x=>`<tr><td><span class="rtl">${esc(x.s.name)}</span>${x.s.code===MY_STOP?" ⭐":x.s.code===TO_STOP?" 🏁":""}</td><td style="text-align:right;white-space:nowrap">${x.t?`<b>${hm(x.t)}</b> <span class="mut">${Math.max(0,Math.round((x.t-now)/60000))} min${x.other?` · op. ${hm(x.other)}`:""}</span>`:"–"}</td></tr>`).join("")}</table>`:`<div class="mut">At the end of the line.</div>`}`;
   el.hidden=false; $("busX").onclick=()=>{ CARD_OPEN=false; el.hidden=true; }; 
 }

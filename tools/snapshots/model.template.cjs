@@ -10,7 +10,7 @@ function createModel(LINE,ref,upstream=fetch,traffic=createTrafficStore(upstream
   const step=noop, scheduleLineRetry=noop, refresh=noop, restoreSavedProf=()=>false;
   const drawStops=()=>layoutRoute();
   const memory=new Map(), KEEP_MS=86400000, kvKey=k=>"kv/"+LINE+"/"+ref+"/"+k;
-  const store=(k,v)=>{ memory.set(k,v); try{ kv?.put(kvKey(k),v,Date.now()+KEEP_MS); }catch(_){} return true; };
+  const store=(k,v,ttl=KEEP_MS)=>{ memory.set(k,v); try{ kv?.put(kvKey(k),v,Date.now()+ttl); }catch(_){} return true; };
   const load=k=>{ if(memory.has(k)) return memory.get(k); let v=null; try{ v=kv?.get(kvKey(k),Date.now())??null; }catch(_){}
     if(v!=null) memory.set(k,v); return v; };
   const ttClear=noop;

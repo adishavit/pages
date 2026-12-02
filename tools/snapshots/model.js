@@ -38,7 +38,7 @@ window.collect=async()=>{
   const history=[...vehicles.values()].flatMap(m=>[...m.values()]).filter(r=>tms(r)>=asOf-HISTORY_MIN*60000);
   return {schema:1,line:String(LINE),ref:String(REF),id:VERSION+"/"+REF+"/"+asOf,asOf,
     newestObservation:history.reduce((t,r)=>Math.max(t,tms(r)),0)||null,
-    road:routePts,profile:prof && {...prof,pace:[...prof.pace],conf:[...prof.conf],plan:[...prof.plan],nv:[...prof.nv],mt:[...prof.mt]},
+    road:routePts,roadPaces:roadPaceShape===routePts?roadPaces:null,profile:trafficProfileData(),
     probeState,probeInfo,rows:history.map(({_sn,...row})=>row),arrivals,
     live:[...liveEta].map(([bus,m])=>[bus,[...m]]),liveState};
 };
