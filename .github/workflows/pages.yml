@@ -7,6 +7,8 @@ on:
     branches: [main]
   pull_request:          # check only, no deploy
   workflow_dispatch:     # manual re-deploy
+  schedule:              # daily: the Ministry timetable files for the coming 14 days (the Worker is not redeployed)
+    - cron: "23 1 * * *"   # 03:23 Israel winter time
 permissions:
   contents: read
   pages: write
@@ -43,7 +45,7 @@ jobs:
           exit 1
   backend:
     needs: check
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && github.event_name != 'schedule'
     runs-on: ubuntu-latest
     outputs:
       available: ${{ steps.publish.outputs.available }}
@@ -76,19 +78,41 @@ jobs:
           echo "available=true" >> "$GITHUB_OUTPUT"
   build:
     needs: backend
-    if: github.event_name != 'pull_request'
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && (needs.backend.result == 'success' || needs.backend.result == 'skipped') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - name: Enable shared route snapshots when the relay is configured
-        if: needs.backend.outputs.available == 'true'
-        run: sed -i 's|name="pluribus-snapshots" content=""|name="pluribus-snapshots" content="https://pluribus-snapshots.adishavit.workers.dev/snapshot/v1"|' pluribus/index.html
+        run: |
+          live=false
+          if [[ "${{ needs.backend.outputs.available }}" == "true" ]]; then live=true
+          elif [[ "${{ github.event_name }}" == "schedule" ]] && curl -fsS --max-time 30 https://pluribus-snapshots.adishavit.workers.dev/health | jq -e '.schema == 1'; then live=true; fi
+          if $live; then sed -i 's|name="pluribus-snapshots" content=""|name="pluribus-snapshots" content="https://pluribus-snapshots.adishavit.workers.dev/snapshot/v1"|' pluribus/index.html; fi
       - uses: actions/configure-pages@v5
       - uses: actions/jekyll-build-pages@v1
         with: { source: ./, destination: ./_site }
+      # The Ministry of Transport timetable as small per-line files (tools/timetable/build.py). If it fails, the app
+      # asks Stride as before; the site is published either way.
+      - id: mot
+        name: Ministry timetable version
+        continue-on-error: true
+        run: |
+          m=$(curl -fsSI --max-time 60 https://gtfs.mot.gov.il/gtfsfiles/israel-public-transportation.zip | tr -d '\r' | sed -n 's/^last-modified: //Ip')
+          echo "modified=$(echo "$m" | tr -c 'A-Za-z0-9\n' '-')" >> "$GITHUB_OUTPUT"   # a cache key: no commas
+      - uses: actions/cache@v4
+        id: motcache
+        if: steps.mot.outputs.modified != ''
+        with: { path: gtfs.zip, key: "mot-gtfs-${{ steps.mot.outputs.modified }}" }
+      - name: Ministry timetable files
+        continue-on-error: true
+        run: |
+          [[ -s gtfs.zip ]] || curl -fsS --max-time 900 -o gtfs.zip https://gtfs.mot.gov.il/gtfsfiles/israel-public-transportation.zip
+          sudo chown -R "$USER" _site
+          python3 tools/timetable/build.py gtfs.zip _site/pluribus/tt
       - uses: actions/upload-pages-artifact@v3
   deploy:
     needs: build
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     environment:
       name: github-pages

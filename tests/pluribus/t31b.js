@@ -18,6 +18,7 @@ const dom=new JSDOM(html,{url:"http://videocortex.io/pages/pluribus/"+stopQ,runS
       stop_sequence:i+1,gtfs_stop__code:20750+i,gtfs_stop__name:"Stop "+i,gtfs_stop__city:"city",
       gtfs_stop__lat:32.06+i*.01,gtfs_stop__lon:34.78+i*.01,arrival_time:py(now+i*60000)
     })));
+    if(u.includes("/tt/")) return Promise.resolve({ok:false,status:404,headers:{get:()=>null},json:async()=>({})});   // no timetable files: Stride
     return new Promise((res,rej)=>{ if(o.signal) o.signal.addEventListener("abort",()=>rej(Object.assign(new Error("aborted"),{name:"AbortError"}))); });
   };}});
 const w=dom.window,d=w.document,t=id=>d.getElementById(id).textContent.replace(/\s+/g," ").trim();

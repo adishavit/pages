@@ -362,7 +362,7 @@ setTimeout(function(){ if(window.__appStarted) return; var d=document.createElem
 <script>if(!window.L)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <script>
 "use strict";
-const VERSION="v256"; window.__appStarted=true;
+const VERSION="v257"; window.__appStarted=true;
 const PAGE_LOADED=Date.now();
 // ---------- debug log ----------
 const LOG=[];
@@ -448,7 +448,35 @@ async function getJSON(label,url,ms=TIMEOUT_MS,wantArray=true,headers={}){
 }
 
 // @route-model
+// The Ministry of Transport timetable, prepared daily by tools/timetable/build.py and published with the page, one file
+// per line number. It answers the timetable lookups (a day's directions of a line, a direction's trips, a trip's stops)
+// in one request instead of 4-6 Stride calls (15-30 s each when Stride is busy), also for days Stride has not loaded
+// yet (it loads each day after it starts). Without a file (failed, or a line it does not know): Stride, as before.
+const TT_BASE=typeof location!=="undefined"&&/^https?:/.test(location.href)?new URL("tt/",location.href).href:"https://videocortex.io/pages/pluribus/tt/";
+const ttFiles=new Map(), ttRoutes=new Map();
+function ttFile(line){ const k=String(line);
+  if(!ttFiles.has(k)) ttFiles.set(k,getJSON("timetable "+k,`${TT_BASE}l/${encodeURIComponent(k.replace(/[^\p{L}\p{N}]/gu,"_"))}.json`,3000,false)
+    .then(f=>{ for(const r of f.routes) ttRoutes.set(String(r.route.line_ref),r); return f; }).catch(()=>null));
+  return ttFiles.get(k); }
+const ilMidnight=d=>{ const h=+new Date(Date.parse(d+"T12:00:00Z")).toLocaleString("en-GB",{hour:"2-digit",hour12:false,timeZone:TZ}); return Date.parse(d+"T00:00:00Z")-(h-12)*3600000; };
+async function fromTimetable(url){
+  const u=new URL(url), q=u.searchParams, iso=ms=>new Date(ms).toISOString();
+  if(u.pathname.endsWith("/gtfs_routes/list")){
+    const d=q.get("date_from"); if(!q.get("route_short_name")||d!==q.get("date_to")) return null;
+    const f=await ttFile(q.get("route_short_name")); if(!f) return null;
+    return f.routes.filter(r=>r.days[d]!=null).map(r=>({...r.route,id:`tt:${r.route.line_ref}:${d}`,date:d}));
+  }
+  const id=q.get("gtfs_route_id")||q.get("gtfs_ride_ids")||""; if(!id.startsWith("tt:")) return null;
+  const [,ref,d,k]=id.split(":"), r=ttRoutes.get(ref); if(!r) return null;
+  const t0=ilMidnight(d), table=r.tables[r.days[d]]||[];
+  if(u.pathname.endsWith("/gtfs_rides/list"))
+    return table.map(([s,dur,trip],i)=>({id:`tt:${ref}:${d}:${i}`,start_time:iso(t0+s*1000),end_time:iso(t0+(s+dur)*1000),journey_ref:trip+"_tt",gtfs_route__date:d}));
+  const s=(table[+k]||[])[0]; if(s==null) return [];
+  return r.stops.map(([seq,code,name,city,lat,lon,off,pu,dof])=>({id:`${id}:${seq}`,stop_sequence:seq,gtfs_stop__code:code,gtfs_stop__name:name,gtfs_stop__city:city,
+    gtfs_stop__lat:lat,gtfs_stop__lon:lon,arrival_time:iso(t0+(s+off)*1000),departure_time:iso(t0+(s+off)*1000),pickup_type:pu,drop_off_type:dof}));
+}
 async function getPages(label,url){
+  if(/\/gtfs_(routes|rides|ride_stops)\/list/.test(url)){ const t=await fromTimetable(url); if(t){ log(`<- ${label} from the timetable (${t.length})`); return t; } }
   const size=Number(new URL(url).searchParams.get("limit"));
   if(!(size>0)) throw new Error("Pagination requires a positive limit");
   const rows=[], seen=new Set();

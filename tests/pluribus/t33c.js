@@ -13,6 +13,7 @@ const dom=new JSDOM(html,{url:"http://videocortex.io/pages/pluribus/"+stopQ,runS
     if(/workers\.dev\/\d+$/.test(u)) return ok({errors:null,timestamp:py(now),visits:{"20750":[{line_id:19094,line_name:"484",vehicle_ref:"111",timestamp:py(now-30000),location:{lat:32.07,lon:34.79},eta:py(now+300000)}]}});
     if(u.includes("version.json")) return ok({version:"v42"});
     if(u.includes("gtfs_routes/list")) return ok(routes);
+    if(u.includes("/tt/")) return Promise.resolve({ok:false,status:404,headers:{get:()=>null},json:async()=>({})});   // no timetable files: Stride
     return new Promise((res,rej)=>{ if(o.signal) o.signal.addEventListener("abort",()=>rej(Object.assign(new Error("aborted"),{name:"AbortError"}))); });
   };}});
 const w=dom.window,d=w.document,t=id=>d.getElementById(id).textContent.replace(/\s+/g," ").trim();
