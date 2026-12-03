@@ -203,3 +203,12 @@ test("a traffic read is shared for a minute, not for the rest of its 5-min windo
   time+=60000; await store.collect("c",[box],window);
   assert.equal(reads,2);                                   // later in the window: read again
 });
+test("a new line's areas are read up to 8 at a time (3 at a time made congestion wait 40-90 s)",async()=>{
+  const {createTrafficStore}=require("./traffic");
+  let open=0, most=0;
+  const store=createTrafficStore(async()=>{ open++; most=Math.max(most,open); await new Promise(r=>setTimeout(r,20)); open--; return Response.json([]); },()=>1800000000000);
+  const boxes=Array.from({length:16},(_,i)=>[31+i*0.2,34,31.05+i*0.2,34.05]);   // 16 separate areas, like line 601
+  const r=await store.collect("601",boxes,{from:1800000000000-1800000,to:1800000000000});
+  assert.equal(r.areas,16); assert.equal(r.failed,0);
+  assert.equal(most,8);
+});

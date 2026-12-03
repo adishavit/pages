@@ -1,5 +1,5 @@
 // Share observations. Road matching, heading and congestion remain route-specific.
-const PAGE_SIZE=1000, WINDOW_MS=300000, REUSE_MS=60000;
+const PAGE_SIZE=1000, WINDOW_MS=300000, REUSE_MS=60000, MAX_READS=8;
 const area=([south,west,north,east])=>(north-south)*(east-west);
 const contains=(a,b)=>a[0]<=b[0] && a[1]<=b[1] && a[2]>=b[2] && a[3]>=b[3];
 const inside=(p,b)=>p.lat>=b[0] && p.lon>=b[1] && p.lat<=b[2] && p.lon<=b[3];
@@ -54,8 +54,10 @@ async function readArea(box,window,upstream){
 function createTrafficStore(upstream=fetch,clock=Date.now,storage){
   const routes=new Map(storage?.get("active-routes",clock()) || []), cache=new Map(), waiting=[];
   let running=0;
+  // Area reads at once, for all routes of this Worker. 3 made a new line's congestion wait 40-90 s: 16 areas of line 601
+  // (19 pages, 10k positions) took 54 s three at a time and 3 s all at once from a browser on 3 Dec 2026.
   async function limitedRead(box,window){
-    if(running===3) await new Promise(resolve=>waiting.push(resolve));
+    if(running===MAX_READS) await new Promise(resolve=>waiting.push(resolve));
     else running++;
     try{return await readArea(box,window,upstream);}
     finally{if(waiting.length) waiting.shift()(); else running--;}
