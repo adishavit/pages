@@ -58,7 +58,8 @@ const w=dom.window, run=c=>w.eval(c);
   run("clearTimeout(timer)");
 
   // A recently produced snapshot can still be missing the bus approaching the selected stop.
-  run(`MY_STOP="101"; window.liveReads=0; window.snapSeq=0; window.positionAge=13*60000;
+  run(`liveRetryAt=0; stationFallback.clear();   // earlier route-stage polls asked the live feed (unanswered here)
+    MY_STOP="101"; window.liveReads=0; window.snapSeq=0; window.positionAge=13*60000;
     getJSON=async(label,url)=>{
       if(label.startsWith("route snapshot")) return {schema:1,stage:"full",line:"19",ref:"10804",asOf:Date.now(),id:"gps-"+ ++snapSeq,
         newestObservation:Date.now()-positionAge,rows:[],arrivals:[],live:[],road:setup.stops.map(s=>[s.lat,s.lon]),probeState:"off",probeInfo:"",liveState:"untried",profile:null,setup};

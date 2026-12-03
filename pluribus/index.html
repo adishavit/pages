@@ -362,7 +362,7 @@ setTimeout(function(){ if(window.__appStarted) return; var d=document.createElem
 <script>if(!window.L)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <script>
 "use strict";
-const VERSION="v258"; window.__appStarted=true;
+const VERSION="v259"; window.__appStarted=true;
 const PAGE_LOADED=Date.now();
 // ---------- debug log ----------
 const LOG=[];
@@ -455,8 +455,10 @@ async function getJSON(label,url,ms=TIMEOUT_MS,wantArray=true,headers={}){
 const TT_BASE=typeof location!=="undefined"&&/^https?:/.test(location.href)?new URL("tt/",location.href).href:"https://videocortex.io/pages/pluribus/tt/";
 const ttFiles=new Map(), ttRoutes=new Map();
 function ttFile(line){ const k=String(line);
-  if(!ttFiles.has(k)) ttFiles.set(k,getJSON("timetable "+k,`${TT_BASE}l/${encodeURIComponent(k.replace(/[^\p{L}\p{N}]/gu,"_"))}.json`,3000,false)
-    .then(f=>{ for(const r of f.routes) ttRoutes.set(String(r.route.line_ref),r); return f; }).catch(()=>null));
+  // a failure is not remembered: the next lookup asks again (a phone that missed the file once, e.g. on a slow
+  // connection or during a deploy, otherwise waited on Stride for the rest of the session)
+  if(!ttFiles.has(k)) ttFiles.set(k,getJSON("timetable "+k,`${TT_BASE}l/${encodeURIComponent(k.replace(/[^\p{L}\p{N}]/gu,"_"))}.json`,8000,false)
+    .then(f=>{ for(const r of f.routes) ttRoutes.set(String(r.route.line_ref),r); return f; }).catch(()=>{ ttFiles.delete(k); return null; }));
   return ttFiles.get(k); }
 const ilMidnight=d=>{ const h=+new Date(Date.parse(d+"T12:00:00Z")).toLocaleString("en-GB",{hour:"2-digit",hour12:false,timeZone:TZ}); return Date.parse(d+"T00:00:00Z")-(h-12)*3600000; };
 async function fromTimetable(url){
@@ -1260,10 +1262,11 @@ function liveAhead(){
   const bs=lastModel.filter(b=>!b.stale&&b.off<300).sort((a,b)=>(b.ref===SEL_BUS)-(a.ref===SEL_BUS));
   return [...new Set(bs.map(next).filter(Boolean))];
 }
+// with no bus known yet: three stops spread along the line (the feed lists the buses approaching each)
+function liveSpread(){ const n=stops.length; return n?[n-1,Math.round(n*0.65),Math.round(n*0.35)].map(i=>stops[Math.min(n-1,Math.max(0,i))].code):[]; }
 function liveStopCode(){
-  const n=stops.length; if(!n) return null;
-  const spread=[n-1,Math.round(n*0.65),Math.round(n*0.35)].map(i=>stops[Math.min(n-1,Math.max(0,i))].code);
-  const ahead=liveAhead(), others=ahead.length?ahead:spread, turn=liveTurn++;
+  if(!stops.length) return null;
+  const ahead=liveAhead(), others=ahead.length?ahead:liveSpread(), turn=liveTurn++;
   if(MY_STOP&&turn%2===0) return MY_STOP;
   return others[Math.floor(turn/2)%others.length];
 }
@@ -2904,7 +2907,7 @@ async function supplementSnapshotLive(){
   // the stop read longest ago among: my stop, the stop ahead of the selected bus, of the other buses (ties in that order),
   // unless it was read within the last minute
   const age=c=>Date.now()-(stationFallback.get(c)?.at??-Infinity);
-  const code=[...new Set([MY_STOP,...liveAhead()].filter(Boolean))].reduce((x,c)=>x==null||age(c)>age(x)?c:x,null);
+  const ahead=liveAhead(), code=[...new Set([MY_STOP,...(ahead.length?ahead:liveSpread())].filter(Boolean))].reduce((x,c)=>x==null||age(c)>age(x)?c:x,null);
   if(code&&age(code)>=REFRESH_MS){
     const entry={gen:g,at:Date.now(),rows:null,arrivals:new Map()};
     entry.rows=await fetchLive(code,entry.arrivals);
@@ -2935,7 +2938,9 @@ async function refresh(){
     if(SNAP_URL&&Date.now()>=snapRetryAt){
       try{ snap=await readPollSnapshot(REF);
         if(genStale(g)) return;
-        if(snap.stage==="route"){ drawSnapshotRoad(snap); soon=3000; return; }
+        // the Worker is still reading Stride for this line (a line nobody had open: ~25 s for 484 on 3 Dec): show the
+        // live feed's buses meanwhile (seconds old, under a second to read)
+        if(snap.stage==="route"){ drawSnapshotRoad(snap); soon=3000; await supplementSnapshotLive(); return; }
         if(snap.stage==="stale"){   // the Worker is refreshing an older picture (Stride slow): ask again in 3 s
           if(!refresh.staleSince) refresh.staleSince=Date.now();
           if(Date.now()-refresh.staleSince<60000){ soon=3000; log("snapshot: refreshing ("+snap.id+")"); return; }

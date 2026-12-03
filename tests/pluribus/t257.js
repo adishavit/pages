@@ -35,5 +35,16 @@ const w=dom.window, run=c=>w.eval(c);
     $("lineIn").value="9998"; $("lineForm").dispatchEvent(new Event("submit",{cancelable:true}));`);
   await new Promise(r=>setTimeout(r,50));
   assert.ok(run("calls.some(u=>u.includes('gtfs_routes/list?route_short_name=9998'))"),"asked Stride");
+  // a failed file fetch is asked again next time, not remembered for the session
+  run(`window.failTT=true; calls.length=0; getJSON=async(label,url)=>{ calls.push(url); if(url.includes("/tt/l/72.json")){ if(failTT) throw Error("timeout");
+      return {line:"72",routes:[{...FILE.routes[0],route:{...FILE.routes[0].route,line_ref:7272,route_short_name:"72"}}]}; } return []; };
+    $("lineIn").value="72"; $("lineForm").dispatchEvent(new Event("submit",{cancelable:true}));`);
+  await new Promise(r=>setTimeout(r,50));
+  assert.match(run(`$("lineOpts").textContent`),/No line 72/,"file down and Stride empty");
+  run(`failTT=false; calls.length=0; $("lineForm").dispatchEvent(new Event("submit",{cancelable:true}));`);
+  await new Promise(r=>setTimeout(r,50));
+  assert.ok(run("calls.some(u=>u.includes('/tt/l/72.json'))"),"asked for the file again: "+run("JSON.stringify(calls)"));
+  assert.equal(run(`$("lineOpts").querySelectorAll(".opt").length`),1,"and used it");
+  assert.ok(!run("calls.some(u=>u.includes('gtfs_routes'))"),"not Stride");
   console.log("Harness passed");
 }catch(e){ console.error(e); process.exitCode=1; } finally { w.close(); } })();
