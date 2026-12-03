@@ -212,3 +212,14 @@ test("a new line's areas are read up to 8 at a time (3 at a time made congestion
   assert.equal(r.areas,16); assert.equal(r.failed,0);
   assert.equal(most,8);
 });
+test("collect reports its timing: areas read, pages, the longest wait for a slot and the slowest read",async()=>{
+  const {createTrafficStore}=require("./traffic");
+  let t=1800000000000;
+  const store=createTrafficStore(async()=>{ await new Promise(r=>setTimeout(r,5)); return Response.json([]); },()=>t);
+  const boxes=Array.from({length:10},(_,i)=>[31+i*0.2,34,31.05+i*0.2,34.05]);
+  const r=await store.collect("x",boxes,{from:t-1800000,to:t});
+  assert.equal(r.timing.areas,10); assert.equal(r.timing.read,10); assert.equal(r.timing.pages,10);
+  assert.ok(r.timing.maxWaitMs>=0&&r.timing.maxReadMs>=0);
+  const again=await store.collect("x",boxes,{from:t-1800000,to:t});
+  assert.equal(again.timing.read,0,"reused within a minute: nothing read");
+});

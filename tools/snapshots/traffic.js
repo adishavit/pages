@@ -52,14 +52,16 @@ async function readArea(box,window,upstream){
 }
 
 function createTrafficStore(upstream=fetch,clock=Date.now,storage){
-  const routes=new Map(storage?.get("active-routes",clock()) || []), cache=new Map(), waiting=[];
+  const routes=new Map(storage?.get("active-routes",clock()) || []), cache=new Map(), waiting=[]; let seq=0;   // seq: which collect began a read (the rest are reused)
   let running=0;
   // Area reads at once, for all routes of this Worker. 3 made a new line's congestion wait 40-90 s: 16 areas of line 601
   // (19 pages, 10k positions) took 54 s three at a time and 3 s all at once from a browser on 3 Dec 2026.
   async function limitedRead(box,window){
+    const queued=clock();
     if(running===MAX_READS) await new Promise(resolve=>waiting.push(resolve));
     else running++;
-    try{return await readArea(box,window,upstream);}
+    const started=clock();
+    try{ const data=await readArea(box,window,upstream); data.waitMs=started-queued; data.readMs=clock()-started; return data; }
     finally{if(waiting.length) waiting.shift()(); else running--;}
   }
   function read(box,window){
@@ -78,6 +80,7 @@ function createTrafficStore(upstream=fetch,clock=Date.now,storage){
       storage?.put("area/"+key,data,window.to+WINDOW_MS);
       return data;
     }).catch(error=>{cache.delete(key); throw error;});
+    entry.result.born=seq;
     cache.set(key,entry);
     return entry.result;
   }
@@ -92,14 +95,18 @@ function createTrafficStore(upstream=fetch,clock=Date.now,storage){
     routes.set(route,{boxes:boxes.map(b=>Array.from(b,n=>Number(n.toFixed(5)))),used:now});
     storage?.put("active-routes",[...routes],now+2*WINDOW_MS);
     const plan=planAreas([...routes].map(([key,v])=>[key,v.boxes])).filter(g=>g.routes.has(route));
-    const results=await Promise.allSettled(plan.map(g=>read(g.box,window)));
+    const mine=++seq, reads=plan.map(g=>read(g.box,window)), fresh=reads.map(p=>p.born===mine), results=await Promise.allSettled(reads);
     const rows=new Map(); let failed=0;
     results.forEach((result,i)=>{
       if(result.status==="rejected"){failed++;return;}
       const boxes=plan[i].members.filter(m=>m.route===route).map(m=>m.box);
       for(const row of result.value.rows) if(boxes.some(b=>inside(row,b))) rows.set(row.id,row);
     });
-    return {rows:[...rows.values()].sort((a,b)=>a.id-b.id),failed,areas:plan.length};
+    // timing, published in the snapshot: why a line's congestion was slow (waiting for a read slot, or Stride itself)
+    const ok=results.map((r,i)=>r.status==="fulfilled"&&fresh[i]?r.value:null).filter(Boolean);
+    const timing={ms:clock()-now,areas:plan.length,read:ok.length,pages:ok.reduce((n,d)=>n+d.pages,0),
+      maxWaitMs:Math.max(0,...ok.map(d=>d.waitMs||0)),maxReadMs:Math.max(0,...ok.map(d=>d.readMs||0)),busy:running,queued:waiting.length};
+    return {rows:[...rows.values()].sort((a,b)=>a.id-b.id),failed,areas:plan.length,timing};
   }};
 }
 module.exports={createTrafficStore,planAreas};

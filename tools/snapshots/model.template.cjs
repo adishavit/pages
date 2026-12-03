@@ -30,11 +30,14 @@ function createModel(LINE,ref,upstream=fetch,traffic=createTrafficStore(upstream
   // @insert-route-model
   const LIVE_BASE=RELAY_DEFAULT;
   // the shared traffic store: overlapping routes reuse each other's area reads
-  const readTraffic=(secs,window)=>traffic.collect(String(REF),secs.map(({box:[south,north,west,east]})=>[south,west,north,east]),window);
+  let trafficTiming=null;
+  const readTraffic=(secs,window)=>traffic.collect(String(REF),secs.map(({box:[south,north,west,east]})=>[south,west,north,east]),window)
+    .then(r=>{ trafficTiming=r.timing; return r; });
   let serviceDay, recheckAt=0;
   // read(onStage): one step of the page's own producer. onStage gets each usable snapshot: "buses" first, then "full".
   return {async read(onStage=()=>{}){
-    positionReads=0;
+    positionReads=0; trafficTiming=null;
+    const began=Date.now(), stageMs={};
     let positions=null, firstRoad=null, twins=null;
     if(todayIL()!==serviceDay && Date.now()>=recheckAt){
       // the positions need only the line id: read them while the timetable loads (the road follows in the step)
@@ -53,7 +56,9 @@ function createModel(LINE,ref,upstream=fetch,traffic=createTrafficStore(upstream
     let snapshot=null;
     const refresh=(async()=>{
       await twins;
-      await produceStep(stage=>{ if(stage==="rows") return; snapshot=snapshotOf(stage); onStage(snapshot); },positions);
+      // timing of this refresh in the snapshot (ms from its start to each stage, and the congestion reads)
+      await produceStep(stage=>{ if(stage==="rows") return; stageMs[stage]=Date.now()-began; snapshot=snapshotOf(stage);
+        snapshot.timing={...stageMs,traffic:trafficTiming}; onStage(snapshot); },positions);
     })();
     if(firstRoad){
       // A cold route may have a street shape and timetable well before either live feed.
