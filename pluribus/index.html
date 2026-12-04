@@ -465,7 +465,7 @@ async function fromTimetable(url){
   const u=new URL(url), q=u.searchParams, iso=ms=>new Date(ms).toISOString();
   if(u.pathname.endsWith("/gtfs_routes/list")){
     const d=q.get("date_from"); if(!q.get("route_short_name")||d!==q.get("date_to")) return null;
-    const f=await ttFile(q.get("route_short_name")); if(!f) return null;
+    const f=await ttFile(q.get("route_short_name")); if(!f||d<f.first||d>f.last) return null;   // a day the file does not cover: Stride
     return f.routes.filter(r=>r.days[d]!=null).map(r=>({...r.route,id:`tt:${r.route.line_ref}:${d}`,date:d}));
   }
   const id=q.get("gtfs_route_id")||q.get("gtfs_ride_ids")||""; if(!id.startsWith("tt:")) return null;

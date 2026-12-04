@@ -46,5 +46,10 @@ const w=dom.window, run=c=>w.eval(c);
   assert.ok(run("calls.some(u=>u.includes('/tt/l/72.json'))"),"asked for the file again: "+run("JSON.stringify(calls)"));
   assert.equal(run(`$("lineOpts").querySelectorAll(".opt").length`),1,"and used it");
   assert.ok(!run("calls.some(u=>u.includes('gtfs_routes'))"),"not Stride");
+  // a day the file does not cover (it starts on the day it was built): Stride, e.g. yesterday's directions
+  run(`calls.length=0; window.FILE2={line:"55",first:todayIL(),last:todayIL(),routes:[]};
+    getJSON=async(label,url)=>{ calls.push(url); if(url.includes("/tt/l/55.json")) return FILE2; return []; };`);
+  await run(`getPages("routes-y",routesUrl(dayIL(-1),"55"))`);
+  assert.ok(run("calls.some(u=>u.includes('gtfs_routes/list?route_short_name=55'))"),"yesterday from Stride: "+run("JSON.stringify(calls)"));
   console.log("Harness passed");
 }catch(e){ console.error(e); process.exitCode=1; } finally { w.close(); } })();

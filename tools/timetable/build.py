@@ -89,7 +89,7 @@ def main(src, out, first=None):
         if not name.strip(): continue
         safe = "".join(c if c.isalnum() else "_" for c in name)
         with open(os.path.join(out, "l", safe + ".json"), "w", encoding="utf-8") as f:
-            json.dump({"line": name, "routes": rs}, f, ensure_ascii=False, separators=(",", ":"))
+            json.dump({"line": name, "first": days[0].isoformat(), "last": days[-1].isoformat(), "routes": rs}, f, ensure_ascii=False, separators=(",", ":"))
     with open(os.path.join(out, "meta.json"), "w") as f:
         json.dump({"built": dt.datetime.now(il).isoformat(timespec="seconds"), "first": days[0].isoformat(), "last": days[-1].isoformat(),
                    "lines": len(lines), "routes": sum(map(len, lines.values()))}, f)
