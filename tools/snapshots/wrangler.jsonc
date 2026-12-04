@@ -2,6 +2,7 @@
   "name": "pluribus-snapshots",
   "main": "worker.mjs",
   "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
   "workers_dev": true,
   "build": { "command": "node build.js" },
   "durable_objects": {

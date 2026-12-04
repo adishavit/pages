@@ -1,7 +1,9 @@
 const {createTrafficStore}=require("./traffic");
+const {createRawFeed}=require("./rawfeed");
 const FRESH=60000, MAX_AGE=180000, IDLE=600000, KEEP=86400000, STALE_WAIT=1000;
 function createService(makeModel,clock=Date.now,storage){
   const traffic=createTrafficStore(fetch,clock,storage);
+  const raw=createRawFeed(fetch,clock);   // one minute file for all routes
 
   const routes=new Map();
   function sweep(){
@@ -19,7 +21,7 @@ function createService(makeModel,clock=Date.now,storage){
     let e=routes.get(key);
     if(!e){
       if(routes.size>=32) throw Error("Route capacity reached");
-      e={model:makeModel(line,ref,fetch,traffic,storage),used:clock(),retry:0,value:storage?.get("route/"+key,clock())};
+      e={model:makeModel(line,ref,fetch,traffic,storage,raw),used:clock(),retry:0,value:storage?.get("route/"+key,clock())};
       routes.set(key,e);
     }
     e.used=clock();

@@ -28,6 +28,11 @@ const w=dom.window, run=c=>w.eval(c);
   // at the first stop, then a fix 900 m on: it left, normal projection
   v=run(`view([at(2200,7,0),at(1100,6,1217),at(40,4,0),at(900,2,886)])`);
   assert.equal(v.b.nd,null,"moved away from the first stop: departed"); assert.ok(v.now>900,"moving again");
+  // the raw minute feed (v261) names the next stop instead of Stride's distance 0: the first stop as next = not started
+  v=run(`view([{...at(1700,8,null),next_stop_code:"S0"},{...at(2200,7,null),next_stop_code:"S0"}])`);
+  assert.ok(v.b.nd,"raw feed: next stop is the first stop"); assert.equal(v.now,0);
+  v=run(`view([{...at(2000,3,null),next_stop_code:"S2"},{...at(2400,2,null),next_stop_code:"S2"}])`);
+  assert.equal(v.b.nd,null,"raw feed: next stop further on: running");
   // an ordinary bus mid-route is untouched
   v=run(`view([at(2000,3,1950),at(2400,2,2380)])`);
   assert.equal(v.b.nd,null,"ordinary running bus: unchanged");

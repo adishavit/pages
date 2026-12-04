@@ -223,3 +223,49 @@ test("collect reports its timing: areas read, pages, the longest wait for a slot
   const again=await store.collect("x",boxes,{from:t-1800000,to:t});
   assert.equal(again.timing.read,0,"reused within a minute: nothing read");
 });
+test("positions come from the raw minute feed, ~1 min old, not Stride's (10-13 min behind on weekdays)",async()=>{
+  const zlib=require("node:zlib"), {createRawFeed}=require("./rawfeed");
+  let now=Date.parse("2026-12-03T10:00:40Z"); const asked=[];
+  const minute=(m,veh,lat,next)=>zlib.brotliCompressSync(Buffer.from(JSON.stringify({Siri:{ServiceDelivery:{StopMonitoringDelivery:[{MonitoredStopVisit:[
+    {RecordedAtTime:new Date(m+10000).toISOString(),MonitoredVehicleJourney:{LineRef:19094,VehicleRef:veh,OriginAimedDepartureTime:"2026-12-03T09:40:00+02:00",
+      VehicleLocation:{Latitude:lat,Longitude:35.1},MonitoredCall:{StopPointRef:next,DistanceFromStop:120}}},
+    {RecordedAtTime:new Date(m+10000).toISOString(),MonitoredVehicleJourney:{LineRef:999,VehicleRef:"x",VehicleLocation:{Latitude:31,Longitude:35}}}]}]}}})));
+  const feed=createRawFeed(async url=>{ asked.push(url); const m=Date.parse(url.replace(/^.*\/(\d+)\/(\d+)\/(\d+)\/(\d+)\/(\d+)\.br$/,"$1-$2-$3T$4:$5:00Z"));
+    return m===Date.parse("2026-12-03T10:00:00Z")?new Response(minute(m,"b1",31.8,"2454")):new Response(null,{status:404}); },()=>now);
+  const rows=await feed.rows([19094]);
+  assert.equal(asked.length,1,"one file for every line"); assert.match(asked[0],/\/2026\/12\/03\/10\/00\.br$/);
+  assert.equal(rows.length,1); assert.equal(rows[0].siri_ride__vehicle_ref,"b1"); assert.equal(rows[0].next_stop_code,"2454");
+  assert.equal(rows[0].recorded_at_time,"2026-12-03T10:00:10.000Z");
+  assert.equal((await feed.rows([999])).length,1,"other lines from the same file, no new read"); assert.equal(asked.length,1);
+  now+=10*60000;   // nothing newer online for 10 min: not usable (the model falls back to Stride)
+  assert.equal(await feed.rows([19094]),null);
+});
+test("the model takes positions from the raw feed; Stride only for the first half hour of trail; Stride again when the feed is down",async()=>{
+  const now=Date.now(), iso=ms=>new Date(ms).toISOString(); let strideReads=0;
+  const stops=[0,1,2].map(i=>({stop_sequence:i+1,gtfs_stop__code:100+i,gtfs_stop__name:"Stop "+i,gtfs_stop__city:"Test",gtfs_stop__lat:32,gtfs_stop__lon:34+.01*i,arrival_time:iso(now+i*120000)}));
+  async function upstream(url){
+    const u=new URL(url); let rows=[];
+    if(u.pathname.includes("/tt/")) return new Response(null,{status:404});
+    if(u.pathname.includes("gtfs_routes/list")) rows=[{id:1,line_ref:19094,route_short_name:"484",route_long_name:"A-X<->B-X-1"}];
+    else if(u.pathname.includes("gtfs_rides/list")) rows=[{id:2,start_time:iso(now-300000)}];
+    else if(u.pathname.includes("gtfs_ride_stops")) rows=stops;
+    else if(u.pathname.includes("osrm")) rows={code:"Ok",routes:[{distance:2000,geometry:{coordinates:stops.map(s=>[s.gtfs_stop__lon,s.gtfs_stop__lat])}}]};
+    else if(u.searchParams.has("siri_routes__line_ref")){ strideReads++;
+      rows=[{id:7,lat:32,lon:34.001,siri_ride__vehicle_ref:"old",siri_ride__scheduled_start_time:iso(now-1200000),recorded_at_time:iso(now-720000)}]; }
+    else if(/^\/\d+$/.test(u.pathname)) rows={timestamp:iso(now),visits:{}};
+    return Response.json(rows);
+  }
+  let up=true;
+  const raw={async rows(){ return up?[{id:"R:b1:"+(now-40000),recorded_at_time:iso(now-40000),lat:32,lon:34.012,siri_ride__vehicle_ref:"b1",
+    siri_ride__scheduled_start_time:iso(now-300000),next_stop_code:"102"},{id:"R:b2:"+(now-30000),recorded_at_time:iso(now-30000),lat:32,lon:34.0001,
+    siri_ride__vehicle_ref:"b2",siri_ride__scheduled_start_time:iso(now+60000),next_stop_code:"100"}]:null; }};
+  const model=createModel("484","19094",upstream,undefined,null,raw);
+  const snap=await model.read(); await new Promise(r=>setTimeout(r,30));
+  const ids=new Set(snap.rows.map(r=>r.id));
+  assert.ok(ids.has("R:b1:"+(now-40000)),"the raw feed's fresh position is in the picture");
+  assert.equal(snap.rows.find(r=>r.siri_ride__vehicle_ref==="b2").next_stop_code,"100","the feed's next stop is kept (the first stop: not departed)");
+  assert.ok(strideReads<=2,"Stride only in the background: the half-hour trail and the older history ("+strideReads+")");
+  up=false; const before=strideReads; await model.read();
+  assert.ok(strideReads>before,"feed down: Stride");
+  model.close();
+});

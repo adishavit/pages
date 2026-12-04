@@ -2,7 +2,7 @@
 const {createTrafficStore}=require("./traffic");
 // kv: optional {get(key,now),put(key,value,expires)} (the Durable Object's SQLite): what the page keeps in localStorage
 // (timetable, road, traced road, last congestion picture) survives the Worker's eviction too.
-function createModel(LINE,ref,upstream=fetch,traffic=createTrafficStore(upstream),kv=null){
+function createModel(LINE,ref,upstream=fetch,traffic=createTrafficStore(upstream),kv=null,raw=null){
   let REF=Number(ref), lastModel=[], tomorrow=null;
   const sharedRoute=null, snapshotBase="", MY_STOP="", SEL_BUS=null;
   const DIR_GEN=0, switching=false, genStale=()=>false;
@@ -28,6 +28,16 @@ function createModel(LINE,ref,upstream=fetch,traffic=createTrafficStore(upstream
     return data;
   }
   // @insert-route-model
+  // Positions from the raw minute feed (rawfeed.js: ~1 min old) instead of Stride's (10-13 min old on weekdays); Stride
+  // when the feed is not usable, and once in the background for a line's first half hour of trail.
+  const strideFetch=fetchStride; let rawSince=0, trailP=null;
+  fetchStride=async function(){
+    const rows=raw&&await raw.rows(lineRefs(),rawSince).catch(()=>null);
+    if(!rows) return strideFetch();
+    rawSince=Date.now();
+    if(!strideNewestMs&&!trailP) trailP=strideFetch().then(t=>{ merge(t); log(`trail: ${t.length} rows`); }).catch(e=>{ trailP=null; log("trail: "+e.message); });
+    return rows;
+  };
   const LIVE_BASE=RELAY_DEFAULT;
   // the shared traffic store: overlapping routes reuse each other's area reads
   let trafficTiming=null;

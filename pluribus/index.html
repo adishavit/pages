@@ -362,7 +362,7 @@ setTimeout(function(){ if(window.__appStarted) return; var d=document.createElem
 <script>if(!window.L)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <script>
 "use strict";
-const VERSION="v260"; window.__appStarted=true;
+const VERSION="v261"; window.__appStarted=true;
 const PAGE_LOADED=Date.now();
 // ---------- debug log ----------
 const LOG=[];
@@ -822,7 +822,8 @@ function notDeparted(fx,r,start){
   // still driving in although the flag is off: its fixes go backward along the route (e.g. it passed the line's road on its
   // way to the start and is now coming back to it), so it has not started the trip
   const trip=f=>f.siri_ride__scheduled_start_time, back=r._sn&&sf&&fx.some(f=>f!==r&&f._sn&&trip(f)===trip(sf)&&tms(f)<tms(r)&&f._sn.along>r._sn.along+300);
-  if(!sf||(sf.distance_from_journey_start!==0&&!back)) return null;
+  const flagged=f=>f.distance_from_journey_start===0||(f.next_stop_code!=null&&f.next_stop_code===String(stops[0].code));   // Stride / the raw feed
+  if(!sf||(!flagged(sf)&&!back)) return null;
   const s1=stops[0], d=dist(r.lat,r.lon,s1.lat,s1.lon);
   if(r.live&&d>150&&tms(r)>tms(sf)) return null;            // a newer live position away from the first stop: going by that
   if(d>150&&fx.some(f=>f!==r&&tms(f)<tms(r)&&dist(f.lat,f.lon,s1.lat,s1.lon)<=150)) return null;   // was at the first stop, now away from it: it left (the flag clears ~1.4 min late)
