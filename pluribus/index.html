@@ -362,7 +362,7 @@ setTimeout(function(){ if(window.__appStarted) return; var d=document.createElem
 <script>if(!window.L)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <script>
 "use strict";
-const VERSION="v261"; window.__appStarted=true;
+const VERSION="v262"; window.__appStarted=true;
 const PAGE_LOADED=Date.now();
 // ---------- debug log ----------
 const LOG=[];
@@ -514,6 +514,7 @@ const dayIL=k=>new Date(Date.now()+k*86400000).toLocaleDateString("sv",{timeZone
 let ttDate=null;
 const jnum=j=>String(j||"").split("_")[0];       // journey ref without its date suffix
 let LINE_FAIL="", lineRetry=0, lineRetryT=null;   // timetable lookup failed (Stride slow/down): retry with backoff
+let NO_SERVICE=null;   // the line does not run today (Ministry timetable): the next day it does
 const routesUrl=(d,line=LINE)=>`${API}/gtfs_routes/list?route_short_name=${encodeURIComponent(line)}&date_from=${d}&date_to=${d}&limit=50`;
 // A line's directions: today's, else yesterday's, else a week ago's. Stride loads a day's timetable hours late (00:10
 // on 3 Dec: line 480 had 0 routes for 3 Dec, 8 for 2 Dec), and a line may not run today; it still exists.
@@ -555,7 +556,13 @@ async function loadLine(requestedRef=REF){
     step("Finding line "+LINE+"…");
     const overnight=+new Date().toLocaleString("en-GB",{hour:"2-digit",hour12:false,timeZone:TZ})<4;
     const near=await routesNear(LINE); let options=near.options; d=near.d;
-    if(d!==today) log(`no timetable for line ${LINE} on ${today} yet: directions from ${d}`);
+    // the Ministry timetable covers today and the line does not run today (484 on Fridays and Saturdays): not an error.
+    // Its directions and stops from the next day it runs; no trips today (the page says so, with the next first bus).
+    let noneToday=null;
+    if(!options.length||d!==today){ const f=await ttFile(LINE);
+      if(f&&f.first<=today&&today<=f.last){ const next=f.routes.flatMap(r=>Object.keys(r.days)).filter(x=>x>today).sort()[0];
+        if(next){ noneToday=next; d=next; options=await getPages("routes-"+next,routesUrl(next)); log(`line ${LINE} does not run on ${today}: directions from ${next}`); } } }
+    if(d!==today&&!noneToday) log(`no timetable for line ${LINE} on ${today} yet: directions from ${d}`);
     if(genStale(generation)) return false;
     if(!options.length) throw new Error("No published timetable for today");
     if(!candidateRef){
@@ -574,8 +581,8 @@ async function loadLine(requestedRef=REF){
     // empty, no stop times). Use the same weekday one or two weeks back, shifted; loadLine retries for today's.
     // directions from another day (today's not published yet): after midnight yesterday's trips are the current ones;
     // otherwise take the same weekday's trips, shifted to today
-    if(d!==today&&!overnight) trips=[];
-    if(!trips.length){   // also overnight when yesterday has no times (Stride, 3 Dec 00:55: none for 2 Dec)
+    if(d!==today&&!overnight&&!noneToday) trips=[];
+    if(!trips.length&&!noneToday){   // also overnight when yesterday has no times (Stride, 3 Dec 00:55: none for 2 Dec)
       for(const k of [7,14]){ const dd=dayIL(-k);
         const older=(await getPages("routes-"+dd,routesUrl(dd))).find(r=>r.line_ref===candidate.line_ref); if(!older) continue;
         const sh=t=>t?new Date(Date.parse(t)+k*86400000).toISOString():t;
@@ -599,7 +606,7 @@ async function loadLine(requestedRef=REF){
     if(ok.length<2) throw new Error("No published stops");
     if(genStale(generation)) return false;
     {
-      REF=candidate.line_ref; route=candidate; routeOpts=options; rides=trips; ttDate=d; LINE_FAIL="";
+      REF=candidate.line_ref; route=candidate; routeOpts=options; rides=noneToday?[]:trips; ttDate=noneToday?today:d; LINE_FAIL=""; NO_SERVICE=noneToday;
 
       const st0=Date.parse(ok[0].arrival_time)||Date.parse(ref.start_time);   // offsets from the first stop
       stops=ok.map(r=>({seq:r.stop_sequence,name:r.gtfs_stop__name,city:r.gtfs_stop__city,lat:r.gtfs_stop__lat,lon:r.gtfs_stop__lon,code:String(r.gtfs_stop__code),pu:r.pickup_type,dof:r.drop_off_type,   // 1 = no boarding / no getting off here (timetable)
@@ -1055,7 +1062,10 @@ function mergeRoadTrace({points:trace,paces:references},fallback,stations){
   }
   for(let i=0;i<stations.length-1;i++){
     const [a,b]=[traceStops[i],traceStops[i+1]];
-    const useTrace=a.d<60&&b.d<60&&b.a>a.a;
+    // a recorded trip that detoured (around a block and back: 4 of 10 trips of 484 on 3 Dec, 0.55-1.2 km near Karlibach)
+    // is not this line's road there: the router's stretch, unless the trip's is about as long
+    const routed=fallbackStops[i+1].a-fallbackStops[i].a;
+    const useTrace=a.d<60&&b.d<60&&b.a>a.a&&b.a-a.a<=Math.max(routed*1.15,routed+150);
     const seg=useTrace?polySlice(trace,traceCum,a.a,b.a,references):polySlice(fallback,fallbackCum,fallbackStops[i].a,fallbackStops[i+1].a);
     if(useTrace) cov++;
     const previous=points.at(-1);
@@ -1068,7 +1078,7 @@ function mergeRoadTrace({points:trace,paces:references},fallback,stations){
 // Road caches are keyed by each stop's code AND position (~10 m): a road routed to a stop on the other carriageway
 // (a timetable with other stop points, e.g. last week's fallback) drove loops around blocks and stayed cached (484, 2026-11-30)
 const roadStopsKey=()=>REF+":"+stops.map(s=>s.code+"@"+(+s.lat).toFixed(4)+","+(+s.lon).toFixed(4)).join(",");
-const tracedKey=()=>"road6:"+roadStopsKey();
+const tracedKey=()=>"road7:"+roadStopsKey();   // road7: traced roads before v262 may hold detours
 function tracedFromCache(){   // a traced road kept from earlier (7 days): use it at once
   const key=tracedKey(), c=load(key); if(!c) return false;
   try{ const o=JSON.parse(c); if(Date.now()-o.t<7*864e5){ if(loadTracedRoad.done!==key){ setTracedRoad(o.p,o.paces); loadTracedRoad.done=key; log(`road: traced (cache, ${o.cov}/${stops.length-1} stretches)`); } return true; } }catch(_){}
@@ -2398,10 +2408,11 @@ function renderHero(model){
     if(aF==="passed"&&(!ts||aT==="passed")) return set("--",{html:`${bus} passed ${sn(ts||s)}`,msg:1},"","","off");
   }
   if(!s&&LINE_FAIL&&!stops.length) return set("–",{html:"Timetable unavailable. Retrying…",msg:1},"","","off");
+  if(!s&&NO_SERVICE) return set("–",{html:`No ${esc(title.num)} service today.`,msg:1},"",`<div>${nextServiceText()}</div>`,"off");
   if(!s) return set("–",{html:"👆 <b>Tap your station</b> on the line above",msg:1},"","","off");
   const p=myStopPredictions(model);
-  if(!p.length){ const loading=(refreshErr||!rides.length)&&!lastModel.length;
-    return set("–",{html:LINE_FAIL&&!rides.length?`Timetable unavailable. Retrying…`:loading?`Loading…`:`No more ${esc(title.num)} buses today at ${sn(s)}.`,msg:1},"",
+  if(!p.length){ const loading=(refreshErr||!rides.length)&&!lastModel.length&&!NO_SERVICE;
+    return set("–",{html:LINE_FAIL&&!rides.length?`Timetable unavailable. Retrying…`:loading?`Loading…`:NO_SERVICE?`No ${esc(title.num)} service today.`:`No more ${esc(title.num)} buses today at ${sn(s)}.`,msg:1},"",
       loading?"":`<div>${nextServiceText()}</div>`,"off"); }
   const nb0=p[0].ref&&model.find(b=>b.ref===p[0].ref);
   const line=[hm(p[0].t)+" · "+METHODS[p[0].src]+altTxt(nb0,s,p[0]),
