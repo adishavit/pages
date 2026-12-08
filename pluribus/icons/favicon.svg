@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Pluribus</title>
+  <path fill="#009799" d="M0 0h64v64H0z"/>
+  <circle cx="22" cy="21" r="19" fill="#ffc400"/>
+  <path fill="#fff6df" d="M4 51l1-12q0-3 3-5L36 15q5-3 17 1 5 1 6 8l2 14z"/>
+  <path fill="#00363a" d="M9 37l8-5v8l-8 4zm11-7 10-7v10l-10 5zm13-9 5-3q2-1 2 1v10l-7 3zm10-3q12 0 13 6l1 5q-7-2-14-1z"/>
+  <path fill="#00a9ac" d="M4 49l34-17q11-4 22 0l1 8L4 56z"/>
+  <path fill="#00363a" d="M0 58l64-18v24H0z"/>
+  <g fill="#00363a"><circle cx="13" cy="52" r="5"/><circle cx="36" cy="45" r="6"/></g>
+  <g fill="#fff6df"><circle cx="13" cy="52" r="2"/><circle cx="36" cy="45" r="3"/><circle cx="46" cy="36" r="2.5"/><circle cx="57" cy="36" r="2.5"/></g>
+</svg>
