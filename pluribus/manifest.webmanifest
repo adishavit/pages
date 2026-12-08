@@ -1,6 +1,6 @@
 {
-  "name": "PluriBus",
-  "short_name": "PluriBus",
+  "name": "Pluribus",
+  "short_name": "Pluribus",
   "scope": "./",
   "display": "browser",
   "theme_color": "#1565c0",
