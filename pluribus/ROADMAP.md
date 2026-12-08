@@ -64,6 +64,10 @@ scroll position and manual map exploration as reports arrive. Respect reduced mo
 
 ### Lock Screen options on iPhone
 
+**Parked, 2026-12-09.** Keep Pluribus web-only. No native app, TestFlight,
+App Store or Live Activities work planned. The options below are for reference.
+Web Push remains a separate idea.
+
 Offer tracking explicitly for one trip. Tapping should reopen that trip. End tracking
 on cancellation, arrival or expiry. Keep habitual journeys and passenger GPS local.
 For server updates associate only the necessary trip, stop and delivery token with
