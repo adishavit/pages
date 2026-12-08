@@ -1,6 +1,97 @@
 # pluribus – roadmap and parked ideas
 
-Last updated: 2026-11-24 (v53)
+## Passenger experience
+
+Product direction agreed 2026-12-09. Proposed behavior, not a release checklist.
+Assume GPS is available, with manual selection when it is unavailable or ambiguous.
+Walking navigation is outside scope.
+
+**Success test.** A regular commuter opens Pluribus, gets the answer in two seconds
+and closes it without touching anything.
+
+### One trip, three views
+
+| View | Organize by | Passenger question |
+| --- | --- | --- |
+| Board | Time | What can I catch here? Which gets me there first? |
+| Journey | Stop sequence and progress | Has it passed? When do I board, arrive or get off? |
+| Map | Geography | Where am I, my stop and my bus? Where is the delay? |
+
+Keep boarding stop, direction, vehicle trip, destination and tracking state across
+views and reopening. A line is not a particular bus. A tracked bus is not necessarily
+the bus the passenger boarded. Make either choice easy to correct.
+
+Suggest the useful view on entry. Respect the user's choice thereafter. The following
+are situations, not five tabs.
+
+**Iron rule.** No jitter, sudden jumps, involuntary mode changes or camera grabs.
+Animate intentional transitions smoothly, including recentering. Preserve selection,
+scroll position and manual map exploration as reports arrive. Respect reduced motion.
+
+### Passenger stories
+
+1. **Nearby.** Infer a likely boarding stop and direction. Make the opposite side
+   easy to select. Show all relevant lines, destinations and next departures.
+   Prioritize familiar services without hiding alternatives. Tap a departure to track it.
+2. **Waiting.** Show countdown, clock time, stops away, approach or last known
+   movement, and the following bus. Distinguish passed, missing and delayed.
+   For “when should I leave?” and “can I catch it?”, compare the arrival range
+   with a personal time-to-stop allowance if known. Do not promise a connection.
+3. **Riding.** Match successive GPS observations to vehicle trajectories and stop
+   order. Nearby buses can move together. Suggest a match, allow confirmation or
+   correction, and retain manual “I’m on this bus”. Keep destination ETA, next stop,
+   stops remaining and an optional get-off alert prominent. Resume after reopening.
+4. **Exploring.** Preserve the full map, line and direction selection, all buses,
+   stop inspection, vehicle tracking, congestion and local delay estimates.
+   Let riders inspect why their ETA changed and return to the same journey.
+5. **My commute.** Remember frequent origin, destination and time locally, with
+   easy correction and removal. Compare eligible direct rides by destination arrival,
+   showing boarding time too. A later departure may arrive first. Flag overlapping
+   uncertainty rather than claiming a clear winner.
+
+### What makes the prediction useful
+
+- Label observed, predicted, scheduled, stale and unavailable information distinctly.
+  Expose observation age. Never interpret missing vehicles as proof the bus passed.
+- Track the predicted **clock time** since selection. A falling countdown alone
+  says nothing about improvement. Show meaningful drift against that baseline.
+- Attribute delay only when supported. Explain the impact on the remaining ride.
+  Traffic already included in the ETA must never be added twice.
+- Carry the rider from waiting to boarding to arrival. On signal loss keep the
+  selected trip identifiable. Offer alternatives without silently switching vehicles.
+- Test a missed bus, two plausible vehicles, a stale feed, a changed destination,
+  a later faster service and reopening mid-ride. Check comprehension and corrections.
+
+### Lock Screen options on iPhone
+
+Offer tracking explicitly for one trip. Tapping should reopen that trip. End tracking
+on cancellation, arrival or expiry. Keep habitual journeys and passenger GPS local.
+For server updates associate only the necessary trip, stop and delivery token with
+an expiring subscription. Use shared bus observations while the phone is locked.
+
+- **Web alerts.** Support Home Screen web app installation (currently browser
+  display mode), request notification permission on user action, subscribe to Web
+  Push and send sparse events from the backend. Examples include approaching,
+  material delay and get off soon. Deduplicate and expire alerts. Delivery can lag.
+- **Persistent card.** A small native iOS app can reuse the web UI and add an
+  ActivityKit Live Activity with a WidgetKit extension. Show boarding ETA while
+  waiting, then destination ETA, next stop and stops left aboard. Use system timers
+  between APNs updates. Mark stale data, update on meaningful changes, and end
+  the activity. Support Dynamic Island where available. No continuous phone GPS
+  required once the vehicle is confirmed. Verify on a locked physical device.
+
+References and inspiration
+
+- [Moovit favorite stations](https://support.moovitapp.com/hc/en-us/articles/213040745-Easily-View-Your-Favorite-Stations)
+- [Moovit get-off alerts](https://support.moovitapp.com/hc/en-us/articles/211392929-Live-Directions-Get-Off-Alerts)
+- [Transit GO](https://help.transitapp.com/article/90-does-transit-work-offline)
+- [Citymapper Lock Screen navigation](https://citymapper.com/news/2553/citymapper-introduces-ios-lock-screen-navigation)
+- [WebKit Home Screen push](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/)
+- [Apple Live Activities](https://developer.apple.com/documentation/activitykit/displaying-live-data-with-live-activities)
+
+---
+
+Earlier notes from 2026-11-24 (v53)
 
 ## Parked: better predictions (revisit later)
 
