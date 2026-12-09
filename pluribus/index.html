@@ -53,12 +53,15 @@ button{font:inherit;color:inherit;cursor:pointer}
 #sheet.drag{transition:none}
 #grab{position:relative;z-index:5;padding:12px 0 11px;touch-action:none;cursor:grab}
 #grab::before{content:"";position:absolute;left:0;right:0;top:-16px;bottom:0}   /* 44 px touch target (HIG), reaching a bit above the panel */
+#reloadPage{position:absolute;z-index:6;left:8px;top:-12px;width:44px;height:44px;padding:10px 0 0;border:0;background:none;color:var(--mut);display:grid;place-items:center;cursor:pointer}
+#reloadPage:active{color:var(--fg)}
 #grab i{display:block;width:44px;height:5px;border-radius:3px;background:#d4d6da;margin:0 auto}
 #vtag{position:absolute;right:14px;top:50%;transform:translateY(-50%);font-size:11px;line-height:1;color:var(--mut);pointer-events:none;font-variant-numeric:tabular-nums}
 #vtag.new{color:#b26a00;font-weight:600;pointer-events:auto;cursor:pointer;padding:6px 0 6px 10px}
-#strip{position:relative;height:108px;margin:0 16px;touch-action:none}
+/* Keep steep station names clear of the handle. Peek hides names. */
+#strip{--headroom:20px;position:relative;height:calc(108px + var(--headroom));margin:0 16px;touch-action:none}
 #grab,#strip,#hero{flex-shrink:0}   /* only the tab content may shrink, or bus tags spill into the hero */
-#stripIn{position:absolute;inset:0}
+#stripIn{position:absolute;inset:var(--headroom) 0 0}
 path.leaflet-interactive:focus,.leaflet-container :focus{outline:none}
 .ssweep{display:none;position:absolute;left:0;right:0;top:49px;height:6px;border-radius:3px;overflow:hidden;pointer-events:none;z-index:1}
 body.tload #strip:not(.loop) .ssweep{display:block}
@@ -106,7 +109,7 @@ body.tload #strip.loop #stripIn svg polyline:not(.past){animation:spulse 1s ease
 #strip.lensing .sbus{transition:none}
 /* racetrack (loop lines): one thin continuous track (top straight at 104 px, bottom at 126 px); station names next
    to the track, bus tags outside the names with a pointer to the bus; positions are set inline */
-#strip.loop{height:236px}
+#strip.loop{height:calc(236px + var(--headroom))}
 .strk{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
 .strk polyline{fill:none;stroke-width:5}.strk .slow{stroke-width:6}.strk .jam{stroke-width:8}
 .strk .past{stroke:var(--old);opacity:.35;stroke-width:3}
@@ -163,7 +166,7 @@ body.tload #strip.loop #stripIn svg polyline:not(.past){animation:spulse 1s ease
 .brow[data-ref]{cursor:pointer}
 /* Peek: just the countdown line and a slim strip, to give the map the screen */
 #sheet.peek #strip{height:34px;margin-top:-4px;overflow:hidden}
-#sheet.peek #stripIn{transform:translateY(-33px)}
+#sheet.peek #stripIn{transform:translateY(calc(-33px - var(--headroom)))}
 #sheet.peek #heroTop,#sheet.peek #heroNext,#sheet.peek #panes{display:none}
 /* names, bus tags etc. fade (not vanish) when switching between the minimal and the normal layout */
 .slab,.sdest,.sgap,.sbus{transition:opacity .25s var(--ease-out)}
@@ -179,7 +182,7 @@ body.tload #strip.loop #stripIn svg polyline:not(.past){animation:spulse 1s ease
 #sheet.peek #strip .sbus:not(.up)::before{display:none}
 #sheet.peek #strip .sbus:not(.up)::after{content:"";position:absolute;left:50%;margin-left:-.5px;top:8px;width:1px;height:3px;border-radius:1px;background:#a79ff0;opacity:.9;transform:none}
 #sheet.peek #strip:not(.loop) .sbus:not(.up){top:40px!important}
-#sheet.peek #strip.loop{height:56px;margin-top:-14px}#sheet.peek #strip.loop #stripIn{transform:translateY(-80px)}   /* a taller clip window, same layout space: the buses use the free padding above and below the two bars */
+#sheet.peek #strip.loop{height:56px;margin-top:-14px}#sheet.peek #strip.loop #stripIn{transform:translateY(calc(-80px - var(--headroom)))}   /* a taller clip window, same layout space: the buses use the free padding above and below the two bars */
 #strip{transition:height .25s var(--ease-out)}#stripIn{transition:transform .25s var(--ease-out)}
 #sheet.glide #strip,#sheet.glide #stripIn{transition:none}
 #sheet.glide .slab,#sheet.glide .sdest,#sheet.glide .sgap,#sheet.glide .sbus{opacity:var(--labA,1)!important;transition:none}
@@ -325,6 +328,7 @@ details#diag{margin-top:16px;border-top:1px solid var(--line);padding-top:10px}
 <div id="busCard" hidden></div>
 <div id="toast"></div>
 <div id="sheet">
+  <button id="reloadPage" type="button" title="Reload Pluribus" aria-label="Reload Pluribus"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10a8 8 0 1 0-.3 5M20 4v6h-6"/></svg></button>
   <div id="grab" role="button" aria-label="Resize panel"><i></i><span id="vtag"></span></div>
   <div id="strip" aria-label="Line diagram: tap a station to make it your stop"><div id="stripIn"></div><i class="ssweep" aria-hidden="true"></i></div>
   <div id="hero">
@@ -369,7 +373,7 @@ setTimeout(function(){ if(window.__appStarted) return; var d=document.createElem
 <script>if(!window.L)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <script>
 "use strict";
-const VERSION="v263"; window.__appStarted=true;
+const VERSION="v264"; window.__appStarted=true;
 const PAGE_LOADED=Date.now();
 // ---------- debug log ----------
 const LOG=[];
@@ -437,7 +441,7 @@ async function getJSON(label,url,ms=TIMEOUT_MS,wantArray=true,headers={}){
   const t0=performance.now(), tt=TT_RE.test(url);
   if(tt){ const h=ttGet(url); if(h){ log(`<- ${label} cached`); return h; } }
   log(`-> ${label} ${url}`);
-  const c=new AbortController(),t=setTimeout(()=>c.abort(),ms); ACTIVE.add(c);
+  const c=new AbortController(),t=setTimeout(()=>c.abort(),ms); c.deadline=Date.now()+ms; ACTIVE.add(c);
   try{const r=await fetch(url,{signal:c.signal,cache:"no-store",headers});
     log(`<- ${label} HTTP ${r.status} ${Math.round(performance.now()-t0)}ms${r.headers&&r.headers.get?(" cache="+(r.headers.get("X-Relay-Cache")||"-")):""}`);
     if(!r.ok) throw new Error(`${label}: HTTP ${r.status}`);
@@ -716,8 +720,11 @@ async function switchDirInPlace(ref){
     log(`switched to line_ref ${REF} in place`);
   }catch(e){ log("in-place switch failed ("+e.message+"): reloading"); switchTo(ref,LINE); }
   finally{ switching=false; if(!inFlight) refresh(); } }
+function rememberMap(preserve=false){
+  try{ if(HAVE_MAP){ const c=map.getCenter(); sessionStorage.setItem("mapView",JSON.stringify({lat:c.lat,lng:c.lng,z:map.getZoom(),preserve,selected:preserve?SEL_BUS:null})); } }catch(_){}
+}
 function switchTo(ref,line){   // keep the map where it is across the reload; the new line then glides into view
-  try{ if(HAVE_MAP){ const c=map.getCenter(); sessionStorage.setItem("mapView",JSON.stringify({lat:c.lat,lng:c.lng,z:map.getZoom()})); } }catch(_){}
+  rememberMap();
   const p=new URLSearchParams();p.set("line",line||LINE);p.set("ref",ref);
   p.set("v",Date.now().toString(36));   // unique URL: the browser may hold an older copy of the page under the plain one (seen: switching direction loaded an old version)
   location.search=p.toString(); }
@@ -870,7 +877,7 @@ if(HAVE_MAP){
   map=L.map("map",{zoomControl:false,attributionControl:false,zoomSnap:.25,zoomDelta:.5,wheelPxPerZoomLevel:90,renderer:new KeepWidthSVG({padding:1})});
   let MAP_CARRY=null; try{ MAP_CARRY=JSON.parse(sessionStorage.getItem("mapView")||"null"); sessionStorage.removeItem("mapView"); }catch(_){}
   map.setView(MAP_CARRY?[MAP_CARRY.lat,MAP_CARRY.lng]:[32.0,34.9],MAP_CARRY?MAP_CARRY.z:9);
-  window.MAP_CARRY=MAP_CARRY;
+  window.MAP_CARRY=MAP_CARRY; fitted=!!MAP_CARRY?.preserve;
   // Leaflet rounds marker positions to whole pixels; slow movement then looks like x,y,x,y stair steps.
   // SmoothMarker keeps sub-pixel positions (browsers render fractional transforms smoothly).
   window.SmoothMarker=L.Marker.extend({update(){ if(this._icon&&this._map){ const p=this._map.project(this._latlng)._subtract(this._map.getPixelOrigin());   // unrounded (latLngToLayerPoint rounds)
@@ -1900,12 +1907,24 @@ function oursTxt(t,ref){ return t!=null&&(ref==null||Math.abs(t-ref)>=60000)?` �
 // @route-model
 function rankedPrediction(b,s){
   if(snapshotBase){
-    if(!sharedRoute || sharedRoute.ref!==String(REF) || Date.now()-sharedRoute.asOf>180000) return null;
+    // The shared prediction and this bus's observations have independent clocks.
+    const shared=sharedRoute?.ref===String(REF)&&Date.now()-sharedRoute.asOf<=180000?sharedRoute:null;
     if(liveEta.get(b.ref)?.get(s.code)?.stopFallback){
       const visit=b.etas.find(u=>u.code===s.code);
       if(visit) return {src:"ETA",t:Math.max(Date.now(),visit.eta)};
     }
-    if(!(b.live&&tms(b.r)>(sharedRoute.newest??Infinity)+120000)) return sharedRoute.byBus.get(b.ref)?.get(s.code) ?? null;
+    const newerFix=shared&&b.live&&tms(b.r)>(shared.newest??Infinity)+120000;
+    if(!newerFix){
+      const prediction=shared?.byBus.get(b.ref)?.get(s.code);
+      if(prediction) return prediction;
+      // A partial or expired snapshot need not mean the bus stopped reporting.
+      // Only bridge with recent evidence for this vehicle.
+      if(b.stale||Date.now()-tms(b.r)>180000||s.along<=b.along) return null;
+      const p=methodPreds(b,s);
+      for(const src of ["ETA","traffic","est"])
+        if(Number.isFinite(p[src])&&p[src]>=Date.now()-60000) return {src,t:Math.max(Date.now(),p[src])};
+      return null;
+    }
   }
   const predictions=methodPreds(b,s);
   const src=methodRank(predictions)[0];
@@ -1913,7 +1932,11 @@ function rankedPrediction(b,s){
 }
 // @end-route-model
 function bestPred(b,s){ return rankedPrediction(b,s)?.t??null; }
-function selAt(sb,s){ if(!sb||!s) return null; if(busNowAlong(sb)>=s.along-30) return "passed";
+const passedStop=(b,s)=>b.along>s.along+30;
+function selAt(sb,s){ if(!sb||!s) return null;
+  // Projection can glide past a stop while the bus sits in traffic. Only a
+  // reported position beyond it can advance the selected trip to its destination.
+  if(passedStop(sb,s)) return "passed";
   return rankedPrediction(sb,s); }
 // waiting time until t: "now" / "N min" / "1 h 25 min" / the clock time once it's 2 h or more away
 function waitTxt(t,short){ const m=Math.max(0,Math.round((t-Date.now())/60000));
@@ -2090,7 +2113,7 @@ const depLabel=b=>b.start!=null?hm(b.start):"";
 function busTag(b){
   const now=Date.now(), a=busNowAlong(b);
   if(b.start!=null&&now<b.start&&a<300) return {big:hm(b.start),small:"dep"};
-  const s=stops.find(x=>x.along>a+30), dep=depLabel(b);
+  const s=nextStopAfter(b.along), dep=depLabel(b);
   if(!s||b.stale) return {big:dep||"?",small:b.stale?"old":""};
   const t=selAt(b,s), m=t&&t!=="passed"?Math.round((t.t-now)/60000):null;
   return {big:m==null?(dep||"?"):m<1?"<1′":m+"′",small:m==null?"":dep};
@@ -2101,7 +2124,7 @@ const busName=b=>`${esc(title.num)}${b.start!=null?` <span class="mut" style="fo
 function busTipHtml(b){
   const now=Date.now(), a=busNowAlong(b);
   if(b.start!=null&&now<b.start&&a<300) return `Departs ${hm(b.start)}`;
-  const mine=MY_STOP&&stops.find(x=>x.code===MY_STOP), s=mine&&mine.along>a+30?mine:stops.find(x=>x.along>a+30);
+  const mine=MY_STOP&&stops.find(x=>x.code===MY_STOP), s=mine&&!passedStop(b,mine)?mine:nextStopAfter(b.along);
   if(!s) return "At the end of the line";
   const t=selAt(b,s), name=`<span class="rtl">${esc(s.name)}</span>`;
   if(!t||t==="passed") return name;
@@ -2396,7 +2419,8 @@ function renderFresh(){
   if(refreshErr){ cls="grey"; txt="Offline · retrying"; old=true; }
   else if(b&&!b.stale){ const a=Math.max(0,(Date.now()-tms(b.r))/1000);
     if(a<=120) cls="s2"; else if(a<=180) cls="s1"; else { cls="grey"; txt=`${Math.round(a/60)} min old`; old=true; } }
-  else if(HERO_SRC&&(HERO_SRC.tt||b)) cls="clk";   // timetable time, or its bus went quiet >5 min
+  else if(b){ cls="grey"; txt=fmtAge(Math.max(0,Date.now()-tms(b.r))/1000)+" old"; old=true; }
+  else if(HERO_SRC?.tt) cls="clk";
   sig.setAttribute("class",cls); el.textContent=txt; mn.classList.toggle("old",old);
 }
 function renderHero(model){
@@ -2410,9 +2434,12 @@ function renderHero(model){
   if(sb&&(s||ts)){   // a bus is selected: every number is about it; "--" once it has passed
     const bus=`<b>${esc(title.num)}${sb.start!=null?" "+hm(sb.start):""}</b>`;
     const aF=selAt(sb,s), aT=selAt(sb,ts);
-    if(s&&aF&&aF!=="passed") return set(waitTxt(aF.t),{html:`to ${sn(s)}`},`${bus} · ${hm(aF.t)} · ${METHODS[aF.src]}`,"","on",{ref:sb.ref},aT&&aT!=="passed"?at(ts,aT.t):"");
-    if(ts&&aT&&aT!=="passed") return set(waitTxt(aT.t),{html:`to ${sn(ts)}`},`${bus} · ${hm(aT.t)} · ${METHODS[aT.src]}`,"","to",{ref:sb.ref});
-    if(aF==="passed"&&(!ts||aT==="passed")) return set("--",{html:`${bus} passed ${sn(ts||s)}`,msg:1},"","","off");
+    // A missing prediction is not a pass. Never substitute another departure.
+    const boarding=s&&aF!=="passed", target=boarding?s:ts, prediction=boarding?aF:aT;
+    if(!target||prediction==="passed") return set("--",{html:`${bus} passed ${sn(ts||s)}`,msg:1},"","","off");
+    const dest=boarding&&aT&&aT!=="passed"?at(ts,aT.t):"", dotState=boarding?"on":"to";
+    if(!prediction) return set("–",{html:"ETA unavailable",msg:1},bus+" · to "+sn(target),"",dotState,{ref:sb.ref},dest);
+    return set(waitTxt(prediction.t),{html:"to "+sn(target)},`${bus} · ${hm(prediction.t)} · ${METHODS[prediction.src]}`,"",dotState,{ref:sb.ref},dest);
   }
   if(!s&&LINE_FAIL&&!stops.length) return set("–",{html:"Timetable unavailable. Retrying…",msg:1},"","","off");
   if(!s&&NO_SERVICE) return set("–",{html:`No ${esc(title.num)} service today.`,msg:1},"",`<div>${nextServiceText()}</div>`,"off");
@@ -2703,7 +2730,7 @@ function busNowAlong(b){ const age=Math.max(0,(Date.now()-goT(b))/1000);
 // selected bus (tap a bus tag on the strip or a bus on the map); null = automatic
 // Tapping a bus selects it and opens its panel; tapping the selected bus again unselects it. ✕ hides the panel but
 // keeps the selection.
-let SEL_BUS=null, CARD_OPEN=false;
+let SEL_BUS=window.MAP_CARRY?.selected??null, CARD_OPEN=false;
 function selectBus(ref){ openPicker(false);
   if(ref==null){ SEL_BUS=null; CARD_OPEN=false; toast("Unselected"); render(); return; }
   ref=String(ref);
@@ -2718,10 +2745,10 @@ function renderBusCard(model){ const el=$("busCard"); if(!el) return;
   if(!b){ el.hidden=true; if(SEL_BUS&&model.length){ SEL_BUS=null; CARD_OPEN=false; } return; }
   if(!CARD_OPEN){ el.hidden=true; return; }
   const now=Date.now(), a=busNowAlong(b), age=Math.round((now-tms(b.r))/60000);
-  const target=[myStop(),toStop()].find(s=>s&&s.along>a+30);
+  const target=[myStop(),toStop()].find(s=>s&&!passedStop(b,s));
   const delay=b.stale?null:trafficDelay(a,target?.along??routeLen());
   const badge=delay?trafficDelayLabel(delay):"";
-  const next=stops.filter(s=>s.along>a+30).slice(0,6).map(s=>{
+  const next=stops.filter(s=>s.along>b.along+30).slice(0,6).map(s=>{
     const prediction=rankedPrediction(b,s);
     const operator=b.etas.find(e=>e.code===s.code)?.eta;
     return {s,t:prediction?.t,other:prediction&&operator&&Math.abs(prediction.t-operator)>=60000?operator:null};
@@ -2742,9 +2769,9 @@ function renderStrip(model){
   const el=$("stripIn"); if(!el) return;
   stripLayout(); if(!stripX0){el.innerHTML="";return;}
   if(LOOPK>=0&&LG){ renderLoopStrip(model); staggerStrip(); return; }
-  const fb=focusBus(model), busA=fb?busNowAlong(fb):-1;
+  const fb=focusBus(model), busA=fb?fb.along:-1;
   // grey out whole stretches only once the bus has cleared them: up to the last station it has passed
-  const passedA=fb&&SEL_BUS?Math.max(-1,...stops.filter(s=>s.along<busA-30).map(s=>s.along)):-1;   // stations the followed bus has actually left behind
+  const passedA=fb&&SEL_BUS?Math.max(-1,...stops.filter(s=>passedStop(fb,s)).map(s=>s.along)):-1;   // stations the followed bus has actually left behind
   const nextIdx=fb?stops.map((s,i)=>i).filter(i=>stops[i].along>busA+30).slice(0,4):[];
   const L=(a0,a1)=>{const x0=stripX(a0),x1=stripX(a1);return {l:Math.min(x0,x1),w:Math.max(.3,Math.abs(x1-x0))};};
   let h="";
@@ -2816,8 +2843,8 @@ function upcomingTrips(model){
 }
 function renderLoopStrip(model){
   const el=$("stripIn"), G=LG, pc=v=>v/G.W*100, now=Date.now();
-  const fb=focusBus(model), busA=fb?busNowAlong(fb):-1;
-  const passedA=fb&&SEL_BUS?Math.max(-1,...stops.filter(s=>s.along<busA-30).map(s=>s.along)):-1;   // stations the followed bus has actually left behind
+  const fb=focusBus(model), busA=fb?fb.along:-1;
+  const passedA=fb&&SEL_BUS?Math.max(-1,...stops.filter(s=>passedStop(fb,s)).map(s=>s.along)):-1;   // stations the followed bus has actually left behind
   const nextIdx=fb?stops.map((s,i)=>i).filter(i=>stops[i].along>busA+30).slice(0,4):[];
   const PL=a=>loopLens(loopP(stripUraw(a)));
   const poly=(a0,a1)=>{ const P0=PL(a0),P1=PL(a1),n=Math.max(1,Math.ceil(Math.abs(P1-P0)/5)), pts=[];
@@ -2916,7 +2943,7 @@ function pollInterval(){
   if(iv!==pollInterval.last){log(`poll interval ${iv/1000}s (${active?"bus active":soon?"bus due soon":!okCount?"first load":"quiet"})`);pollInterval.last=iv;}
   return iv;
 }
-function schedule(ms){clearTimeout(timer);nextAt=Date.now()+ms;timer=setTimeout(refresh,ms);}
+function schedule(ms){clearTimeout(timer);nextAt=Date.now()+ms;if(!document.hidden)timer=setTimeout(refresh,ms);}
 // The live feed answers per stop and only for buses approaching it: at most one stop per refresh. The answers of the
 // last few minutes are kept, so every new snapshot (which replaces the positions) gets them back.
 const stationFallback=new Map();
@@ -2945,10 +2972,11 @@ function supplementWith(entry){
       if(visit.seen>(current.get(stop)?.seen??0)) current.set(stop,{...visit,stopFallback:true});
   }
 }
+let refreshQueued=false;
 async function refresh(){
   if(switching) return;
   if(inFlight){log("refresh skipped (running)");return;}
-  inFlight=true;clearTimeout(timer);nextAt=0;lastRun=Date.now(); const g=DIR_GEN; let soon=0;
+  refreshQueued=false;inFlight=true;clearTimeout(timer);nextAt=0;lastRun=Date.now(); const g=DIR_GEN; let soon=0;
   try{
     if(!REF||!stops.length) return;
     // the shared picture from the snapshot Worker; produced here only while the Worker can't answer (then asked again
@@ -2979,7 +3007,7 @@ async function refresh(){
         detectPasses(); log(`shared snapshot ${snap.id} (${snap.stage||"full"})`);
         // traffic and predictions follow within seconds; an older picture (the Worker refreshing it) too
         if(!seen&&(snap.stage==="buses"||Date.now()-snap.asOf>60000)) soon=Math.min(10000,3000+refresh.sameN*2000);
-      }catch(e){ if(genStale(g)) return; snap=null; snapRetryAt=Date.now()+60000; log("snapshot Worker unavailable ("+e.message+"): producing here"); }
+      }catch(e){ if(genStale(g)||refreshQueued) return; snap=null; snapRetryAt=Date.now()+60000; log("snapshot Worker unavailable ("+e.message+"): producing here"); }
     }
     if(!snap){
       // producing here from now on: the Worker's congestion stays on screen until this page has read the traffic itself
@@ -2989,7 +3017,13 @@ async function refresh(){
     if(genStale(g)) return;
     okCount++; refreshErr="";
   }catch(e){failCount++;refreshErr=e.message;log("refresh failed: "+e.message);}
-  finally{inFlight=false; if(genStale(g)){ if(!switching) refresh(); return; } render();if(!document.hidden)schedule(soon||pollInterval());}
+  finally{
+    inFlight=false;
+    if(genStale(g)){ if(!switching) refresh(); return; }
+    // Keep the next deadline even while suspended. A failed paint must never stop polling.
+    schedule(refreshQueued?0:soon||pollInterval());
+    render();
+  }
 }
 function adoptSetup(su,ref){   // the line's timetable from a snapshot (start-up, direction switch)
   if(!su||!su.stops||su.stops.length<2||String(su.route&&su.route.line_ref)!==String(ref)) return false;
@@ -3014,21 +3048,41 @@ async function bootFromSnapshot(){
 if(document.fonts&&document.fonts.ready) document.fonts.ready.then(()=>{ labWc.clear(); if(lastModel) render(); });   // label widths were measured with the fallback font
 setInterval(()=>{ // ticking clocks + countdown
   if(document.hidden) return;
+  // Recover an overdue timer even if the browser missed the resume event.
+  if(!inFlight&&nextAt&&Date.now()>nextAt+5000) resumePolling();
   renderFresh();
   $("ver").textContent=`${VERSION} · opened ${fmtAge((Date.now()-PAGE_LOADED)/1000)} ago · ok ${okCount}/fail ${failCount}${inFlight?" · fetching…":nextAt?` · next in ${Math.max(0,Math.round((nextAt-Date.now())/1000))}s`:""} · relay ${LIVE_BASE.replace(/^https?:\/\//,"")}`;
 },1000);
 setInterval(()=>{ if(!document.hidden){ const m=lastModel.length?buildModel():lastModel; renderHero(m); renderBoard(m); renderBusCard(m); if(!lensK) renderStrip(m);} },15000);
+// iOS may suspend timers mid-request. Respect real elapsed time and serialize
+// one catch-up poll behind any unfinished work so two writers never race.
+function resumePolling(force=false){
+  if(document.hidden||switching) return;
+  const now=Date.now();
+  for(const c of ACTIVE) if(c.deadline<=now) c.abort();
+  const due=force||now-lastRun>=15000||now<lastRun;
+  if(inFlight){ if(due) refreshQueued=true; return; }
+  if(due||!nextAt||nextAt<=now) refresh();
+  else schedule(nextAt-now);   // retain the short retry while waiting for congestion
+}
 document.addEventListener("visibilitychange",()=>{
-  if(document.hidden){clearTimeout(timer);nextAt=0;log("hidden: paused");return;}
-  log("visible"); checkVersion(); if(inFlight) return; const since=Date.now()-lastRun; since>15000?refresh():schedule(pollInterval()-since);
+  if(document.hidden){clearTimeout(timer);log("hidden: paused");return;}
+  log("visible"); checkVersion(); resumePolling();
 });
-window.addEventListener("online",()=>{log("online");if(!inFlight)refresh();});
+window.addEventListener("pageshow",e=>{if(e.persisted) resumePolling();});
+window.addEventListener("online",()=>{log("online");resumePolling(true);});
 // the version, small and gray beside the panel's handle (visible in every panel state); amber "v1 → v2" when a newer
 // one is published (checked at start, on return to the page and every 5 min): tap it to reload
 const vtag=$("vtag"); vtag.textContent=VERSION;
 vtag.addEventListener("pointerdown",e=>{ if(vtag.classList.contains("new")) e.stopPropagation(); });   // not a panel drag
-vtag.addEventListener("click",e=>{ if(!vtag.dataset.v) return; e.stopPropagation();
-  const p=new URLSearchParams(location.search); p.set("v",vtag.dataset.v); location.replace(location.pathname+"?"+p); });
+function reloadURL(){
+  const url=new URL(location.href);
+  url.searchParams.set("v",vtag.dataset.v||Date.now().toString(36));
+  return url.href;
+}
+function reloadPage(){ rememberMap(true); location.replace(reloadURL()); }
+$("reloadPage").addEventListener("click",reloadPage);
+vtag.addEventListener("click",e=>{ if(vtag.dataset.v){ e.stopPropagation(); reloadPage(); } });
 async function checkVersion(){
   try{const r=await fetch("version.json?t="+Date.now(),{cache:"no-store"});if(!r.ok)return;const v=(await r.json()).version;
     if(v&&v!==VERSION){ vtag.dataset.v=v; vtag.textContent=`${VERSION} → ${v}`; vtag.classList.add("new");
