@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Download the raw per-minute SIRI feed files (Open Bus / Hasadna) for given days, keep the TLV-Jerusalem corridor,
 dedupe repeated fixes, write one compact gzip JSON-lines file per day: raw/<day>.jsonl.gz
-Each row: [recordedMs, snapMs, vehicleRef, lineRef, tripStart, lat, lon, bearing, velocity, distFromStop]
+Each row: [recordedMs, snapMs, vehicleRef, lineRef, tripStart, lat, lon, bearing, velocity, distFromStop, stop, order, operator]
 Usage: fetchraw.py 2026-11-24 [2026-11-25 ...]"""
 import sys, os, json, gzip, time, datetime as dt, concurrent.futures as cf
 import brotli, requests
@@ -38,7 +38,8 @@ def one(day, h, m):
             except Exception: continue
             ts = j.get("OriginAimedDepartureTime"); ts = iso_ms(ts) if ts else None
             f = lambda x: float(x) if x not in (None, "") else None
-            out.append([rec, snap, j.get("VehicleRef"), j.get("LineRef"), ts, lat, lon, f(j.get("Bearing")), f(j.get("Velocity")), f(mc.get("DistanceFromStop"))])
+            out.append([rec, snap, j.get("VehicleRef"), j.get("LineRef"), ts, lat, lon, f(j.get("Bearing")), f(j.get("Velocity")), f(mc.get("DistanceFromStop")),
+                        mc.get("StopPointRef"), mc.get("Order"), j.get("OperatorRef")])
     return out
 
 def day_file(day):

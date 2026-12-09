@@ -56,6 +56,7 @@ function loadDay(day,keep){   // only rows that pass keep(), parsed line by line
   const inBox=(la,lo)=>B.some(([a,b,c,d])=>la>=a&&la<=b&&lo>=c&&lo<=d);
   // points: every station, plus the midpoint of any stretch longer than MIDGAP. Predictions are made as the bus passes
   // each point (from what was published by then) for every later point.
+  if(process.env.BAYES_GEOMETRY) fs.writeFileSync(process.env.BAYES_GEOMETRY,E("JSON.stringify({road:routePts,stops:stops.map(({along,code,off})=>({along,code,off}))})"));
   const st=JSON.parse(E("JSON.stringify(stops.map(s=>({code:s.code,along:s.along,off:s.off||0})))"));
   const targets=[{along:st[0].along,stop:true,off:st[0].off,code:st[0].code}]; for(let i=1;i<st.length;i++){ const a=st[i-1].along,b=st[i].along;
     if(b-a>MIDGAP) targets.push({along:(a+b)/2,stop:false});

@@ -30,11 +30,12 @@ function createModel(LINE,ref,upstream=fetch,traffic=createTrafficStore(upstream
   // @insert-route-model
   // Positions from the raw minute feed (rawfeed.js: ~1 min old) instead of Stride's (10-13 min old on weekdays); Stride
   // when the feed is not usable, and once in the background for a line's first half hour of trail.
-  const strideFetch=fetchStride; let rawSince=0, trailP=null;
+  const strideFetch=fetchStride; let rawSince=0, trailP=null, rawDeadline=0;
   fetchStride=async function(){
     const rows=raw&&await raw.rows(lineRefs(),rawSince).catch(()=>null);
+    rawDeadline=raw?.nextRead?.()||0;
     if(!rows) return strideFetch();
-    rawSince=Date.now();
+    rawSince=Date.now()-120000;   // include late files after a publication retry; merge deduplicates by report id
     if(!strideNewestMs&&!trailP) trailP=strideFetch().then(t=>{ merge(t); log(`trail: ${t.length} rows`); }).catch(e=>{ trailP=null; log("trail: "+e.message); });
     return rows;
   };
@@ -68,6 +69,7 @@ function createModel(LINE,ref,upstream=fetch,traffic=createTrafficStore(upstream
       await twins;
       // timing of this refresh in the snapshot (ms from its start to each stage, and the congestion reads)
       await produceStep(stage=>{ if(stage==="rows") return; stageMs[stage]=Date.now()-began; snapshot=snapshotOf(stage);
+        if(rawDeadline)snapshot.refreshAt=rawDeadline;
         snapshot.timing={...stageMs,traffic:trafficTiming}; onStage(snapshot); },positions);
     })();
     if(firstRoad){
@@ -82,6 +84,12 @@ function createModel(LINE,ref,upstream=fetch,traffic=createTrafficStore(upstream
     await refresh;
     console.log(JSON.stringify({line:LINE,ref,id:snapshot.id,stage:snapshot.stage,positionReads,newestObservation:snapshot.newestObservation}));
     return snapshot;
+  },shadowInputs(at){
+    return lastModel.filter(b=>!b.stale&&b.start&&b.fx.length&&at-tms(b.r)<300000)
+      .map(b=>({key:b.ref+"/"+b.start,classic:b.estAlong,
+        fixes:b.fx.filter(f=>f._sn&&(!f.siri_ride__scheduled_start_time||Date.parse(f.siri_ride__scheduled_start_time)===b.start))
+          .map(f=>({t:tms(f),a:f._sn.along,off:f._sn.d})),
+        input:()=>trackingInput(b,at)}));
   },close(){memory.clear();}};
 }
 createModel.version=MODEL_VERSION;   // build.js: the app's VERSION (a stored snapshot of another version is refreshed at once)

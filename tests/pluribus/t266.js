@@ -1,0 +1,36 @@
+const assert=require("node:assert/strict");
+const {infer}=require("../../pluribus/particles");
+const {crps}=require("../../tools/replay/tracker/score.cjs");
+const jam=require("../../pluribus/jam.json"),fit=require("../../pluribus/motion.json")[jam.ref];
+const at=jam.start+28*60000;
+const input={...jam,at,fixes:jam.fixes.filter(f=>f.available<=at)};
+const r=infer(input,fit);
+assert.ok(r.modes.held>.65,"recognize the sustained Karlebach queue");
+assert.ok(r.median<jam.stops[4].along&&Math.abs(r.median-r.last.a)<100);
+assert.ok(r.arrivals[4][150]>120,"avoid declaring arrival while stuck");
+assert.deepEqual(infer({...input,fixes:[...input.fixes].reverse().concat(input.fixes[0])},fit),r);
+assert.deepEqual(infer({...input,fixes:[...input.fixes,{t:at+1,a:9999}]},fit),r);
+for(let i=1;i<r.arrivals.length;i++)
+  assert.ok(r.arrivals[i].every((x,j)=>Number.isFinite(x)&&x>=r.arrivals[i-1][j]));
+const legs=[{to:5000,pace:.1}],stops=[0,1000,2000,5000].map((along,i)=>({along,code:String(i)}));
+const obs=(s,a,extra)=>({t:at+s*1000,a,...extra});
+const run=(fixes,seconds)=>infer({legs,stops,fixes,start:at,at:at+seconds*1000});
+const moving=[obs(0,300),obs(60,900),obs(120,1500)];
+assert.ok(run(moving,210).median>2000);
+assert.ok(run([...moving,obs(210,1550)],210).median<1650,"pull back at measurement time");
+assert.ok(run([obs(0,2100,{code:"0",o:0,origin:2200}),obs(60,2750,{code:"0",o:2800})],60).median>2600);
+assert.ok(run([obs(0,0,{o:0,origin:4})],0).modes.waiting>.5);
+assert.ok(run([obs(0,1200,{off:300})],0).offRoute);
+assert.ok(run([...moving,obs(600,4000)],600).resets);
+assert.equal(crps([0,2],1),.5);
+assert.equal(crps([5],2),3);
+const replay=(name,min)=>{
+  const d=require("../../pluribus/"+name+".json");
+  return infer({...d,at:d.start+min*60000},require("../../pluribus/motion.json")[d.ref]);
+};
+const inbound=replay("departure",16),away=replay("departure",21);
+assert.ok(inbound.modes.waiting>.8&&inbound.median===0&&inbound.departures[150]>0,"positive odometer during the drive-in");
+assert.ok(away.median>1000&&!(away.modes.waiting>.5),"release after departure");
+assert.ok(replay("overshoot",17).median<replay("overshoot",16).median-100,"correct overshoot on the 15:00 trip");
+assert.deepEqual(infer({...jam,at},fit),r,"withhold reports until publication");
+console.log("Harness passed");

@@ -1,7 +1,7 @@
 const {createTrafficStore}=require("./traffic");
 const {createRawFeed}=require("./rawfeed");
 const FRESH=60000, MAX_AGE=180000, IDLE=600000, KEEP=86400000, STALE_WAIT=1000;
-function createService(makeModel,clock=Date.now,storage){
+function createService(makeModel,clock=Date.now,storage,shadow){
   const traffic=createTrafficStore(fetch,clock,storage);
   const raw=createRawFeed(fetch,clock);   // one minute file for all routes
 
@@ -26,11 +26,15 @@ function createService(makeModel,clock=Date.now,storage){
     }
     e.used=clock();
     const current=makeModel.version, ours=v=>!current||String(v.id||"").startsWith(current+"/");
-    if(e.value && (e.value.stage!=="route"||e.pending) && clock()-e.value.asOf<FRESH && ours(e.value)) return e.value;   // another version's picture: refreshed now
+    if(e.value && (e.value.stage!=="route"||e.pending) && clock()-e.value.asOf<FRESH && clock()<(e.value.refreshAt??Infinity) && ours(e.value)) return e.value;   // another version's picture: refreshed now
     if(!e.pending && clock()>=e.retry){
       let first; e.first=new Promise(resolve=>first=resolve);
       const publish=value=>{ if(!value||value===e.value) return; e.value=value; storage?.put("route/"+key,value,value.asOf+KEEP); first(); };
-      e.pending=Promise.resolve().then(()=>e.model.read(publish)).then(value=>{ publish(value); e.retry=0; })
+      e.pending=Promise.resolve().then(()=>e.model.read(publish)).then(value=>{ publish(value); e.retry=0;
+          if(shadow&&value.stage==="full"){
+            try{shadow(value,()=>e.model.shadowInputs(value.asOf));}
+            catch(error){console.warn("Shadow skipped",error.message);}
+          } })
         .catch(err=>{ e.retry=clock()+15000; console.error("Snapshot refresh failed",key,err.message); })
         .finally(()=>{ e.pending=null; first(); });
     }

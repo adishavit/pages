@@ -265,7 +265,34 @@ test("the model takes positions from the raw feed; Stride only for the first hal
   assert.ok(ids.has("R:b1:"+(now-40000)),"the raw feed's fresh position is in the picture");
   assert.equal(snap.rows.find(r=>r.siri_ride__vehicle_ref==="b2").next_stop_code,"100","the feed's next stop is kept (the first stop: not departed)");
   assert.ok(strideReads<=2,"Stride only in the background: the half-hour trail and the older history ("+strideReads+")");
+  const inputs=model.shadowInputs(snap.asOf);
+  assert.ok(inputs.length);
+  assert.ok(inputs[0].input().legs.length);
+  assert.ok(inputs[0].input().fixes.length);
   up=false; const before=strideReads; await model.read();
   assert.ok(strideReads>before,"feed down: Stride");
   model.close();
+});
+test("a raw publication deadline wakes a warm route once across readers",async()=>{
+  let now=1000000,reads=0;
+  const service=createService(()=>({async read(){reads++;return {asOf:now,stage:"full",refreshAt:now+9000};},close(){}}),()=>now);
+  await service.read("484","19094");await new Promise(setImmediate);
+  now+=8999;await service.read("484","19094");assert.equal(reads,1);
+  now++;await Promise.all(Array.from({length:50},()=>service.read("484","19094")));
+  await new Promise(setImmediate);assert.equal(reads,2);service.close();
+});
+test("shadow pairs estimates only with later bracketing observations and exposes aggregates",()=>{
+  const {createShadow}=require("./shadow");
+  const jam=require("../../pluribus/jam.json"),store=new Map();
+  const cache={get:k=>store.get(k),put:(k,v)=>store.set(k,v)};
+  const shadow=createShadow(cache),at=jam.start+28*60000;
+  const sample=(t,fx)=>shadow.sample({ref:jam.ref,asOf:t,arrivals:[["private",[["20750",{t:at+600000}]]]]},
+    ()=>[{key:"private/start",classic:2500,fixes:fx,input:()=>({...jam,at:t,fixes:fx})}]);
+  const initial=jam.fixes.filter(f=>f.available<=at).map(f=>({...f,off:0}));
+  sample(at,initial);sample(at,initial);
+  assert.equal(shadow.report(jam.ref,at)[0].samples,1);
+  sample(at+1800000,jam.fixes.map(f=>({...f,off:0})));
+  const report=shadow.report(jam.ref,at);
+  assert.equal(report[0].positions,1);assert.equal(report[0].arrivals,1);
+  assert.ok(!JSON.stringify(report).includes("private"));
 });

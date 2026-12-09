@@ -27,7 +27,7 @@ function parseMinute(buffer){
 }
 function createRawFeed(upstream=fetch,clock=Date.now){
   const minutes=new Map();   // minute start (ms) -> Map(lineRef -> rows), the last KEEP_MIN minutes
-  let loading=null, failedAt=0;
+  let loading=null, failedAt=0, retryAt=0;
   const url=m=>{ const d=new Date(m); const p=n=>String(n).padStart(2,"0");
     return `${BASE}/${d.getUTCFullYear()}/${p(d.getUTCMonth()+1)}/${p(d.getUTCDate())}/${p(d.getUTCHours())}/${p(d.getUTCMinutes())}.br`; };
   async function fetchMinute(m){
@@ -38,14 +38,20 @@ function createRawFeed(upstream=fetch,clock=Date.now){
   }
   // the newest minute online (and the one before it, when missing): read once, shared by every route
   async function refresh(){
+    if(clock()<retryAt)return;
     const newest=Math.floor((clock()-READY_MS)/60000)*60000;
     for(const m of [newest,newest-60000]){
       if(minutes.has(m)) return;
       const lines=await fetchMinute(m);
+      if(!lines&&m===newest)retryAt=clock()+15000;
       if(lines){ minutes.set(m,lines); for(const k of minutes.keys()) if(k<newest-KEEP_MIN*60000) minutes.delete(k); return; }
     }
   }
   return {
+    nextRead(){
+      const minute=Math.floor((clock()-READY_MS)/60000)*60000;
+      return minutes.has(minute)?minute+60000+READY_MS:Math.max(clock()+5000,retryAt,failedAt+30001);
+    },
     // rows of these lines from the minutes read so far (newest last), or null when the feed is not usable now
     async rows(lineRefs,since=0){
       if(clock()-failedAt>30000){

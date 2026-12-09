@@ -33,3 +33,5 @@ With the usual replay archive and dependencies, set BAYES_CASES to a fresh file 
     node tests/pluribus/t265ui.js
 
 New replay exports use the current profile implementation and can differ from the historical development sample.
+
+See the [particle comparison and release gates](../tools/replay/tracker/README.md).

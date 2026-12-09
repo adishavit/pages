@@ -364,6 +364,10 @@ details#diag{margin-top:16px;border-top:1px solid var(--line);padding-top:10px}
       <h3>About</h3>
       <div class="mut" style="font-size:12px">Positions: <b>green</b> = live (~1 min old), <b>red</b> = recent (a few minutes old), <b>grey</b> = no recent update, dashed = estimate. Arrival times may come from the operator, traffic measurements, recent bus speed, or the timetable. Delays compare with today's timetable.</div>
       <details id="diag" hidden><summary>Diagnostics</summary>
+      <h3>Tracking lab</h3>
+      <button class="chip" id="inspectBus">Inspect current bus</button>
+      <a href="./lab.html">Replay the 17:00 jam</a>
+      <div id="labMessage" role="status"></div>
       <h3>Version</h3>
       <div id="ver" class="mut" style="font-size:12px"></div>
       <h3>Prediction accuracy <button class="chip" id="accReset" style="font-size:12px;padding:3px 10px">Reset</button></h3>
@@ -388,7 +392,7 @@ setTimeout(function(){ if(window.__appStarted) return; var d=document.createElem
 <script>if(!window.L)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <script>
 "use strict";
-const VERSION="v265"; window.__appStarted=true;
+const VERSION="v266"; window.__appStarted=true;
 const PAGE_LOADED=Date.now();
 // ---------- debug log ----------
 const LOG=[];
@@ -1886,6 +1890,20 @@ function saveProf(){   // the last congestion picture of this direction, shown a
 function trafficProfileData(){
   return prof&&{...prof,pace:[...prof.pace],conf:[...prof.conf],plan:[...prof.plan],nv:[...(prof.nv||[])],mt:[...(prof.mt||[])],freeFlow:[...(prof.freeFlow||[])],mapFlow:[...(prof.mapFlow||[])]};
 }
+// The browser diagnostics and sampled server shadow consume identical evidence.
+// Keep alternative matches at loops. A stale fix from a previous trip cannot
+// explain a newer run by the same vehicle.
+function trackingInput(b,at){
+  const fixes=b.fx.filter(f=>f._sn&&tms(f)<=at&&at-tms(f)<=1800000&&
+    (!b.start||!f.siri_ride__scheduled_start_time||Date.parse(f.siri_ride__scheduled_start_time)===b.start)&&
+    (!b.start||tms(f)>=b.start-1800000)).map(f=>({
+      t:tms(f),a:f._sn.along,off:f._sn.d,matches:snapCands(f.lat,f.lon).map(c=>c.along),
+      origin:dist(f.lat,f.lon,stops[0].lat,stops[0].lon),lat:f.lat,lon:f.lon,
+      o:f.distance_from_journey_start??f.distance_from_siri_ride_stop_meters??null,v:f.velocity??null,code:f.next_stop_code,order:f.stop_order,live:!!f.live
+    }));
+  return {ref:String(REF),start:b.start,at,fixes,legs:[...routeLegs(0,routeLen())],
+    stops:stops.map(({along,code,name,off})=>({along,code,name,off}))};
+}
 // The shared picture as sent to every viewer (applySnapshot reads it).
 function snapshotOf(stage){
   const asOf=Date.now(), model=buildModel(); lastModel=model;
@@ -3066,6 +3084,12 @@ async function refresh(){
         }
         detectPasses(); log(`shared snapshot ${snap.id} (${snap.stage||"full"})`);
         // traffic and predictions follow within seconds; an older picture (the Worker refreshing it) too
+        // The server knows the next raw file deadline. A cached answer can
+        // arrive while its replacement is being built. Retry briefly, then back off.
+        if(Number.isFinite(snap.refreshAt)){
+          const delay=snap.refreshAt-Date.now();
+          soon=delay>0?Math.min(60000,Math.max(2000,delay+Math.random()*1200)):seen?30000:5000;
+        }
         if(!seen&&(snap.stage==="buses"||Date.now()-snap.asOf>60000)) soon=Math.min(10000,3000+refresh.sameN*2000);
       }catch(e){ if(genStale(g)||refreshQueued) return; snap=null; snapRetryAt=Date.now()+60000; log("snapshot Worker unavailable ("+e.message+"): producing here"); }
     }
@@ -3508,6 +3532,16 @@ const tracking=(()=>{
   controls();
   return {sync,position,prediction,detail,draw,showFix:b=>enabled()?fixes.checked&&(bands.value==="all"||b.ref===SEL_BUS):b.ref===SEL_BUS};
 })();
+
+$("inspectBus").onclick=()=>{
+  const b=lastModel.find(x=>x.ref===SEL_BUS)||lastModel[0];
+  if(!b||!routeLen()){ $("labMessage").textContent="Select an active bus first.";return; }
+  try{
+    const data={...trackingInput(b,Date.now()),road:routePts,label:LINE+" · current snapshot",endpoint:SNAP_URL};
+    sessionStorage.setItem("trackingLab",JSON.stringify(data));
+    location.href="./lab.html#current";
+  }catch(_){$("labMessage").textContent="Could not open this snapshot.";}
+};
 
 // A live location watch can keep updating the dot while the rider explores the map.
 const meButton=$("btnMe"), stopLocation=$("stopLocation");
