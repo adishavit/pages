@@ -129,6 +129,17 @@ function loadDay(day,keep){   // only rows that pass keep(), parsed line by line
         // or leaves now if it's late but still reporting there)
         const atStart=me._a<300, s0=tripStart||me._t;
         const go=!atStart?me._t:T<s0?s0:(T-me._t<3*60e3?T:Math.max(me._t,s0));
+        if(process.env.BAYES_CASES){
+          const fixes=fx.filter(r=>r._av<=T&&r._t<=me._t&&me._t-r._t<=720000).map(r=>({t:r._t,a:r._a}));
+          const cases=ahead.flatMap((o,i)=>o.tg.stop?[{
+            i:st.findIndex(s=>s.code===o.tg.code&&s.along===o.tg.along),
+            truth:(o.tr-T)/1000,baseline:Math.max(0,res.m[i]+(go-T)/1000)
+          }]:[]);
+          const legs=E("[...routeLegs(0,routeLen())]");
+          const classic=E(`advance(__a0,${Math.max(0,(T-me._t)/1000)})`);
+          fs.appendFileSync(process.env.BAYES_CASES,JSON.stringify({route:LINE,trip:k,at:T,legs,stops:st,
+            fixes,actual:targets[mo.i].along,classic,targets:cases})+"\n");
+        }
         ahead.forEach((o,i)=>{
           if(o.tg.stop && !atStart){
             gateStats.stops++;

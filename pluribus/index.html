@@ -310,6 +310,13 @@ details#diag{margin-top:16px;border-top:1px solid var(--line);padding-top:10px}
 #pick input{width:150px}
 /* dark: chips keep a hairline (a shadow barely shows); handle and bus/live colours lifted for contrast */
 @media (prefers-color-scheme:dark){.chip{border:1px solid var(--line)}#grab i{background:#3a3d42}:root{--live:#9fa8ff;--str:#7c8cf0;--sig:#66bb6a}}
+#trackingMode,#trackingBands{font:inherit;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:9px;max-width:100%}
+#trackingOptions label,#foot label:has(#trackingMode){display:flex;align-items:center;gap:9px;min-height:46px;flex-wrap:wrap}
+#trackingOptions input{width:19px;height:19px}
+.bandKey,.forecastRange,#trackingStatus{font-size:13px;line-height:1.45}
+.bandKey{display:flex;align-items:center;gap:6px;margin:6px 0}
+.bandKey i{width:22px;height:9px;border-radius:6px;background:#5545d8}
+.bandKey i+i{background:#39b8ff;margin-left:8px}
 </style>
 </head>
 <body>
@@ -342,6 +349,14 @@ details#diag{margin-top:16px;border-top:1px solid var(--line);padding-top:10px}
     <details id="allStops"><summary class="sech">All stops</summary><div id="lineHint" class="mut" style="font-size:12px">Tap a station to board there; tap a later one to get off there. Tap again to clear.</div><div id="diagram"></div></details>
     <footer id="foot">
       <div id="status">Loading…</div>
+      <h3>Tracking</h3>
+      <label>Prediction model <select id="trackingMode"><option value="classic">Classic</option><option value="bayes">Bayesian · experimental</option></select></label>
+      <div id="trackingOptions" hidden>
+        <label>Uncertainty <select id="trackingBands"><option value="off">Off</option><option value="selected">Selected bus</option><option value="all">All buses</option></select></label>
+        <label><input type="checkbox" id="trackingFixes"> Show last GPS reports</label>
+        <div class="bandKey"><i></i>50% <i></i>90% of predicted position</div>
+        <div id="trackingStatus" class="mut" role="status"></div>
+      </div>
       <h3>Map style</h3>
       <select id="mapStyle" style="font:inherit;padding:8px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--fg);max-width:100%"></select>
       <label id="alignRow" style="display:none;gap:8px;align-items:center;margin-top:10px;font-size:14px"><input type="checkbox" id="alignFacing"> Line up facing stops (out-and-back loop lines)</label>
@@ -373,7 +388,7 @@ setTimeout(function(){ if(window.__appStarted) return; var d=document.createElem
 <script>if(!window.L)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <script>
 "use strict";
-const VERSION="v264"; window.__appStarted=true;
+const VERSION="v265"; window.__appStarted=true;
 const PAGE_LOADED=Date.now();
 // ---------- debug log ----------
 const LOG=[];
@@ -857,11 +872,35 @@ const estAlongNow=e=>busNowAlong(e.b);   // congestion-aware when bus speeds exi
 function tickEst(jump){
   if(!HAVE_MAP||document.hidden) return;
   for(const[,e]of busMarkers){ if(e.along==null) continue;
+    const predicted=tracking.position(e.b);
+    if(predicted!=null){ glideOnRoad(e,predicted); continue; }
+    const leavingBayes=e.shownAlong!=null;
+    if(leavingBayes) cancelAnimationFrame(e.raf);
+    e.shownAlong=null;
     let p=e.fix;
     if(!e.stale){ const a=estAlongNow(e); if(a-e.along>50) p=pointAt(a); }   // moved on since the report: on the road at the estimate; else at the report itself
-    if(p) jump?e.m.setLatLng(p):animate(e,p,1000,true);   // 1-s steps at constant speed
+    if(p) jump&&!leavingBayes?e.m.setLatLng(p):animate(e,p,1000,!leavingBayes);   // 1-s steps at constant speed
   }
+  tracking.draw();
   scheduleMapLabelLayout();
+}
+function glideOnRoad(e,target){
+  const key=trafficRoadKey();
+  const current=e.m.getLatLng();
+  const from=e.roadKey===key&&e.shownAlong!=null?e.shownAlong:
+    snapHint(current.lat,current.lng,e.along,null,false).along;
+  e.roadKey=key;
+  cancelAnimationFrame(e.raf);
+  const start=performance.now(), correction=Math.abs(target-from)>60;
+  function step(now){
+    const t=REDUCE.matches||target===from?1:Math.min(1,Math.max(0,(now-start)/1000));
+    const u=correction?t*t*(3-2*t):t;
+    e.shownAlong=from+(target-from)*u;
+    e.m.setLatLng(pointAt(e.shownAlong));
+    if(t<1) e.raf=requestAnimationFrame(step);
+    else scheduleMapLabelLayout();
+  }
+  step(start);
 }
 setInterval(()=>tickEst(false),1000);
 if(HAVE_MAP){
@@ -945,7 +984,8 @@ function snapAfter(lat,lon,from){ const kx=Math.cos(lat*Math.PI/180)*111320,ky=1
     c.push({d:Math.hypot(px-t*ux,py-t*uy),along:al}); }
   if(!c.length) return {along:from,d:Infinity};
   const dmin=Math.min(...c.map(x=>x.d)); return c.filter(x=>x.d<=dmin+30).reduce((m,x)=>x.along<m.along?x:m); }
-function pointAt(a){a=Math.max(0,Math.min(a,routeCum[routeCum.length-1]||0));let i=1;while(i<routeCum.length-1&&routeCum[i]<a)i++;
+function pointAt(a){a=Math.max(0,Math.min(a,routeCum[routeCum.length-1]||0));let i=1,hi=routeCum.length-1;
+  while(i<hi){const mid=(i+hi)>>>1;if(routeCum[mid]<a)i=mid+1;else hi=mid;}
   if(routePts.length<2) return routePts[0]||[0,0];
   const seg=routeCum[i]-routeCum[i-1],t=seg?(a-routeCum[i-1])/seg:0,A=routePts[i-1],B=routePts[i];return[A[0]+(B[0]-A[0])*t,A[1]+(B[1]-A[1])*t];}
 function slice(a,b){const o=[pointAt(a)];for(let i=0;i<routeCum.length;i++)if(routeCum[i]>a&&routeCum[i]<b)o.push(routePts[i]);o.push(pointAt(b));return o;}
@@ -1192,7 +1232,7 @@ function tapStation(code){
   if(x<fi) return setMyStop(code);
   if(ti<0||x>ti) return setToStop(code);
   const sb=SEL_BUS&&lastModel.find(b=>b.ref===SEL_BUS);
-  if(sb&&!sb.stale&&busNowAlong(sb)>stops[fi].along+30) return setToStop(code);
+  if(sb&&!sb.stale&&passedStop(sb,stops[fi])) return setToStop(code);
   const UX=i=>LOOPK>=0&&stripU?stripU[i]:SX(i), r=(UX(x)-UX(fi))/((UX(ti)-UX(fi))||1);
   return r<0.425?setMyStop(code):setToStop(code);
 }
@@ -1865,7 +1905,7 @@ function snapshotOf(stage){
 // @end-route-model
 
 // ---------- prediction accuracy (learned on this device) ----------
-const METHODS={ETA:"Ministry ETA",traffic:"Bus-traffic model",est:"Position estimate",sched:"Timetable + delay",tt:"Timetable"};
+const METHODS={bayes:"Bayesian",ETA:"Ministry ETA",traffic:"Bus-traffic model",est:"Position estimate",sched:"Timetable + delay",tt:"Timetable"};
 const accKey=()=>"accPass2:"+REF;   // per direction (REF changes on an in-place direction switch)
 let acc={}; function loadAcc(){ try{acc=JSON.parse(load(accKey()))||{};}catch(_){acc={};} } loadAcc();
 const predLog=new Map(), passed=new Set();
@@ -1899,13 +1939,14 @@ function methodPreds(b,s){ // every method's prediction for bus b at stop s (ms)
 // OUR estimate: congestion model (speeds of all buses on the way), else the bus's own recent speed
 function ourPred(b,s){ if(!b||b.stale) return null; const mp=methodPreds(b,s); const t=mp.traffic??mp.est; return t!=null?Math.max(Date.now(),t):null; }
 // the alternative estimate shown beside a time (only when it differs by a minute or more)
-function altTxt(b,s,x){ if(!b) return "";
+function altTxt(b,s,x){ if(!b||x.src==="bayes") return "";
   if(x.src==="traffic"){ const e=methodPreds(b,s).ETA; return e!=null&&Math.abs(e-x.t)>=60000?` · <span title="the operator's (Ministry of Transport) estimate">MoT ~<b>${hm(e)}</b></span>`:""; }
   return x.src!=="est"?oursTxt(ourPred(b,s),x.t):""; }
 function oursTxt(t,ref){ return t!=null&&(ref==null||Math.abs(t-ref)>=60000)?` · <span title="our congestion-model estimate">ours ~<b>${hm(t)}</b></span>`:""; }
 // selected bus at stop s: {t} (our estimate, else best method), "passed", or null
 // @route-model
 function rankedPrediction(b,s){
+  if(typeof tracking!=="undefined"){ const p=tracking.prediction(b,s); if(p) return p; }
   if(snapshotBase){
     // The shared prediction and this bus's observations have independent clocks.
     const shared=sharedRoute?.ref===String(REF)&&Date.now()-sharedRoute.asOf<=180000?sharedRoute:null;
@@ -2303,14 +2344,14 @@ function renderHot(){
     delayBadges.push({a0,a1,center,marker,position:null});
   }
 }
-function renderMap(model){
+function renderMap(model,positionsOnly=false){
   if(!HAVE_MAP) return;
-  renderHot();
+  if(!positionsOnly) renderHot();
   trailLayer.clearLayers();
   const keep=new Set();
   for(const b of model){
     keep.add(b.ref);
-    // ONE marker per bus: where it is estimated to be now (the last report only when the bus is selected, below)
+    // One predicted marker per bus. GPS reports have a separate layer.
     let e=busMarkers.get(b.ref);
     if(!e){ const ref=b.ref; e={m:new SmoothMarker([b.r.lat,b.r.lon],{icon:busIcon(b),zIndexOffset:1000}).addTo(map)};busMarkers.set(b.ref,e);
       e.m.on("click",ev=>{ L.DomEvent.stopPropagation(ev); selectBus(ref); }); }
@@ -2318,12 +2359,12 @@ function renderMap(model){
     Object.assign(e,{b,along:b.along,fixT:tms(b.r),sp:b.sp,start:b.start,stale:b.stale,fix:[b.r.lat,b.r.lon]});
     const tip=busTipHtml(b); if(e.m.getTooltip()) e.m.setTooltipContent(tip); else e.m.bindTooltip(tip,{className:"bustip"});
   }
-  for(const[ref,e]of busMarkers) if(!keep.has(ref)){e.m.remove();busMarkers.delete(ref);}
+  for(const[ref,e]of busMarkers) if(!keep.has(ref)){cancelAnimationFrame(e.raf);e.m.remove();busMarkers.delete(ref);}
   estLayer.clearLayers();   // the selected bus also shows where it was last reported, and how long ago
-  { const sb=SEL_BUS&&model.find(b=>b.ref===SEL_BUS);
-    if(sb){ const ag=Math.max(0,Math.round((Date.now()-tms(sb.r))/60000));
+  for(const sb of model){
+    if(tracking.showFix(sb)){ const ag=Math.max(0,Math.round((Date.now()-tms(sb.r))/60000));
       L.circleMarker([sb.r.lat,sb.r.lon],{radius:4,weight:2,color:"#fff",fillColor:"#283593",fillOpacity:.7,opacity:1,interactive:true}).bindTooltip(`Last reported ${ag<1?"under a minute":ag+" min"} ago`).addTo(estLayer); } }
-  tickEst(true);
+  tickEst(!positionsOnly);
   layoutMapLabels();
 }
 function renderDiagram(model,preds){
@@ -2439,7 +2480,7 @@ function renderHero(model){
     if(!target||prediction==="passed") return set("--",{html:`${bus} passed ${sn(ts||s)}`,msg:1},"","","off");
     const dest=boarding&&aT&&aT!=="passed"?at(ts,aT.t):"", dotState=boarding?"on":"to";
     if(!prediction) return set("–",{html:"ETA unavailable",msg:1},bus+" · to "+sn(target),"",dotState,{ref:sb.ref},dest);
-    return set(waitTxt(prediction.t),{html:"to "+sn(target)},`${bus} · ${hm(prediction.t)} · ${METHODS[prediction.src]}`,"",dotState,{ref:sb.ref},dest);
+    return set(waitTxt(prediction.t),{html:"to "+sn(target)},`${bus} · ${hm(prediction.t)} · ${METHODS[prediction.src]}`,tracking.detail(prediction),dotState,{ref:sb.ref},dest);
   }
   if(!s&&LINE_FAIL&&!stops.length) return set("–",{html:"Timetable unavailable. Retrying…",msg:1},"","","off");
   if(!s&&NO_SERVICE) return set("–",{html:`No ${esc(title.num)} service today.`,msg:1},"",`<div>${nextServiceText()}</div>`,"off");
@@ -2461,7 +2502,7 @@ function renderHero(model){
     if(nb&&!nb.stale){ ta=bestPred(nb,ts); }
     if(ta==null&&Number.isFinite(ts.off)&&Number.isFinite(s.off)) ta=p[0].t+(ts.off-s.off)*1000;
     if(ta!=null) arr=at(ts,ta); }
-  set(waitTxt(p[0].t),{html:`to ${sn(s)}`},line,missed?`<div class="missed">${missed}</div>`:"","on",p[0].src==="tt"||!p[0].ref?{tt:1}:{ref:p[0].ref},arr);
+  set(waitTxt(p[0].t),{html:`to ${sn(s)}`},line,tracking.detail(p[0])+(missed?`<div class="missed">${missed}</div>`:""),"on",p[0].src==="tt"||!p[0].ref?{tt:1}:{ref:p[0].ref},arr);
 }
 // route as one right-to-left Hebrew phrase: origin ← destination (destination emphasised, no English in between)
 // one weight for both names: <b> inside the 600-weight chip became 900, which Segoe UI lacks for Hebrew, so a fallback font was used
@@ -2512,6 +2553,7 @@ passedMyStop=memoSec(passedMyStop,()=>[MY_STOP,newestMs,vehicles.size,stops.leng
 function render(){
   updateLoading();
   const model=buildModel(); lastModel=model;
+  tracking.sync(model);
   renderMap(model); renderDiagram(model); renderBoard(model); renderHero(model); renderTitle(); renderTraffic(); renderAccuracy(); renderStrip(model); renderFresh(); renderBusCard(model);
   $("strip").classList.toggle("pick",!myStop()&&stops.length>0); $("lineHint").style.display=myStop()?"none":"";
   $("probeInfo").textContent=(probeInfo||"not run yet")+(probeAt?` · last run ${hm(probeAt)}`:"");
@@ -2724,7 +2766,9 @@ function placeLabels(cands){ const placed=[], out=new Map();
   return out; }
 // @route-model
 const shortName=n=>String(n).split("/")[0].replace(/^ת\. ?רכבת /,"").replace(/^ת\.רק''ל /,"").replace(/^ת\. מרכזית /,"").trim();
-function busNowAlong(b){ const age=Math.max(0,(Date.now()-goT(b))/1000);
+function busNowAlong(b){
+  if(typeof tracking!=="undefined"){const a=tracking.position(b); if(a!=null) return a;}
+  const age=Math.max(0,(Date.now()-goT(b))/1000);
   return b.stale?b.along:projectedAlong(b.along,b.sp,age); }
 // @end-route-model
 // selected bus (tap a bus tag on the strip or a bus on the map); null = automatic
@@ -2751,12 +2795,12 @@ function renderBusCard(model){ const el=$("busCard"); if(!el) return;
   const next=stops.filter(s=>s.along>b.along+30).slice(0,6).map(s=>{
     const prediction=rankedPrediction(b,s);
     const operator=b.etas.find(e=>e.code===s.code)?.eta;
-    return {s,t:prediction?.t,other:prediction&&operator&&Math.abs(prediction.t-operator)>=60000?operator:null};
+    return {s,range:tracking.detail(prediction,true),t:prediction?.t,other:prediction&&operator&&Math.abs(prediction.t-operator)>=60000?operator:null};
   });
   el.innerHTML=`<div class="hd"><b>${esc(title.num)}${b.start!=null?` · departed ${hm(b.start)}`:""}</b><button class="chip icon" id="busX" aria-label="Hide">✕</button></div>
     <div class="mut">${b.stale?"no recent update":b.live?"live":"recent"} · position ${age<1?"under 1":age} min old ${delayHtml(b)}</div>
     ${badge?`<div class="mut"><b>${badge} in traffic</b> ${target?`to <span class="rtl">${esc(shortName(target.name))}</span>`:"ahead"} · vs ${delayBaseline(delay)}</div>`:""}
-    ${next.length?`<table>${next.map(x=>`<tr><td><span class="rtl">${esc(x.s.name)}</span>${x.s.code===MY_STOP?" ⭐":x.s.code===TO_STOP?" 🏁":""}</td><td style="text-align:right;white-space:nowrap">${x.t?`<b>${hm(x.t)}</b> <span class="mut">${Math.max(0,Math.round((x.t-now)/60000))} min${x.other?` · op. ${hm(x.other)}`:""}</span>`:"–"}</td></tr>`).join("")}</table>`:`<div class="mut">At the end of the line.</div>`}`;
+    ${next.length?`<table>${next.map(x=>`<tr><td><span class="rtl">${esc(x.s.name)}</span>${x.s.code===MY_STOP?" ⭐":x.s.code===TO_STOP?" 🏁":""}</td><td style="text-align:right;white-space:nowrap">${x.t?`<b>${hm(x.t)}</b> <span class="mut">${Math.max(0,Math.round((x.t-now)/60000))} min${x.other?` · op. ${hm(x.other)}`:""}</span>${x.range}`:"–"}</td></tr>`).join("")}</table>`:`<div class="mut">At the end of the line.</div>`}`;
   el.hidden=false; $("busX").onclick=()=>{ CARD_OPEN=false; el.hidden=true; }; 
 }
 function focusBus(model){ // the selected bus; else the bus coming to my stop (else the leading active bus)
@@ -2822,12 +2866,12 @@ function renderStrip(model){
 
   for(const b of model){
     const cls=(b.stale?"old":b.live?"live":"")+(goneBus(b)?" gone":"");
-    if(SEL_BUS===b.ref) h+=`<i class="sfix ${cls}" style="left:${stripX(b.along)}%" title="last reported here"></i>`;   // the last-report dot only for the selected bus (it sat on top of stations)
+    if(tracking.showFix(b)) h+=`<i class="sfix ${cls}" style="left:${stripX(b.along)}%" title="last reported here"></i>`;
     h+=`<span class="sbus ${cls}${SEL_BUS===b.ref?" focus":""}${faceLeft(b)?" fl":""}" id="sb-${esc(b.ref)}" style="left:${stripX(busNowAlong(b))}%">${busTagHtml(b,false)}${PKB}</span>`;
   }
   { const a=meAlong(); if(a!=null) h+=`<i class="smedot" style="left:${stripX(a)}%;top:52px" title="You are here"></i>`; }
   for(const t of upcomingTrips(model))  h+=`<span class="sbus up ${SX(0)<50?"upL":"upR"}" style="left:${SX(0)}%" title="scheduled, not on the road yet">${hm(t)}<small>dep</small></span>`;
-  el.innerHTML=h; stackTags();
+  replaceStrip(el,h);
 }
 // the next scheduled departures that no bus on the road matches yet (Stride lists a trip only ~5 min before it leaves):
 // up to 2 within the next hour, as hollow tags at the first station
@@ -2895,12 +2939,28 @@ function renderLoopStrip(model){
   });
   for(const b of model){
     const cls=(b.stale?"old":b.live?"live":"")+(goneBus(b)?" gone":""), f=loopAt(stripUraw(b.along)), n=loopAt(stripUraw(busNowAlong(b)));
-    if(SEL_BUS===b.ref) h+=`<i class="sfix ${cls}" style="left:${pc(f.x)}%;top:${f.y}px" title="last reported here"></i>`;
+    if(tracking.showFix(b)) h+=`<i class="sfix ${cls}" style="left:${pc(f.x)}%;top:${f.y}px" title="last reported here"></i>`;
     h+=`<span class="sbus ${cls}${SEL_BUS===b.ref?" focus":""}${n.lo?" lo":""}${faceLeft(b)?" fl":""}" id="sb-${esc(b.ref)}" data-y="${n.y}" style="left:${pc(n.x)}%">${busTagHtml(b,false)}${PKB}</span>`;
   }
   { const a=meAlong(); if(a!=null){ const q=loopAt(stripUraw(a)); h+=`<i class="smedot" style="left:${pc(q.x)}%;top:${q.y}px" title="You are here"></i>`; } }
   { const q=loopAt(0); for(const t of upcomingTrips(model)) h+=`<span class="sbus up ${pc(q.x)<50?"upL":"upR"}" data-y="${q.y}" style="left:${pc(q.x)}%" title="scheduled, not on the road yet">${hm(t)}<small>dep</small></span>`; }
-  el.innerHTML=`<svg class="strk" width="${G.W}" height="240" aria-hidden="true">${svg}${chev}</svg>`+h; stackTags();
+  replaceStrip(el,`<svg class="strk" width="${G.W}" height="240" aria-hidden="true">${svg}${chev}</svg>`+h);
+}
+// Strip markup is rebuilt on each report. Carry the visible tag position
+// through replacement so a posterior correction can glide in either direction.
+function replaceStrip(el,html){
+  const before=new Map();
+  if(!REDUCE.matches&&!lensK&&el.animate){
+    for(const tag of el.querySelectorAll(".sbus[id]")) before.set(tag.id,tag.getBoundingClientRect());
+  }
+  el.innerHTML=html; stackTags();
+  if(!before.size) return;
+  for(const tag of el.querySelectorAll(".sbus[id]")){
+    const old=before.get(tag.id); if(!old) continue;
+    const rect=tag.getBoundingClientRect(),dx=old.left-rect.left+(old.width-rect.width)/2,dy=old.top-rect.top;
+    if(Math.abs(dx)+Math.abs(dy)>.2) tag.animate([{translate:dx+"px "+dy+"px"},{translate:"0 0"}],
+      {duration:950,easing:"cubic-bezier(.35,0,.25,1)"});
+  }
 }
 function faceLeft(b){ const a=busNowAlong(b), q0=stripPos(a); let d=stripPos(a+40).x-q0.x; if(Math.abs(d)<=.01) d=q0.x-stripPos(a-40).x; return d<-.01; }   // the tiny bus faces the way it travels
 function tickStrip(){ if(document.hidden||!stripX0) return;
@@ -3293,6 +3353,162 @@ $("lineForm").addEventListener("submit",async e=>{e.preventDefault();const n=$("
 $("copyLog").addEventListener("click",()=>{const txt=$("ver").textContent+"\n"+LOG.join("\n");
   const sel=()=>{const r=document.createRange();r.selectNodeContents($("dbg"));const w=getSelection();w.removeAllRanges();w.addRange(r);toast("Selected: use Copy");};
   try{navigator.clipboard.writeText(txt).then(()=>toast("Log copied"),sel);}catch(_){sel();}});
+// Experimental tracking is entirely local. One worker processes the newest
+// pending job per trip. No second upstream poll and no writes to Classic scores.
+const tracking=(()=>{
+  const mode=$("trackingMode"), bands=$("trackingBands"), fixes=$("trackingFixes"), status=$("trackingStatus");
+  mode.value=load("trackingMode")==="bayes"?"bayes":"classic";
+  bands.value=["off","all"].includes(load("trackingBands"))?load("trackingBands"):"selected";
+  fixes.checked=load("trackingFixes")!=="off";
+  let worker=null,busy=false,serial=0,paint=0,failed=false;
+  const jobs=new Map(),ribbons=new Map();
+  const enabled=()=>mode.value==="bayes";
+  const trip=b=>[DIR_GEN,trafficRoadKey(),b.ref,b.start].join("/");
+  function result(b){
+    if(!enabled()||!b||b.stale||b.nd) return null;
+    const r=jobs.get(b.ref);
+    if(!r?.result||r.trip!==trip(b)||Date.now()-r.result.t>900000) return null;
+    return r.result;
+  }
+  function position(b){
+    const r=result(b); if(!r) return null;
+    const u=Math.max(0,(Date.now()-r.t)/(1000*r.step)),i=Math.floor(u);
+    const lo=r.frames[i],hi=r.frames[i+1]||lo;
+    return lo?lo.a+(hi.a-lo.a)*(u-i):null;
+  }
+  function prediction(b,s){
+    const r=result(b), xs=r?.arrivals[stops.indexOf(s)];
+    if(!xs||s.along<=b.along) return null;
+    const now=Date.now(), time=q=>r.t+1000*xs[Math.floor(q*xs.length)];
+    const by=deadline=>{
+      let l=0,h=xs.length;
+      while(l<h){const m=(l+h)>>>1;if(r.t+1000*xs[m]<=deadline) l=m+1;else h=m;}
+      return l/xs.length;
+    };
+    return {src:"bayes",t:Math.max(now,time(.5)),lo:time(.1),hi:time(.9),reached:by(now),withinFive:by(now+300000)};
+  }
+  const percent=x=>x>=.995?"≥99%":x<.005?"<1%":Math.round(x*100)+"%";
+  function detail(p,full=false){
+    if(p?.src!=="bayes") return "";
+    const range="80% range "+hm(p.lo)+"–"+hm(p.hi);
+    const reached=p.reached>=.05?" · "+percent(p.reached)+" already reached":"";
+    const soon=full?"<br>"+percent(p.withinFive)+" by "+hm(Date.now()+300000):"";
+    return '<div class="forecastRange">'+range+reached+soon+'</div>';
+  }
+  function redraw(){
+    if(!paint) paint=setTimeout(()=>{
+      paint=0;
+      if(document.hidden) return;
+      // A completed forecast changes no road geometry, traffic label or stop.
+      // Use a fresh array to invalidate the per-render departure memo.
+      const model=lastModel=lastModel.slice();
+      showStatus(model);
+      renderMap(model,true); renderBoard(model); renderHero(model); renderStrip(model); renderBusCard(model);
+    },120);
+  }
+  function stop(){
+    worker?.terminate();worker=null;busy=false;jobs.clear();
+  }
+  function unavailable(){
+    stop();failed=true;status.textContent="Bayesian tracking unavailable. Using Classic.";
+    redraw();
+  }
+  function pump(){
+    if(busy||failed||!enabled()) return;
+    const selected=jobs.get(SEL_BUS);
+    const job=selected?.pending?selected:[...jobs.values()].find(j=>j.pending);
+    if(!job) return;
+    if(!worker){
+      try{worker=new Worker("./bayes.js?v="+VERSION);}
+      catch(_){unavailable();return;}
+      worker.onerror=unavailable;
+      worker.onmessage=({data})=>{
+        busy=false;
+        const j=jobs.get(data.id.ref);
+        if(j?.id===data.id.n){
+          j.result=data.result;
+          if(data.error) log("Bayesian tracking: "+data.error);
+          redraw();
+        }
+        pump();
+      };
+    }
+    busy=true;worker.postMessage(job.pending);job.pending=null;
+  }
+  function sync(model){
+    if(!enabled()||failed) return;
+    const active=model.filter(b=>!b.stale&&!b.nd&&b.off<200&&b.fx?.length&&routeLen()>0&&stops.length>1);
+    const stations=stops.map(s=>({code:s.code,along:s.along}));
+    // An unrelated redraw must not resubmit a forecast or restart its clock.
+    const legs=active.length?[...routeLegs(0,routeLen())]:[];
+    const road=JSON.stringify([stations,legs]);
+    const keep=new Set();
+    for(const b of active){
+      const observations=b.fx.filter(f=>f._sn?.d<200&&tms(f)>=tms(b.r)-12*60000&&
+        (!b.start||!f.siri_ride__scheduled_start_time||Date.parse(f.siri_ride__scheduled_start_time)===b.start))
+        .map(f=>({t:tms(f),a:f._sn.along,off:f._sn.d,code:f.next_stop_code,order:f.stop_order}));
+      if(!observations.length||observations.at(-1).t!==tms(b.r)) continue;
+      keep.add(b.ref);
+      const id=trip(b),key=JSON.stringify(observations),old=jobs.get(b.ref);
+      if(old?.trip===id&&old.road===road&&old.key===key) continue;
+      const n=++serial;
+      jobs.set(b.ref,{trip:id,road,key,id:n,result:old?.trip===id?old.result:null,
+        pending:{id:{ref:b.ref,n},legs,stops:stations,fixes:observations}});
+    }
+    for(const ref of jobs.keys()) if(!keep.has(ref)) jobs.delete(ref);
+    showStatus(model);
+    pump();
+  }
+  function showStatus(model){
+    if(!enabled()||failed) return;
+    const count=model.filter(b=>result(b)).length;
+    status.textContent=count+" of "+model.length+" buses using Bayesian estimates. Others use Classic. Experimental ranges are uncalibrated.";
+  }
+  // Fade between sets without clearing the route or rebuilding the map. Separate
+  // intervals stay separate even when a queue produces multiple likely positions.
+  function fade(paths,show){
+    for(const p of paths){
+      const el=p.getElement?.();
+      if(!el||REDUCE.matches){ if(!show) p.remove();continue; }
+      el.style.transition="opacity 650ms ease";
+      if(show){el.style.opacity=0;requestAnimationFrame(()=>requestAnimationFrame(()=>{el.style.opacity=1;}));}
+      else{el.style.opacity=0;setTimeout(()=>p.remove(),700);}
+    }
+  }
+  function draw(){
+    if(!HAVE_MAP) return;
+    const keep=new Set();
+    if(enabled()&&bands.value!=="off") for(const b of lastModel){
+      if(bands.value==="selected"&&b.ref!==SEL_BUS) continue;
+      const r=result(b); if(!r) continue;
+      const frame=r.frames[Math.max(0,Math.floor((Date.now()-r.t)/(1000*r.step)))];
+      if(!frame) continue;
+      keep.add(b.ref);
+      const old=ribbons.get(b.ref);
+      if(old?.frame===frame) continue;
+      const paths=[];
+      for(const level of [0,1]){
+        const lines=frame.bands[level].map(([a,z])=>slice(a,z));
+        paths.push(L.polyline(lines,{color:level?"#39b8ff":"#5545d8",weight:level?26:17,
+          opacity:level ? .38 : .78,interactive:false,lineCap:"round",smoothFactor:.3}).addTo(map).bringToBack());
+      }
+      fade(paths,true); if(old) fade(old.paths,false);
+      ribbons.set(b.ref,{frame,paths});
+    }
+    for(const [ref,r] of ribbons) if(!keep.has(ref)){fade(r.paths,false);ribbons.delete(ref);}
+  }
+  function controls(){
+    $("trackingOptions").hidden=!enabled();
+    if(!enabled()) stop();
+  }
+  for(const el of [mode,bands,fixes]) el.addEventListener("change",()=>{
+    store(el.id,el===fixes?(fixes.checked?"on":"off"):el.value);
+    failed=false;controls();render();
+  });
+  controls();
+  return {sync,position,prediction,detail,draw,showFix:b=>enabled()?fixes.checked&&(bands.value==="all"||b.ref===SEL_BUS):b.ref===SEL_BUS};
+})();
+
 // A live location watch can keep updating the dot while the rider explores the map.
 const meButton=$("btnMe"), stopLocation=$("stopLocation");
 let meWatch=null, meFollowing=false, meDot=null, meAccuracy=null;

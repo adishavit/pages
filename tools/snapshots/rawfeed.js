@@ -21,7 +21,7 @@ function parseMinute(buffer){
         bearing:j.Bearing!=null?Number(j.Bearing):null,velocity:j.Velocity!=null?Number(j.Velocity):null,
         siri_ride__vehicle_ref:String(veh),siri_ride__scheduled_start_time:iso(j.OriginAimedDepartureTime),
         siri_ride__journey_ref:j.FramedVehicleJourneyRef?.DatedVehicleJourneyRef?`${j.FramedVehicleJourneyRef.DatedVehicleJourneyRef}_raw`:null,
-        distance_from_siri_ride_stop_meters:call.DistanceFromStop!=null?Number(call.DistanceFromStop):null,next_stop_code:call.StopPointRef!=null?String(call.StopPointRef):null});
+        distance_from_siri_ride_stop_meters:call.DistanceFromStop!=null?Number(call.DistanceFromStop):null,stop_order:call.Order!=null?Number(call.Order):null,next_stop_code:call.StopPointRef!=null?String(call.StopPointRef):null});
     }
   return byLine;
 }
