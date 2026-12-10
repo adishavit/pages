@@ -1,6 +1,6 @@
 # Experimental Bayesian tracking
 
-Expand the sheet, choose Tracking → Bayesian and tap a bus. The map shows the densest 50% (indigo) and 90% (blue) of predicted positions along the route. Choose selected, all or off. The last report dot can be hidden separately. The arrival range spans the 10th through 90th percentiles. “Already reached” estimates the probability of having reached the stop by now, including buses that may have left it.
+Expand the sheet, choose Tracking → Bayesian and tap a bus. Since v267, the ribbon shows relative position density along the route. Darker means more likely for this bus at this instant. Colors cannot be compared across buses or read as coverage percentages. Choose selected, all or off. The last report dot can be hidden separately. The arrival range spans the 10th through 90th percentiles. “Already reached” estimates the probability of having reached the stop by now, including buses that may have left it.
 
 Classic remains the default and the fallback for missing, stale or unusable observations. Preferences stay on the device. Computation runs in a browser worker using the same feed. No driver identity, additional polling or server-side training is needed.
 
@@ -12,7 +12,7 @@ For each distinct report at its measurement time, propagate the preceding poster
 
 The browser replays up to twelve minutes in timestamp order using the latest road profile throughout that window. A late correction can move the estimate back. Extrapolation to the present can cross stops again. A projected crossing alone does not establish observed passage.
 
-512 reproducible forward trajectories approximate median position and first arrival times. Position regions use smoothed 35 m bins ranked by density and can be disconnected. Display bands crossfade. The median can fall between peaks. Transition rates, likelihood scales and recovery weights are provisional. Ranges condition on today's estimated road profile and omit uncertainty in that profile.
+The browser propagates all grid states directly for position. Every eight seconds of forecast time it integrates the mass into 10 m road bins. Three reflected box filters smooth the display with a radius of 7.5% of the central 80% span, bounded to 30–180 m. The map interpolates 32 density contours between frames and blends corrections. Smoothing does not affect arrival estimates. First arrivals use 2,048 reproducible trajectories. Historical lab comparisons retain the v265 sampled baseline. The median can fall between peaks. Transition rates, likelihood scales and recovery weights are provisional. Ranges condition on today's estimated road profile and omit uncertainty in that profile.
 
 ## Exploratory replay
 

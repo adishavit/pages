@@ -140,15 +140,17 @@ function regions(samples,end,width=35){
 // Forward simulation only approximates the predictive distribution. Filtering
 // above sums over every grid state. Stratification and a fixed seed keep
 // identical reports reproducible across phones and redraws.
-function forecast(clock,stops,posterior,horizon=HORIZON){
+function forecast(clock,stops,posterior,horizon=HORIZON,count=N){
   const {x,end}=clock,{p,t}=posterior;
   let seed=0x47e51;
   const random=()=>((seed=(Math.imul(1664525,seed)+1013904223)>>>0)+.5)/4294967296;
-  const frames=Array.from({length:1+Math.ceil(horizon/FRAME)},()=>new Float64Array(N));
-  const targets=stops.map(s=>clock.arrival(s.along)), arrivals=targets.map(()=>new Float64Array(N));
+  // The lab retains the original v265 sampled position baseline. Production
+  // only samples first crossings and propagates position mass directly.
+  const frames=Array.from({length:horizon==null?0:1+Math.ceil(horizon/FRAME)},()=>new Float64Array(count));
+  const targets=stops.map(s=>clock.arrival(s.along)), arrivals=targets.map(()=>new Float64Array(count));
   let j=0,cdf=p[0];
-  for(let n=0;n<N;n++){
-    while(cdf<(n+.5)/N&&j<p.length-1) cdf+=p[++j];
+  for(let n=0;n<count;n++){
+    while(cdf<(n+.5)/count&&j<p.length-1) cdf+=p[++j];
     let pos=Math.floor(j/K),mode=j%K,elapsed=0,si=0,fi=0;
     while(si<targets.length&&targets[si]<=pos) arrivals[si++][n]=0;
     // Sample the same transition as propagate. Skip whole constant-speed
@@ -177,14 +179,87 @@ function forecast(clock,stops,posterior,horizon=HORIZON){
   }
   return {t,step:FRAME,frames:frames.map(xs=>{
     xs.sort();
-    return {a:xs[N/2],bands:regions(xs,x[end])};
+    return {a:xs[Math.floor(count/2)],bands:regions(xs,x[end])};
   }),arrivals:arrivals.map(xs=>xs.sort())};
 }
-function predict({legs,stops,fixes}){
-  const clock=roadClock(legs);
-  return forecast(clock,stops,filter(clock,stops,fixes));
+// Each road-clock cell represents an interval in metres. Integrate its mass
+// over overlapping bins. Dwell plateaus and the absorbing endpoint are atoms.
+function spatialMass(x,p,width=10){
+  const end=x.at(-1),bins=new Float64Array(Math.max(1,Math.ceil(end/width)));
+  for(let i=0;i<x.length;i++){
+    let mass=0;
+    for(let k=0;k<K;k++)mass+=p[i*K+k];
+    if(!mass)continue;
+    const lo=i?(x[i-1]+x[i])/2:0,hi=i+1<x.length?(x[i]+x[i+1])/2:end;
+    if(hi===lo||i===x.length-1){
+      bins[Math.min(bins.length-1,Math.floor(x[i]/width))]+=mass;
+      continue;
+    }
+    for(let j=Math.floor(lo/width);j<Math.ceil(hi/width);j++)
+      bins[j]+=mass*(Math.min(hi,(j+1)*width)-Math.max(lo,j*width))/(hi-lo);
+  }
+  return bins;
 }
-if(typeof module!=="undefined") module.exports={roadClock,filter,forecast,regions,predict};
+// Three sliding box convolutions approximate a smooth kernel in linear time.
+// Reflect mass at both route ends. Only the display is smoothed.
+function smoothMass(bins,radius){
+  const n=bins.length,r=Math.min(radius,n-1),scale=1/(2*r+1);
+  let a=bins.slice(),b=new Float64Array(n);
+  const reflect=i=>i<0?-i-1:i>=n?2*n-1-i:i;
+  for(let pass=0;pass<3;pass++){
+    let sum=0;
+    for(let j=-r;j<=r;j++)sum+=a[reflect(j)];
+    for(let i=0;i<n;i++){
+      b[i]=Math.max(0,sum*scale);
+      if(i+1<n)sum+=a[reflect(i+r+1)]-a[reflect(i-r)];
+    }
+    [a,b]=[b,a];
+  }
+  return a;
+}
+function surface(x,p,width=10){
+  const bins=spatialMass(x,p,width);
+  let total=0;
+  for(const m of bins)total+=m;
+  function quantile(q){
+    let remaining=q*total;
+    for(let i=0;i<bins.length;i++){
+      if(bins[i]>0&&remaining<=bins[i])return Math.min(x.at(-1),(i+remaining/bins[i])*width);
+      remaining-=bins[i];
+    }
+    return x.at(-1);
+  }
+  // Resolve narrow fresh fixes. Suppress small ripples in broad forecasts
+  // without joining distant modes. Bandwidth is a display choice in metres.
+  const spread=quantile(.9)-quantile(.1);
+  const density=smoothMass(bins,Math.max(1,Math.round(clamp(.075*spread,30,180)/width)));
+  let peak=0;
+  for(const v of density)peak=Math.max(peak,v);
+  let first=0,last=density.length-1;
+  while(first<last&&density[first]<peak*.0001)first++;
+  while(last>first&&density[last]<peak*.0001)last--;
+  const values=Float32Array.from(density.subarray(first,last+1),v=>v/peak);
+  // Keep the marker independent of display resolution, including point mass
+  // at stops and at the terminus.
+  let remaining=total/2;
+  for(let i=0;i<p.length;i++){
+    remaining-=p[i];
+    if(remaining<=0)return {a:x[Math.floor(i/K)],first,width,values};
+  }
+  return {a:x.at(-1),first,width,values};
+}
+function predict({legs,stops,fixes}){
+  const clock=roadClock(legs),posterior=filter(clock,stops,fixes);
+  const {t,arrivals}=forecast(clock,stops,posterior,null,2048);
+  const step=8,frames=[],a=posterior.p.slice(),b=new Float64Array(a.length);
+  let p=a;
+  for(let dt=0;dt<HORIZON+step;dt+=step){
+    if(dt)p=propagate(p,p===a?b:a,step);
+    frames.push(surface(clock.x,p));
+  }
+  return {t,step,frames,arrivals};
+}
+if(typeof module!=="undefined") module.exports={roadClock,filter,forecast,regions,predict,spatialMass,smoothMass,surface,propagate,K};
 else self.onmessage=({data})=>{
   const {id}=data;
   try{ self.postMessage({id,result:predict(data)}); }

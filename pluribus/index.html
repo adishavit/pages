@@ -315,8 +315,7 @@ details#diag{margin-top:16px;border-top:1px solid var(--line);padding-top:10px}
 #trackingOptions input{width:19px;height:19px}
 .bandKey,.forecastRange,#trackingStatus{font-size:13px;line-height:1.45}
 .bandKey{display:flex;align-items:center;gap:6px;margin:6px 0}
-.bandKey i{width:22px;height:9px;border-radius:6px;background:#5545d8}
-.bandKey i+i{background:#39b8ff;margin-left:8px}
+.bandKey i{width:75px;height:10px;border-radius:6px;background:linear-gradient(90deg,transparent,#58bdf4,#5245cd)}
 </style>
 </head>
 <body>
@@ -354,7 +353,7 @@ details#diag{margin-top:16px;border-top:1px solid var(--line);padding-top:10px}
       <div id="trackingOptions" hidden>
         <label>Uncertainty <select id="trackingBands"><option value="off">Off</option><option value="selected">Selected bus</option><option value="all">All buses</option></select></label>
         <label><input type="checkbox" id="trackingFixes"> Show last GPS reports</label>
-        <div class="bandKey"><i></i>50% <i></i>90% of predicted position</div>
+        <div class="bandKey">Less likely <i></i> More likely · along this route</div>
         <div id="trackingStatus" class="mut" role="status"></div>
       </div>
       <h3>Map style</h3>
@@ -392,7 +391,7 @@ setTimeout(function(){ if(window.__appStarted) return; var d=document.createElem
 <script>if(!window.L)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <script>
 "use strict";
-const VERSION="v266"; window.__appStarted=true;
+const VERSION="v267"; window.__appStarted=true;
 const PAGE_LOADED=Date.now();
 // ---------- debug log ----------
 const LOG=[];
@@ -3488,38 +3487,92 @@ const tracking=(()=>{
     const count=model.filter(b=>result(b)).length;
     status.textContent=count+" of "+model.length+" buses using Bayesian estimates. Others use Classic. Experimental ranges are uncalibrated.";
   }
-  // Fade between sets without clearing the route or rebuilding the map. Separate
-  // intervals stay separate even when a queue produces multiple likely positions.
-  function fade(paths,show){
-    for(const p of paths){
-      const el=p.getElement?.();
-      if(!el||REDUCE.matches){ if(!show) p.remove();continue; }
-      el.style.transition="opacity 650ms ease";
-      if(show){el.style.opacity=0;requestAnimationFrame(()=>requestAnimationFrame(()=>{el.style.opacity=1;}));}
-      else{el.style.opacity=0;setTimeout(()=>p.remove(),700);}
+  // Interpolate density itself between forecast frames and on GPS correction.
+  // Persistent Leaflet paths follow pan and zoom in the same SVG as the road.
+  const LEVELS=32;
+  let animation=0,lastPaint=0;
+  function blend(a,b,u){
+    if(u<=0)return a;
+    if(u>=1||a===b)return b;
+    const first=Math.min(a.first,b.first);
+    const end=Math.max(a.first+a.values.length,b.first+b.values.length);
+    const values=new Float32Array(end-first);
+    for(let i=0;i<a.values.length;i++)values[a.first-first+i]=(1-u)*a.values[i];
+    for(let i=0;i<b.values.length;i++)values[b.first-first+i]+=u*b.values[i];
+    return {first,width:a.width,values};
+  }
+  function roadSection(a,b){
+    let lo=0,hi=routeCum.length;
+    while(lo<hi){const m=(lo+hi)>>>1;if(routeCum[m]<=a)lo=m+1;else hi=m;}
+    const points=[pointAt(a)];
+    for(let i=lo;i<routeCum.length&&routeCum[i]<b;i++)points.push(routePts[i]);
+    points.push(pointAt(b));
+    return points;
+  }
+  // Each translucent layer starts and ends at interpolated crossings. Gaps
+  // between real peaks stay visible. No binary 50% or 90% paint threshold.
+  function contours({first,width,values},level){
+    const lines=[];
+    let prev=0,start=0;
+    for(let i=0;i<=values.length;i++){
+      const v=values[i]||0;
+      if((prev<level)!==(v<level)){
+        const x=Math.max(0,Math.min(routeLen(),width*(first+i-.5+(level-prev)/(v-prev))));
+        if(v>=level)start=x;
+        else if(x>start)lines.push(roadSection(start,x));
+      }
+      prev=v;
     }
+    return lines;
+  }
+  function newRibbon(){
+    const paths=[];
+    for(let i=LEVELS-1;i>=0;i--){
+      const u=(i+.5)/LEVELS;
+      const color='rgb('+Math.round(47+39*u)+','+Math.round(186-135*u)+','+Math.round(252-46*u)+')';
+      paths[i]=L.polyline([],{color,weight:27-10*u,opacity:.058,interactive:false,
+        className:"position-density",lineCap:"round",smoothFactor:.25}).addTo(map).bringToBack();
+    }
+    return {paths};
   }
   function draw(){
-    if(!HAVE_MAP) return;
-    const keep=new Set();
-    if(enabled()&&bands.value!=="off") for(const b of lastModel){
-      if(bands.value==="selected"&&b.ref!==SEL_BUS) continue;
-      const r=result(b); if(!r) continue;
-      const frame=r.frames[Math.max(0,Math.floor((Date.now()-r.t)/(1000*r.step)))];
-      if(!frame) continue;
+    if(!HAVE_MAP||document.hidden)return;
+    const keep=new Set(),now=performance.now();
+    if(enabled()&&bands.value!=="off")for(const b of lastModel){
+      if(bands.value==="selected"&&b.ref!==SEL_BUS)continue;
+      const r=result(b);if(!r)continue;
+      const u=Math.max(0,(Date.now()-r.t)/(1000*r.step)),i=Math.floor(u);
+      const a=r.frames[i];if(!a)continue;
       keep.add(b.ref);
-      const old=ribbons.get(b.ref);
-      if(old?.frame===frame) continue;
-      const paths=[];
-      for(const level of [0,1]){
-        const lines=frame.bands[level].map(([a,z])=>slice(a,z));
-        paths.push(L.polyline(lines,{color:level?"#39b8ff":"#5545d8",weight:level?26:17,
-          opacity:level ? .38 : .78,interactive:false,lineCap:"round",smoothFactor:.3}).addTo(map).bringToBack());
+      const layer=ribbons.get(b.ref)||newRibbon();
+      ribbons.set(b.ref,layer);
+      if(layer.result!==r){
+        layer.from=layer.current;
+        layer.changed=now;
+        layer.result=r;
       }
-      fade(paths,true); if(old) fade(old.paths,false);
-      ribbons.set(b.ref,{frame,paths});
+      let next=blend(a,r.frames[i+1]||a,u-i);
+      const f=REDUCE.matches?1:Math.min(1,(now-layer.changed)/900);
+      if(layer.from&&f<1)next=blend(layer.from,next,f*f*(3-2*f));
+      else layer.from=null;
+      layer.current=next;
+      for(let k=0;k<LEVELS;k++){
+        const level=(k+.5)/LEVELS;
+        layer.paths[k].setLatLngs(contours(next,level));
+      }
     }
-    for(const [ref,r] of ribbons) if(!keep.has(ref)){fade(r.paths,false);ribbons.delete(ref);}
+    for(const [ref,layer] of ribbons)if(!keep.has(ref)){
+      for(const path of layer.paths)path.remove();
+      ribbons.delete(ref);
+    }
+    lastPaint=now;
+    if(keep.size&&!animation&&!REDUCE.matches)animation=requestAnimationFrame(animate);
+  }
+  function animate(now){
+    animation=0;
+    if(document.hidden||!ribbons.size)return;
+    if(now-lastPaint>=65)draw();
+    else animation=requestAnimationFrame(animate);
   }
   function controls(){
     $("trackingOptions").hidden=!enabled();
