@@ -40,8 +40,10 @@ See the [particle comparison and release gates](../tools/replay/tracker/README.m
 
 Select a bus with a visible ribbon on a bend. Pinch in, hold both fingers down for one second, then release. Repeat outward. The ribbon must stay on the bend throughout both gestures and resume forecast updates after release. Checking only after release misses the v267 bug.
 
-## Current position contours (v272)
+## Current position contours (v273)
 
-The smooth gradient shows relative density. Two near-white outlines enclose central 50% and 95% intervals, with equal probability in the two excluded tails. The brightest outline is the innermost. Each stretches from its lower to its upper position quantile. The lateral width is purely visual.
+The smooth gradient shows relative density. Two near-white outlines enclose central 50% and 95% intervals, with equal probability in the two excluded tails. The brightest outline is the innermost. Each stretches from its lower to its upper position quantile.
+
+For density p relative to this bus's peak, the target ribbon width is 5 + 31 sqrt(p) CSS pixels. The 32 translucent strokes approximate that taper. At zero the 5 px road remains. The square root keeps secondary peaks visible. Width encodes relative likelihood along the route and says nothing about lateral GPS error.
 
 Quantiles use the original 10 m bin masses, interpolating inside each bin. Multiple peaks share one outline per probability. The gradient shows less likely stretches between peaks. These are model probabilities with unverified empirical coverage. Position and arrival forecasts are unchanged.

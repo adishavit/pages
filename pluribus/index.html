@@ -356,7 +356,7 @@ details#diag{margin-top:16px;border-top:1px solid var(--line);padding-top:10px}
         <label>Uncertainty <select id="trackingBands"><option value="off">Off</option><option value="selected">Selected bus</option><option value="all">All buses</option></select></label>
         <label><input type="checkbox" id="trackingFixes"> Show last GPS reports</label>
         <div id="positionKey"></div>
-        <div class="mut">Darker shading means more likely now. Two outlines enclose the central 50% and 95% of the estimated position distribution. These probabilities are experimental.</div>
+        <div class="mut">Wider, darker stretches are more likely positions now. The outlines enclose the central 50% and 95% of the estimated distribution. These probabilities are experimental.</div>
         <div id="trackingStatus" class="mut" role="status"></div>
       </div>
       <h3>Map style</h3>
@@ -394,7 +394,7 @@ setTimeout(function(){ if(window.__appStarted) return; var d=document.createElem
 <script>if(!window.L)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <script>
 "use strict";
-const VERSION="v272"; window.__appStarted=true;
+const VERSION="v273"; window.__appStarted=true;
 const PAGE_LOADED=Date.now();
 // ---------- debug log ----------
 const LOG=[];
@@ -3385,9 +3385,16 @@ $("copyLog").addEventListener("click",()=>{const txt=$("ver").textContent+"\n"+L
   try{navigator.clipboard.writeText(txt).then(()=>toast("Log copied"),sel);}catch(_){sel();}});
 // Experimental tracking is entirely local. One worker processes the newest
 // pending job per trip. No second upstream poll and no writes to Classic scores.
+// Match the 5 px road at zero density. A square root keeps secondary
+// peaks legible without imposing a Gaussian shape on the distribution.
+const ribbonWidth=density=>5+31*Math.sqrt(Math.max(0,Math.min(1,density)));
+function relativeDensity({first,width,values},peak,a){
+  const u=a/width-first-.5,i=Math.floor(u),f=u-i;
+  return peak>0?((values[i]||0)*(1-f)+(values[i+1]||0)*f)/peak:0;
+}
 const POSITION_BANDS=[
-  {mass:.50,radius:9,opacity:.96},
-  {mass:.95,radius:11,opacity:.52}
+  {mass:.50,fraction:.52,opacity:.96},
+  {mass:.95,fraction:.79,opacity:.52}
 ];
 // Equal tails give one nested interval per probability, even across several
 // density peaks. The shading still shows valleys inside the outline.
@@ -3567,7 +3574,7 @@ const tracking=(()=>{
   // for the shared scale, just like the road stroke.
   const Envelope=HAVE_MAP?L.Path.extend({
     initialize(options){L.setOptions(this,options);},
-    setInterval(a,b){this.range=[a,b];return this.redraw();},
+    setInterval(a,b,frame,peak){this.range=[a,b];this.frame=frame;this.peak=peak;return this.redraw();},
     setEnvelopeScale(scale){
       if(scale===this.scale)return;
       this.scale=scale;
@@ -3583,7 +3590,7 @@ const tracking=(()=>{
       const [lo,hi]=this.range,span=hi-lo;
       const project=a=>this._map.project(pointAt(a),this.zoom).subtract(this.origin);
       const metresPerPixel=156543.033928*Math.cos(pointAt((lo+hi)/2)[0]*Math.PI/180)/2**this.zoom;
-      const radius=this.options.radius/this.scale;
+      const radius=this.options.fraction*ribbonWidth(1)/(2*this.scale);
       const reach=radius*metresPerPixel;
       const n=Math.min(320,Math.max(28,Math.ceil(span/metresPerPixel/4)));
       // Long, narrow ellipses have pointed tips. Round them progressively
@@ -3592,7 +3599,9 @@ const tracking=(()=>{
       const left=[],right=[];
       for(let i=0;i<=n;i++){
         const theta=Math.PI*i/n,t=(1-Math.cos(theta))/2,a=lo+span*t;
-        const r=radius*Math.sqrt(1-Math.abs(2*t-1)**power);
+        const density=relativeDensity(this.frame,this.peak,a);
+        const localRadius=(5+this.options.fraction*(ribbonWidth(density)-5))/(2*this.scale);
+        const r=localRadius*Math.sqrt(1-Math.abs(2*t-1)**power);
         const p=project(a),before=project(a-reach),after=project(a+reach);
         const dx=after.x-before.x,dy=after.y-before.y,len=Math.hypot(dx,dy)||1;
         // Round road corners without moving the two endpoints.
@@ -3614,11 +3623,11 @@ const tracking=(()=>{
     for(let i=LEVELS-1;i>=0;i--){
       const u=(i+.5)/LEVELS;
       const color='rgb('+Math.round(47+39*u)+','+Math.round(186-135*u)+','+Math.round(252-46*u)+')';
-      paths[i]=L.polyline([],{color,weight:27-10*u,opacity:.058,interactive:false,
+      paths[i]=L.polyline([],{color,weight:ribbonWidth(u*u),opacity:.085,interactive:false,
         className:"position-density",lineCap:"round",smoothFactor:.25}).addTo(map).bringToBack();
     }
-    const envelopes=POSITION_BANDS.map(({mass,radius,opacity})=>new Envelope({
-      radius,opacity,color:"#f7fbff",weight:1.8,fill:false,interactive:false,
+    const envelopes=POSITION_BANDS.map(({mass,fraction,opacity})=>new Envelope({
+      fraction,opacity,color:"#f7fbff",weight:1.8,fill:false,interactive:false,
       className:"position-envelope mass-"+Math.round(mass*100)
     }).addTo(map));
     return {paths,envelopes};
@@ -3651,10 +3660,10 @@ const tracking=(()=>{
       let peak=0;
       for(const v of next.values)peak=Math.max(peak,v);
       layer.paths.forEach((path,k)=>{
-        const intervals=contourIntervals(next,peak*(k+.5)/LEVELS,routeLen());
+        const intervals=contourIntervals(next,peak*((k+.5)/LEVELS)**2,routeLen());
         path.setLatLngs(intervals.map(([a,b])=>roadSection(a,b)));
       });
-      positionIntervals(next,routeLen()).forEach(([a,b],k)=>layer.envelopes[k].setInterval(a,b));
+      positionIntervals(next,routeLen()).forEach(([a,b],k)=>layer.envelopes[k].setInterval(a,b,next,peak));
     }
     for(const [ref,layer] of ribbons)if(!keep.has(ref)){
       for(const path of layer.paths)path.remove();

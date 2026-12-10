@@ -42,6 +42,11 @@ try{
   // interval spans the valley and interpolates inside the partial last bin.
   const pairs=run("positionIntervals({first:0,width:10,mass:[1,0,0,1]},38)");
   assert.equal(pairs.length,2);
+  assert.equal(run("ribbonWidth(0)"),5);
+  assert.equal(run("ribbonWidth(1)"),36);
+  assert.equal(run("ribbonWidth(.25)"),20.5);
+  assert.equal(run("relativeDensity({first:3,width:10,values:[2,0,2]},2,45)"),0);
+  assert.equal(run("relativeDensity({first:3,width:10,values:[2,0,2]},2,50)"),.5);
   for(const [i,p] of [.5,.95].entries()){
     assert.ok(Math.abs(pairs[i][0]-10*(1-p))<1e-8);
     assert.ok(Math.abs(pairs[i][1]-(30+8*p))<1e-8);
