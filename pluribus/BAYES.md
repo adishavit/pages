@@ -1,6 +1,6 @@
 # Experimental Bayesian tracking
 
-Expand the sheet, choose Tracking → Bayesian and tap a bus. Shading shows relative current position density. Transverse lines bound nested probability regions. Choose selected, all or off. The last report dot can be hidden separately. The arrival range spans the 10th through 90th percentiles. “Already reached” estimates the probability of having reached the stop by now, including buses that may have left it.
+Expand the sheet, choose Tracking → Bayesian and tap a bus. Shading shows relative current position density. Two rounded outlines follow the road. Choose selected, all or off. The last report dot can be hidden separately. The arrival range spans the 10th through 90th percentiles. “Already reached” estimates the probability of having reached the stop by now, including buses that may have left it.
 
 Classic remains the default and the fallback for missing, stale or unusable observations. Preferences stay on the device. Computation runs in a browser worker using the same feed. No driver identity, additional polling or server-side training is needed.
 
@@ -40,8 +40,8 @@ See the [particle comparison and release gates](../tools/replay/tracker/README.m
 
 Select a bus with a visible ribbon on a bend. Pinch in, hold both fingers down for one second, then release. Repeat outward. The ribbon must stay on the bend throughout both gestures and resume forecast updates after release. Checking only after release misses the v267 bug.
 
-## Current position contours (v271)
+## Current position contours (v272)
 
-Dark, medium and light pairs of lines target 50%, 80% and 95% cumulative model probability. Each includes the darker regions. Rank 10 m bins by smoothed density, then accumulate their original posterior mass. Include tied bins together, so a concentrated fix may give identical regions. Separate peaks can produce separate stretches. Interpolate both fields before ranking during animation.
+The smooth gradient shows relative density. Two near-white outlines enclose central 50% and 95% intervals, with equal probability in the two excluded tails. The brightest outline is the innermost. Each stretches from its lower to its upper position quantile. The lateral width is purely visual.
 
-The percentages are approximate because of binning, ties and interpolated boundaries. Actual coverage remains uncalibrated. The marker and arrival forecasts are unchanged. Future minute marks have been removed.
+Quantiles use the original 10 m bin masses, interpolating inside each bin. Multiple peaks share one outline per probability. The gradient shows less likely stretches between peaks. These are model probabilities with unverified empirical coverage. Position and arrival forecasts are unchanged.

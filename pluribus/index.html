@@ -316,11 +316,8 @@ details#diag{margin-top:16px;border-top:1px solid var(--line);padding-top:10px}
 .bandKey,.forecastRange,#trackingStatus{font-size:13px;line-height:1.45}
 .bandKey{display:flex;align-items:center;gap:7px;margin:7px 0;flex-wrap:wrap}
 .bandKey span{display:inline-flex;align-items:center;gap:4px}
-.bandKey i{width:18px;height:2px;border-radius:2px;box-shadow:0 0 0 1px #fff}
-.position-edge{pointer-events:none}
-.position-edge i{display:block;position:absolute;left:-13px;top:-1px;width:26px;height:2px;border-radius:2px;box-shadow:0 0 0 1px #fffd}
-@keyframes showEdge{from{opacity:0}}
-@media(prefers-reduced-motion:no-preference){.position-edge i{animation:showEdge .16s;transition:opacity .16s,transform .13s linear}}
+.bandKey i{display:inline-block;background:#516caa;border-radius:5px;padding:3px}
+.bandKey em{display:block;width:22px;height:11px;box-sizing:border-box;border-radius:50%;border:1.6px solid #f7fbff}
 </style>
 </head>
 <body>
@@ -359,7 +356,7 @@ details#diag{margin-top:16px;border-top:1px solid var(--line);padding-top:10px}
         <label>Uncertainty <select id="trackingBands"><option value="off">Off</option><option value="selected">Selected bus</option><option value="all">All buses</option></select></label>
         <label><input type="checkbox" id="trackingFixes"> Show last GPS reports</label>
         <div id="positionKey"></div>
-        <div class="mut">Darker shading means more likely now. Matching lines mark both ends of each estimated region. The percentages include the smaller regions.</div>
+        <div class="mut">Darker shading means more likely now. Two outlines enclose the central 50% and 95% of the estimated position distribution. These probabilities are experimental.</div>
         <div id="trackingStatus" class="mut" role="status"></div>
       </div>
       <h3>Map style</h3>
@@ -397,7 +394,7 @@ setTimeout(function(){ if(window.__appStarted) return; var d=document.createElem
 <script>if(!window.L)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <script>
 "use strict";
-const VERSION="v271"; window.__appStarted=true;
+const VERSION="v272"; window.__appStarted=true;
 const PAGE_LOADED=Date.now();
 // ---------- debug log ----------
 const LOG=[];
@@ -919,9 +916,9 @@ if(HAVE_MAP){
   const KeepWidthSVG=L.SVG.extend({ _updateTransform(center,zoom){
     L.SVG.prototype._updateTransform.call(this,center,zoom);
     const sc=this._map.getZoomScale(zoom,this._zoom);
-    for(const id in this._layers){ const l=this._layers[id]; if(l._path&&l.options.weight) l._path.style.strokeWidth=sc===1?"":(l.options.weight/sc)+"px"; } },
+    for(const id in this._layers){ const l=this._layers[id]; l.setEnvelopeScale?.(sc); if(l._path&&l.options.weight) l._path.style.strokeWidth=sc===1?"":(l.options.weight/sc)+"px"; } },
     _update(){ L.SVG.prototype._update.call(this);   // redrawn at the new zoom: back to the normal width
-      for(const id in this._layers){ const l=this._layers[id]; if(l._path) l._path.style.strokeWidth=""; } } });
+      for(const id in this._layers){ const l=this._layers[id]; l.setEnvelopeScale?.(1); if(l._path) l._path.style.strokeWidth=""; } } });
   map=L.map("map",{zoomControl:false,attributionControl:false,zoomSnap:.25,zoomDelta:.5,wheelPxPerZoomLevel:90,renderer:new KeepWidthSVG({padding:1})});
   let MAP_CARRY=null; try{ MAP_CARRY=JSON.parse(sessionStorage.getItem("mapView")||"null"); sessionStorage.removeItem("mapView"); }catch(_){}
   map.setView(MAP_CARRY?[MAP_CARRY.lat,MAP_CARRY.lng]:[32.0,34.9],MAP_CARRY?MAP_CARRY.z:9);
@@ -3389,30 +3386,25 @@ $("copyLog").addEventListener("click",()=>{const txt=$("ver").textContent+"\n"+L
 // Experimental tracking is entirely local. One worker processes the newest
 // pending job per trip. No second upstream poll and no writes to Classic scores.
 const POSITION_BANDS=[
-  {mass:.50,swatch:"#322580"},
-  {mass:.80,swatch:"#4867b5"},
-  {mass:.95,swatch:"#79a6ca"}
+  {mass:.50,radius:9,opacity:.96},
+  {mass:.95,radius:11,opacity:.52}
 ];
-// Rank by smooth density, but count the underlying posterior mass. Include
-// tied bins together. Recompute after interpolation so two separate peaks
-// cannot disappear halfway through a correction.
-function positionLevels({values,mass}){
-  const order=[];
-  let total=0;
-  for(let j=0;j<values.length;j++){
-    if(values[j]>0)order.push(j);
-    total+=mass[j];
-  }
-  order.sort((i,j)=>values[j]-values[i]);
-  let i=0,covered=0,level=Infinity;
-  return POSITION_BANDS.map(b=>{
-    while(i<order.length&&covered<b.mass*total){
-      const v=values[order[i]];
-      do{covered+=mass[order[i++]];}while(i<order.length&&values[order[i]]===v);
-      level=(v+(values[order[i]]||0))/2;
+// Equal tails give one nested interval per probability, even across several
+// density peaks. The shading still shows valleys inside the outline.
+function positionIntervals({first,width,mass},end){
+  const total=mass.reduce((s,v)=>s+v,0);
+  function quantile(q){
+    let remaining=q*total;
+    for(let i=0;i<mass.length;i++){
+      if(mass[i]>0&&remaining<=mass[i]){
+        const a=(first+i)*width;
+        return Math.min(end,a+Math.min(width,end-a)*remaining/mass[i]);
+      }
+      remaining-=mass[i];
     }
-    return level;
-  });
+    return end;
+  }
+  return POSITION_BANDS.map(({mass:p})=>[quantile((1-p)/2),quantile((1+p)/2)]);
 }
 // Interpolate each crossing along the road. Separate peaks can produce
 // several disjoint sections at any one probability level.
@@ -3545,7 +3537,7 @@ const tracking=(()=>{
   // Interpolate density itself between forecast frames and on GPS correction.
   // Persistent Leaflet paths follow pan and zoom in the same SVG as the road.
   const key='<div class="bandKey">Estimated position now '+POSITION_BANDS.map(b=>
-    '<span><i style="background:'+b.swatch+'"></i>'+Math.round(100*b.mass)+'%</span>').join('')+'</div>';
+    '<span><i><em style="opacity:'+b.opacity+'"></em></i>'+Math.round(100*b.mass)+'%</span>').join('')+'</div>';
   $("positionKey").innerHTML=key;
   let animation=0,lastPaint=0;
   function blend(a,b,u){
@@ -3569,8 +3561,53 @@ const tracking=(()=>{
     points.push(pointAt(b));
     return points;
   }
-  // As in v268, shade by density relative to this bus's peak. The separate
-  // transverse lines encode cumulative mass on both sides of each peak.
+  // Bend an ellipse around the road. Each end lands on a position quantile.
+  // Use subpixel coordinates in the same SVG as traffic. During pinch the
+  // original projection stays fixed and only the lateral radius compensates
+  // for the shared scale, just like the road stroke.
+  const Envelope=HAVE_MAP?L.Path.extend({
+    initialize(options){L.setOptions(this,options);},
+    setInterval(a,b){this.range=[a,b];return this.redraw();},
+    setEnvelopeScale(scale){
+      if(scale===this.scale)return;
+      this.scale=scale;
+      this._update();
+    },
+    _project(){
+      this.zoom=this._map.getZoom();
+      this.origin=this._map.getPixelOrigin();
+      this.scale=1;
+    },
+    _update(){
+      if(!this.range||!this.origin||routePts.length<2)return;
+      const [lo,hi]=this.range,span=hi-lo;
+      const project=a=>this._map.project(pointAt(a),this.zoom).subtract(this.origin);
+      const metresPerPixel=156543.033928*Math.cos(pointAt((lo+hi)/2)[0]*Math.PI/180)/2**this.zoom;
+      const radius=this.options.radius/this.scale;
+      const reach=radius*metresPerPixel;
+      const n=Math.min(320,Math.max(28,Math.ceil(span/metresPerPixel/4)));
+      // Long, narrow ellipses have pointed tips. Round them progressively
+      // while keeping the ends exactly on the two quantiles.
+      const power=Math.max(2,Math.min(24,span/reach));
+      const left=[],right=[];
+      for(let i=0;i<=n;i++){
+        const theta=Math.PI*i/n,t=(1-Math.cos(theta))/2,a=lo+span*t;
+        const r=radius*Math.sqrt(1-Math.abs(2*t-1)**power);
+        const p=project(a),before=project(a-reach),after=project(a+reach);
+        const dx=after.x-before.x,dy=after.y-before.y,len=Math.hypot(dx,dy)||1;
+        // Round road corners without moving the two endpoints.
+        const f=.23*Math.sin(theta);
+        const x=p.x+f*(before.x+after.x-2*p.x),y=p.y+f*(before.y+after.y-2*p.y);
+        left.push([x-r*dy/len,y+r*dx/len]);
+        if(i&&i<n)right.push([x+r*dy/len,y-r*dx/len]);
+      }
+      const pts=left.concat(right.reverse());
+      const mid=(a,b)=>[(a[0]+b[0])/2,(a[1]+b[1])/2];
+      let d="M"+mid(pts.at(-1),pts[0]);
+      for(let i=0;i<pts.length;i++)d+="Q"+pts[i]+" "+mid(pts[i],pts[(i+1)%pts.length]);
+      this._renderer._setPath(this,d+"Z");
+    }
+  }):null;
   const LEVELS=32;
   function newRibbon(){
     const paths=[];
@@ -3580,48 +3617,11 @@ const tracking=(()=>{
       paths[i]=L.polyline([],{color,weight:27-10*u,opacity:.058,interactive:false,
         className:"position-density",lineCap:"round",smoothFactor:.25}).addTo(map).bringToBack();
     }
-    return {paths,edges:[]};
-  }
-  function drawEdges(layer,frame,now){
-    const previous=new Set(layer.edges),edges=[],placed=[];
-    const ease=REDUCE.matches?1:1-Math.exp(-(now-(layer.paint??now))/110);
-    layer.paint=now;
-    positionLevels(frame).forEach((level,k)=>{
-      for(const pair of contourIntervals(frame,level,routeLen()))pair.forEach((target,side)=>{
-        const point=map.project(pointAt(target));
-        // Coincident contours share one line. The innermost takes priority.
-        if(placed.some(p=>p.distanceTo(point)<5))return;
-        placed.push(point);
-        // Follow the nearest matching boundary when peaks split or merge.
-        // Never slide a disappearing boundary across an unrelated valley.
-        let edge=null,best=120;
-        for(const old of previous){
-          if(old.k!==k||old.side!==side)continue;
-          const distance=Math.abs(old.target-target);
-          if(distance<best){edge=old;best=distance;}
-        }
-        if(!edge){
-          const icon=L.divIcon({className:"position-edge mass-"+Math.round(100*POSITION_BANDS[k].mass),
-            iconSize:[0,0],html:'<i style="background:'+POSITION_BANDS[k].swatch+'"></i>'});
-          const marker=new SmoothMarker(pointAt(target),{icon,pane:"chevPane",interactive:false,keyboard:false}).addTo(map);
-          edge={marker,k,side,a:target};
-        }
-        previous.delete(edge);
-        edge.target=target;
-        edge.a+=(target-edge.a)*ease;
-        edge.marker.setLatLng(pointAt(edge.a));
-        const p=pointAt(edge.a-9),q=pointAt(edge.a+9);
-        const angle=brgOf({lat:p[0],lon:p[1]},{lat:q[0],lon:q[1]});
-        edge.angle=angle+180*Math.round(((edge.angle??angle)-angle)/180);
-        edge.marker.getElement().firstElementChild.style.transform="rotate("+edge.angle+"deg)";
-        edges.push(edge);
-      });
-    });
-    for(const {marker} of previous){
-      if(REDUCE.matches)marker.remove();
-      else{marker.getElement().firstElementChild.style.opacity=0;setTimeout(()=>marker.remove(),170);}
-    }
-    layer.edges=edges;
+    const envelopes=POSITION_BANDS.map(({mass,radius,opacity})=>new Envelope({
+      radius,opacity,color:"#f7fbff",weight:1.8,fill:false,interactive:false,
+      className:"position-envelope mass-"+Math.round(mass*100)
+    }).addTo(map));
+    return {paths,envelopes};
   }
   function draw(){
     // Leaflet scales the existing SVG during pinch and flyTo. Reprojecting
@@ -3654,11 +3654,11 @@ const tracking=(()=>{
         const intervals=contourIntervals(next,peak*(k+.5)/LEVELS,routeLen());
         path.setLatLngs(intervals.map(([a,b])=>roadSection(a,b)));
       });
-      drawEdges(layer,next,now);
+      positionIntervals(next,routeLen()).forEach(([a,b],k)=>layer.envelopes[k].setInterval(a,b));
     }
     for(const [ref,layer] of ribbons)if(!keep.has(ref)){
       for(const path of layer.paths)path.remove();
-      for(const edge of layer.edges)edge.marker.remove();
+      for(const envelope of layer.envelopes)envelope.remove();
       ribbons.delete(ref);
     }
     lastPaint=now;
