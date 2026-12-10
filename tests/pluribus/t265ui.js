@@ -42,6 +42,13 @@ try{
   const levels=run("positionLevels({values:[6,2,0,6,4,1],mass:[27,14,0,27,29,3]})");
   assert.deepEqual(Array.from(levels),[5,3,1.5]);
   assert.deepEqual(Array.from(run("positionLevels({values:[1],mass:[1]})")),[.5,.5,.5]);
+  // Every contour has a rear and front edge. Keep disjoint peaks separate
+  // and clip both ends to the route, even when the median lies in the gap.
+  const intervals=run("contourIntervals({first:0,width:10,values:[1,0,0,1]},.5,37)");
+  assert.equal(JSON.stringify(intervals),"[[0,10],[30,37]]");
+  const asymmetric=run("contourIntervals({first:2,width:10,values:[0,1,.75,0]},.5,100)");
+  assert.equal(asymmetric[0][0],30);
+  assert.ok(Math.abs(asymmetric[0][1]-48.333333)<1e-5);
   assert.match(run("tracking.key(b)"),/50%.*80%.*95%/);
   for(const frame of predict(sent[1]).frames){
     w.frame=frame;
