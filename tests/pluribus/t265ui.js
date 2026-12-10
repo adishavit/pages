@@ -43,6 +43,10 @@ try{
   const pairs=run("positionIntervals({first:0,width:10,mass:[1,0,0,1]},38)");
   assert.equal(pairs.length,2);
   assert.equal(run("ribbonWidth(0)"),5);
+  assert.equal(run("JSON.stringify(trimOffsetFolds([[0,0],[12,0],[12,4],[8,4],[8,-10]],5))"),
+    "[[0,0],[8,0],[8,-10]]","remove an inside fold at the exact crossing");
+  assert.equal(run("trimOffsetFolds([[0,0],[120,0],[120,140],[80,140],[80,-10]],5).length"),
+    5,"retain a distant crossing");
   assert.equal(run("ribbonWidth(1)"),36);
   assert.equal(run("ribbonWidth(.25)"),20.5);
   assert.equal(run("relativeDensity({first:3,width:10,values:[2,0,2]},2,45)"),0);

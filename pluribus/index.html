@@ -394,7 +394,7 @@ setTimeout(function(){ if(window.__appStarted) return; var d=document.createElem
 <script>if(!window.L)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <script>
 "use strict";
-const VERSION="v273"; window.__appStarted=true;
+const VERSION="v274"; window.__appStarted=true;
 const PAGE_LOADED=Date.now();
 // ---------- debug log ----------
 const LOG=[];
@@ -3393,8 +3393,8 @@ function relativeDensity({first,width,values},peak,a){
   return peak>0?((values[i]||0)*(1-f)+(values[i+1]||0)*f)/peak:0;
 }
 const POSITION_BANDS=[
-  {mass:.50,fraction:.52,opacity:.96},
-  {mass:.95,fraction:.79,opacity:.52}
+  {mass:.50,fraction:.52,opacity:.68},
+  {mass:.95,fraction:.79,opacity:.34}
 ];
 // Equal tails give one nested interval per probability, even across several
 // density peaks. The shading still shows valleys inside the outline.
@@ -3412,6 +3412,39 @@ function positionIntervals({first,width,mass},end){
     return end;
   }
   return POSITION_BANDS.map(({mass:p})=>[quantile((1-p)/2),quantile((1+p)/2)]);
+}
+// On the inside of a tight bend the offset edge can fold back across itself.
+// Splice at the crossing before fitting the rounded SVG curve. Limit the
+// search to local folds so a genuine route loop survives at street scale.
+function trimOffsetFolds(points,radius){
+  const out=[],dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
+  let corner=null;
+  for(let i=0;i<points.length;i++){
+    const d=points[i];
+    if(corner&&i<points.length-1&&dist(corner,d)<radius*.6)continue;
+    corner=null;
+    const c=out.at(-1);
+    if(c&&dist(c,d)<1e-7)continue;
+    let length=0;
+    for(let j=out.length-3;j>=0;j--){
+      const a=out[j],b=out[j+1];
+      length+=dist(b,out[j+2]);
+      if(length>12*radius)break;
+      const ux=b[0]-a[0],uy=b[1]-a[1],vx=d[0]-c[0],vy=d[1]-c[1];
+      const det=ux*vy-uy*vx;
+      if(Math.abs(det)<1e-9)continue;
+      const dx=c[0]-a[0],dy=c[1]-a[1];
+      const t=(dx*vy-dy*vx)/det,u=(dx*uy-dy*ux)/det;
+      if(t<0||t>1||u<0||u>1)continue;
+      corner=[a[0]+t*ux,a[1]+t*uy];
+      out.length=j+1;
+      while(out.length>1&&dist(out.at(-1),corner)<radius*.6)out.pop();
+      out.push(corner);
+      break;
+    }
+    if(!corner||i===points.length-1||dist(corner,d)>=radius*.6)out.push(d);
+  }
+  return out;
 }
 // Interpolate each crossing along the road. Separate peaks can produce
 // several disjoint sections at any one probability level.
@@ -3608,9 +3641,9 @@ const tracking=(()=>{
         const f=.23*Math.sin(theta);
         const x=p.x+f*(before.x+after.x-2*p.x),y=p.y+f*(before.y+after.y-2*p.y);
         left.push([x-r*dy/len,y+r*dx/len]);
-        if(i&&i<n)right.push([x+r*dy/len,y-r*dx/len]);
+        right.push([x+r*dy/len,y-r*dx/len]);
       }
-      const pts=left.concat(right.reverse());
+      const pts=trimOffsetFolds(left,radius).concat(trimOffsetFolds(right,radius).slice(1,-1).reverse());
       const mid=(a,b)=>[(a[0]+b[0])/2,(a[1]+b[1])/2];
       let d="M"+mid(pts.at(-1),pts[0]);
       for(let i=0;i<pts.length;i++)d+="Q"+pts[i]+" "+mid(pts[i],pts[(i+1)%pts.length]);
@@ -3627,7 +3660,7 @@ const tracking=(()=>{
         className:"position-density",lineCap:"round",smoothFactor:.25}).addTo(map).bringToBack();
     }
     const envelopes=POSITION_BANDS.map(({mass,fraction,opacity})=>new Envelope({
-      fraction,opacity,color:"#f7fbff",weight:1.8,fill:false,interactive:false,
+      fraction,opacity,color:"#f7fbff",weight:1.53,fill:false,interactive:false,
       className:"position-envelope mass-"+Math.round(mass*100)
     }).addTo(map));
     return {paths,envelopes};
