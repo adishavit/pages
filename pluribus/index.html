@@ -391,7 +391,7 @@ setTimeout(function(){ if(window.__appStarted) return; var d=document.createElem
 <script>if(!window.L)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <script>
 "use strict";
-const VERSION="v267"; window.__appStarted=true;
+const VERSION="v268"; window.__appStarted=true;
 const PAGE_LOADED=Date.now();
 // ---------- debug log ----------
 const LOG=[];
@@ -935,7 +935,10 @@ if(HAVE_MAP){
   map.on("zoomstart",()=>{mapZooming=true;});
   // Leaflet moves the existing markers with the route. Recheck collisions after the other
   // zoomend handlers update the station and bus labels, before the browser paints.
-  map.on("zoomend",()=>{mapZooming=false;queueMicrotask(layoutMapLabels);});
+  map.on("zoomend",()=>{
+    mapZooming=false;
+    queueMicrotask(()=>{layoutMapLabels();tracking.draw();});
+  });
   layoutMapLabels();
   { let chevT=0; map.on("zoomend moveend",()=>{ clearTimeout(chevT); chevT=setTimeout(drawChevrons,150); }); }   // after the map settles
 
@@ -3536,7 +3539,10 @@ const tracking=(()=>{
     return {paths};
   }
   function draw(){
-    if(!HAVE_MAP||document.hidden)return;
+    // Leaflet scales the existing SVG during pinch and flyTo. Reprojecting
+    // just the ribbon here applies the new zoom twice. Let the shared transform
+    // move both layers until zoomend has reset the renderer's coordinates.
+    if(!HAVE_MAP||document.hidden||mapZooming)return;
     const keep=new Set(),now=performance.now();
     if(enabled()&&bands.value!=="off")for(const b of lastModel){
       if(bands.value==="selected"&&b.ref!==SEL_BUS)continue;
@@ -3570,7 +3576,7 @@ const tracking=(()=>{
   }
   function animate(now){
     animation=0;
-    if(document.hidden||!ribbons.size)return;
+    if(document.hidden||mapZooming||!ribbons.size)return;
     if(now-lastPaint>=65)draw();
     else animation=requestAnimationFrame(animate);
   }

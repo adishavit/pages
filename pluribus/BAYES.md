@@ -35,3 +35,7 @@ With the usual replay archive and dependencies, set BAYES_CASES to a fresh file 
 New replay exports use the current profile implementation and can differ from the historical development sample.
 
 See the [particle comparison and release gates](../tools/replay/tracker/README.md).
+
+## Zoom regression check
+
+Select a bus with a visible ribbon on a bend. Pinch in, hold both fingers down for one second, then release. Repeat outward. The ribbon must stay on the bend throughout both gestures and resume forecast updates after release. Checking only after release misses the v267 bug.
