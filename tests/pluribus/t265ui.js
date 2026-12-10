@@ -38,9 +38,24 @@ try{
   answer(sent[1]);
   assert.ok(Math.abs(run("tracking.position(b)")-1510)<100);
   assert.equal(run("rankedPrediction(b,myStop()).src"),"bayes");
+  // Rank by smooth density, count original mass, retain tied remote peaks.
+  const levels=run("positionLevels({values:[6,2,0,6,4,1],mass:[27,14,0,27,29,3]})");
+  assert.deepEqual(Array.from(levels),[5,3,1.5]);
+  assert.deepEqual(Array.from(run("positionLevels({values:[1],mass:[1]})")),[.5,.5,.5]);
+  assert.match(run("tracking.key(b)"),/50%.*80%.*95%/);
+  for(const frame of predict(sent[1]).frames){
+    w.frame=frame;
+    const cuts=run("positionLevels(window.frame)");
+    assert.ok(cuts[0]>=cuts[1]&&cuts[1]>=cuts[2]&&cuts[2]>0);
+    cuts.forEach((cut,i)=>{
+      const included=frame.mass.reduce((sum,m,j)=>sum+(frame.values[j]>=cut?m:0),0);
+      assert.ok(included+1e-6>=[.5,.8,.95][i]);
+    });
+  }
   run("renderHero(lastModel)");
   assert.match(w.document.getElementById("heroNext").textContent,/80% range/);
   change("trackingBands","off");change("trackingFixes",false);
+  assert.equal(run("tracking.key(b)"),"");
   assert.equal(run("tracking.showFix(b)"),false);
   assert.equal(run("tracking.prediction(b,myStop()).src"),"bayes");
   assert.equal(w.localStorage.getItem("trackingBands"),"off");

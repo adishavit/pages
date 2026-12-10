@@ -233,15 +233,16 @@ function surface(x,p,width=10){
   // without joining distant modes. Bandwidth is a display choice in metres.
   const spread=quantile(.9)-quantile(.1);
   const density=smoothMass(bins,Math.max(1,Math.round(clamp(.075*spread,30,180)/width)));
-  let peak=0;
-  for(const v of density)peak=Math.max(peak,v);
+  // Keep mass and ranking density in common units across frames. Trim only
+  // negligible tails outside the posterior and its smoothed footprint.
   let first=0,last=density.length-1;
-  while(first<last&&density[first]<peak*.0001)first++;
-  while(last>first&&density[last]<peak*.0001)last--;
-  const values=Float32Array.from(density.subarray(first,last+1),v=>v/peak);
+  while(first<last&&density[first]<1e-12&&bins[first]<1e-12)first++;
+  while(last>first&&density[last]<1e-12&&bins[last]<1e-12)last--;
+  const values=Float32Array.from(density.subarray(first,last+1),v=>v/total);
+  const mass=Float32Array.from(bins.subarray(first,last+1),v=>v/total);
   // Keep the marker independent of display resolution, including point mass
   // at stops and at the terminus.
-  return {a:medianPosition(x,p,total),first,width,values};
+  return {a:medianPosition(x,p,total),first,width,values,mass};
 }
 function medianPosition(x,p,total){
   let remaining=total/2;
@@ -256,13 +257,12 @@ function predict({legs,stops,fixes}){
   const {t,arrivals}=forecast(clock,stops,posterior,null,2048);
   const step=8,frames=[],a=posterior.p.slice(),b=new Float64Array(a.length);
   let p=a;
-  // Continue the entire joint distribution beyond the oldest usable fix.
-  // The extra five minutes need only medians, no additional map surfaces.
-  const minutes=5,medians=new Float64Array(1+(HORIZON+minutes*60)/STEP);
+  // Include the frame bracketing the final usable second for interpolation.
+  const medians=new Float64Array(1+Math.ceil(HORIZON/step)*step/STEP);
   for(let i=0;i<medians.length;i++){
     if(i)p=propagate(p,p===a?b:a,STEP);
     const dt=i*STEP;
-    if(dt<HORIZON+step&&dt%step===0){
+    if(dt%step===0){
       const frame=surface(clock.x,p);
       frames.push(frame);
       medians[i]=frame.a;
@@ -270,7 +270,7 @@ function predict({legs,stops,fixes}){
       medians[i]=medianPosition(clock.x,p,p.reduce((s,v)=>s+v,0));
     }
   }
-  return {t,step,frames,arrivals,minutes,medians,medianStep:STEP};
+  return {t,step,frames,arrivals,medians,medianStep:STEP};
 }
 if(typeof module!=="undefined") module.exports={roadClock,filter,forecast,regions,predict,spatialMass,smoothMass,surface,propagate,K};
 else self.onmessage=({data})=>{
