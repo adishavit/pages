@@ -394,7 +394,7 @@ setTimeout(function(){ if(window.__appStarted) return; var d=document.createElem
 <script>if(!window.L)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <script>
 "use strict";
-const VERSION="v275"; window.__appStarted=true;
+const VERSION="v276"; window.__appStarted=true;
 const PAGE_LOADED=Date.now();
 // ---------- debug log ----------
 const LOG=[];
@@ -838,6 +838,28 @@ function setMapStyle(id,initial){
 
 // ---------- map ----------
 const HAVE_MAP=typeof L!=="undefined";
+// One-finger zoom, as in Google Maps: tap, then touch again and drag (down = in, up = out) around the touched point.
+// A second tap without a drag is still the plain double-tap zoom; pinch and pan are untouched.
+function oneFingerZoom(el,m){
+  const TAP_MS=300, TAP_PX=30, START_PX=8, PX_PER_LEVEL=110;
+  let tapAt=0, tapX=0, tapY=0, g=null;   // g: the second touch {x,y,z0,at,active}
+  const one=e=>e.touches.length===1?e.touches[0]:null;
+  el.addEventListener("touchstart",e=>{ const t=one(e);
+    if(!t){ g=null; return; }
+    if(e.timeStamp-tapAt<TAP_MS&&Math.hypot(t.clientX-tapX,t.clientY-tapY)<TAP_PX) g={x:t.clientX,y:t.clientY,z0:m.zoom(),at:m.pointAt(t),active:false};
+    else g=null;
+    tapX=t.clientX; tapY=t.clientY; tapAt=0;
+  },{capture:true,passive:true});
+  el.addEventListener("touchmove",e=>{ const t=one(e); if(!g||!t) return;
+    const dy=t.clientY-g.y;
+    if(!g.active){ if(Math.abs(dy)<START_PX) return; g.active=true; m.begin(); }
+    e.preventDefault(); e.stopPropagation();          // not a pan
+    m.zoomAround(g.at,g.z0+dy/PX_PER_LEVEL);
+  },{capture:true,passive:false});
+  const end=e=>{ if(g?.active){ m.end(); tapAt=0; } else if(e.type==="touchend"&&!e.touches.length) tapAt=e.timeStamp;
+    g=null; };
+  el.addEventListener("touchend",end,{capture:true,passive:true}); el.addEventListener("touchcancel",end,{capture:true,passive:true});
+}
 let map=null, stopLayer, hotLayer, trailLayer, estLayer, meLayer, routeLine=null, fitted=false;
 const MIN_DELAY_ZOOM=12;
 let stopMarks=[], delayBadges=[], mapLabelTimer=0, mapZooming=false;
@@ -921,6 +943,11 @@ if(HAVE_MAP){
     _update(){ L.SVG.prototype._update.call(this);   // redrawn at the new zoom: back to the normal width
       for(const id in this._layers){ const l=this._layers[id]; l.setEnvelopeScale?.(1); if(l._path) l._path.style.strokeWidth=""; } } });
   map=L.map("map",{zoomControl:false,attributionControl:false,zoomSnap:.25,zoomDelta:.5,wheelPxPerZoomLevel:90,renderer:new KeepWidthSVG({padding:1})});
+  { let snap=.25;
+    oneFingerZoom(map.getContainer(),{zoom:()=>map.getZoom(),pointAt:t=>map.mouseEventToContainerPoint(t),
+      begin(){ snap=map.options.zoomSnap; map.options.zoomSnap=0; map.dragging.disable(); map.fire("zoomstart"); },   // free zoom while dragging
+      zoomAround:(pt,z)=>map.setZoomAround(pt,Math.max(map.getMinZoom(),Math.min(map.getMaxZoom(),z)),{animate:false}),
+      end(){ map.options.zoomSnap=snap; map.dragging.enable(); map.setZoom(map.getZoom()); }}); }
   let MAP_CARRY=null; try{ MAP_CARRY=JSON.parse(sessionStorage.getItem("mapView")||"null"); sessionStorage.removeItem("mapView"); }catch(_){}
   map.setView(MAP_CARRY?[MAP_CARRY.lat,MAP_CARRY.lng]:[32.0,34.9],MAP_CARRY?MAP_CARRY.z:9);
   window.MAP_CARRY=MAP_CARRY; fitted=!!MAP_CARRY?.preserve;
