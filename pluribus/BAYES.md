@@ -39,3 +39,9 @@ See the [particle comparison and release gates](../tools/replay/tracker/README.m
 ## Zoom regression check
 
 Select a bus with a visible ribbon on a bend. Pinch in, hold both fingers down for one second, then release. Repeat outward. The ribbon must stay on the bend throughout both gestures and resume forecast updates after release. Checking only after release misses the v267 bug.
+
+## Forward minute marks (v269)
+
+For the selected bus with uncertainty visible, +k minutes marks the median distance along the route at now + 60k seconds, for k = 1 through 5. The worker propagates the entire joint position and motion distribution, starting at the last observation. This includes persistent holds, release, traffic and the existing stop dwell profile. The client includes report age and interpolates medians between four-second steps. Forecasts extend five minutes past the maximum usable report age.
+
+The ribbon describes current position only. Marks are future medians, which can lie between modes. Their spacing does not measure confidence. A held bus can have several overlapping marks. Hide collisions and marks at the terminus. Never shift them down the road. Negative marks would require reconstructing past positions and are omitted.

@@ -314,6 +314,11 @@ details#diag{margin-top:16px;border-top:1px solid var(--line);padding-top:10px}
 #trackingOptions label,#foot label:has(#trackingMode){display:flex;align-items:center;gap:9px;min-height:46px;flex-wrap:wrap}
 #trackingOptions input{width:19px;height:19px}
 .bandKey,.forecastRange,#trackingStatus{font-size:13px;line-height:1.45}
+.minuteTick{pointer-events:none;opacity:0;transition:opacity .18s;color:#293b90}
+.minuteTick i{position:absolute;left:-10px;top:-1px;width:20px;height:2px;background:currentColor;border-radius:2px;box-shadow:0 0 0 1px white}
+.minuteTick b{position:absolute;left:-16px;top:-9px;width:32px;text-align:center;font:bold 13px/18px system-ui;direction:ltr;text-shadow:0 0 2px white;-webkit-text-stroke:3px white;paint-order:stroke fill}
+@media(prefers-reduced-motion:no-preference){.minuteTick b,.minuteTick i{transition:transform .18s ease-out}}
+@media(prefers-reduced-motion:reduce){.minuteTick{transition:none}}
 .bandKey{display:flex;align-items:center;gap:6px;margin:6px 0}
 .bandKey i{width:75px;height:10px;border-radius:6px;background:linear-gradient(90deg,transparent,#58bdf4,#5245cd)}
 </style>
@@ -353,7 +358,8 @@ details#diag{margin-top:16px;border-top:1px solid var(--line);padding-top:10px}
       <div id="trackingOptions" hidden>
         <label>Uncertainty <select id="trackingBands"><option value="off">Off</option><option value="selected">Selected bus</option><option value="all">All buses</option></select></label>
         <label><input type="checkbox" id="trackingFixes"> Show last GPS reports</label>
-        <div class="bandKey">Less likely <i></i> More likely · along this route</div>
+        <div class="bandKey">Less likely <i></i> More likely now</div>
+        <div class="bandKey">+1′ to +5′ mark the selected bus’s predicted median position in each coming minute, where space allows.</div>
         <div id="trackingStatus" class="mut" role="status"></div>
       </div>
       <h3>Map style</h3>
@@ -391,7 +397,7 @@ setTimeout(function(){ if(window.__appStarted) return; var d=document.createElem
 <script>if(!window.L)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <script>
 "use strict";
-const VERSION="v268"; window.__appStarted=true;
+const VERSION="v269"; window.__appStarted=true;
 const PAGE_LOADED=Date.now();
 // ---------- debug log ----------
 const LOG=[];
@@ -837,6 +843,7 @@ const HAVE_MAP=typeof L!=="undefined";
 let map=null, stopLayer, hotLayer, trailLayer, estLayer, meLayer, routeLine=null, fitted=false;
 const MIN_DELAY_ZOOM=12;
 let stopMarks=[], delayBadges=[], mapLabelTimer=0, mapZooming=false;
+const minuteTicks=new Map();
 const busMarkers=new Map();   // ref -> {m, from, to, t0}
 const estMarkers=new Map();   // ref -> {m, line, along, fixT, sp}: predicted position, creeping along the road
 // Trips appear ~5 min before departure, parked at the first station: a bus still there doesn't move until it leaves.
@@ -2236,7 +2243,7 @@ function animate(entry,to,D=1200,linear=false){   // linear: the 1-s steps of th
   cancelAnimationFrame(entry.raf); entry.raf=requestAnimationFrame(step);
 }
 function scheduleMapLabelLayout(){
-  if((!stopMarks.length&&!delayBadges.length)||mapLabelTimer||document.hidden||mapZooming) return;
+  if((!stopMarks.length&&!delayBadges.length&&!minuteTicks.size)||mapLabelTimer||document.hidden||mapZooming) return;
   mapLabelTimer=setTimeout(()=>{mapLabelTimer=0;layoutMapLabels();},80);
 }
 function relativeRect(rect,frame){return {left:rect.left-frame.left,right:rect.right-frame.left,top:rect.top-frame.top,bottom:rect.bottom-frame.top};}
@@ -2279,8 +2286,36 @@ function layoutMapLabels(){
     }
     placeStopLabels(marks,bounds,occupied);
     if(showDelays) placeDelayBadges(bounds,occupied);
+    placeMinuteTicks(bounds,occupied);
   }
   map.getPane("warnPane").classList.toggle("delay-overview",!showDelays);
+}
+// Forecast ticks have last priority. Never displace a tick along the road
+// to avoid a collision, since that would change its predicted position.
+function placeMinuteTicks(bounds,occupied){
+  for(const tick of minuteTicks.values()){
+    const el=tick.marker.getElement(),{x,y}=map.latLngToContainerPoint(tick.marker.getLatLng());
+    const rect=(x,y,w,h)=>({left:x-w,right:x+w,top:y-h,bottom:y+h});
+    const angle=routeBearing(tick.a),rad=angle*Math.PI/180;
+    const bar=rect(x,y,2+10*Math.abs(Math.cos(rad)),2+10*Math.abs(Math.sin(rad)));
+    if(!fitsMapLabel(bar,bounds,occupied,1)){el.style.opacity="0";continue;}
+    // Unwrap north so crossing 359° to 0° never spins the tick.
+    tick.angle=angle+360*Math.round(((tick.angle??angle)-angle)/360);
+    el.firstElementChild.style.transform="rotate("+tick.angle+"deg)";
+    let visible=false;
+    const first=tick.side||(-Math.sin(rad)>0?1:-1);
+    for(const side of [first,-first]){
+      const dx=side*25*Math.cos(rad),dy=side*25*Math.sin(rad);
+      const label=rect(x+dx,y+dy,16,10);
+      if(!fitsMapLabel(label,bounds,occupied,2))continue;
+      tick.side=side;
+      el.lastElementChild.style.transform="translate("+dx+"px,"+dy+"px)";
+      visible=true;
+      occupied.push(bar,label);
+      break;
+    }
+    el.style.opacity=visible?"1":"0";
+  }
 }
 function findDelayBadgePosition(anchors,previous,width,height,bounds,occupied){
   const fits=(anchor,dx=0,dy=0,tip="")=>{
@@ -3398,9 +3433,12 @@ const tracking=(()=>{
   }
   function position(b){
     const r=result(b); if(!r) return null;
-    const u=Math.max(0,(Date.now()-r.t)/(1000*r.step)),i=Math.floor(u);
-    const lo=r.frames[i],hi=r.frames[i+1]||lo;
-    return lo?lo.a+(hi.a-lo.a)*(u-i):null;
+    return medianAt(r,Math.max(0,(Date.now()-r.t)/1000));
+  }
+  function medianAt(r,seconds){
+    const u=seconds/r.medianStep,i=Math.floor(u);
+    const lo=r.medians[i],hi=r.medians[i+1]??lo;
+    return lo==null?null:lo+(hi-lo)*(u-i);
   }
   function prediction(b,s){
     const r=result(b), xs=r?.arrivals[stops.indexOf(s)];
@@ -3538,12 +3576,38 @@ const tracking=(()=>{
     }
     return {paths};
   }
+  function updateTicks(forecast){
+    const count=forecast?.r.minutes||0;
+    let last=0;
+    for(let minute=1;minute<=count;minute++){
+      const {r,u,f}=forecast;
+      const target=medianAt(r,u*r.step+minute*60);
+      if(target==null||target>=routeLen())break;
+      last=minute;
+      let tick=minuteTicks.get(minute);
+      if(!tick||tick.ref!==SEL_BUS){
+        tick?.marker.remove();
+        const icon=L.divIcon({className:"minuteTick",iconSize:[0,0],
+          html:"<i></i><b>+"+minute+"′</b>"});
+        const marker=new SmoothMarker(pointAt(target),{icon,pane:"chevPane",interactive:false,keyboard:false}).addTo(map);
+        tick={marker,ref:SEL_BUS,a:target};
+        minuteTicks.set(minute,tick);
+      }
+      if(tick.result!==r){tick.from=tick.a;tick.result=r;}
+      tick.a=tick.from+(target-tick.from)*f;
+      tick.marker.setLatLng(pointAt(tick.a));
+    }
+    for(const [minute,tick] of minuteTicks)if(minute>last){
+      tick.marker.remove();minuteTicks.delete(minute);
+    }
+  }
   function draw(){
     // Leaflet scales the existing SVG during pinch and flyTo. Reprojecting
     // just the ribbon here applies the new zoom twice. Let the shared transform
     // move both layers until zoomend has reset the renderer's coordinates.
     if(!HAVE_MAP||document.hidden||mapZooming)return;
     const keep=new Set(),now=performance.now();
+    let selected=null;
     if(enabled()&&bands.value!=="off")for(const b of lastModel){
       if(bands.value==="selected"&&b.ref!==SEL_BUS)continue;
       const r=result(b);if(!r)continue;
@@ -3559,7 +3623,9 @@ const tracking=(()=>{
       }
       let next=blend(a,r.frames[i+1]||a,u-i);
       const f=REDUCE.matches?1:Math.min(1,(now-layer.changed)/900);
-      if(layer.from&&f<1)next=blend(layer.from,next,f*f*(3-2*f));
+      const eased=f*f*(3-2*f);
+      if(b.ref===SEL_BUS)selected={r,u,f:eased};
+      if(layer.from&&f<1)next=blend(layer.from,next,eased);
       else layer.from=null;
       layer.current=next;
       for(let k=0;k<LEVELS;k++){
@@ -3571,6 +3637,7 @@ const tracking=(()=>{
       for(const path of layer.paths)path.remove();
       ribbons.delete(ref);
     }
+    updateTicks(selected);
     lastPaint=now;
     if(keep.size&&!animation&&!REDUCE.matches)animation=requestAnimationFrame(animate);
   }

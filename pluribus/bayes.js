@@ -241,23 +241,36 @@ function surface(x,p,width=10){
   const values=Float32Array.from(density.subarray(first,last+1),v=>v/peak);
   // Keep the marker independent of display resolution, including point mass
   // at stops and at the terminus.
+  return {a:medianPosition(x,p,total),first,width,values};
+}
+function medianPosition(x,p,total){
   let remaining=total/2;
   for(let i=0;i<p.length;i++){
     remaining-=p[i];
-    if(remaining<=0)return {a:x[Math.floor(i/K)],first,width,values};
+    if(remaining<=0)return x[Math.floor(i/K)];
   }
-  return {a:x.at(-1),first,width,values};
+  return x.at(-1);
 }
 function predict({legs,stops,fixes}){
   const clock=roadClock(legs),posterior=filter(clock,stops,fixes);
   const {t,arrivals}=forecast(clock,stops,posterior,null,2048);
   const step=8,frames=[],a=posterior.p.slice(),b=new Float64Array(a.length);
   let p=a;
-  for(let dt=0;dt<HORIZON+step;dt+=step){
-    if(dt)p=propagate(p,p===a?b:a,step);
-    frames.push(surface(clock.x,p));
+  // Continue the entire joint distribution beyond the oldest usable fix.
+  // The extra five minutes need only medians, no additional map surfaces.
+  const minutes=5,medians=new Float64Array(1+(HORIZON+minutes*60)/STEP);
+  for(let i=0;i<medians.length;i++){
+    if(i)p=propagate(p,p===a?b:a,STEP);
+    const dt=i*STEP;
+    if(dt<HORIZON+step&&dt%step===0){
+      const frame=surface(clock.x,p);
+      frames.push(frame);
+      medians[i]=frame.a;
+    }else{
+      medians[i]=medianPosition(clock.x,p,p.reduce((s,v)=>s+v,0));
+    }
   }
-  return {t,step,frames,arrivals};
+  return {t,step,frames,arrivals,minutes,medians,medianStep:STEP};
 }
 if(typeof module!=="undefined") module.exports={roadClock,filter,forecast,regions,predict,spatialMass,smoothMass,surface,propagate,K};
 else self.onmessage=({data})=>{

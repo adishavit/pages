@@ -41,4 +41,20 @@ for(const gap of [30,60,90]){
     console.log("120 s highway replay, old regions",old.frames[24].bands[0].length,"new peaks",components(normal.values,.5),"max density change",delta);
   }
 }
+// Identical road, time and last GPS position. A held bus must not inherit
+// the moving bus's minute marks. Check against direct propagation, including
+// the five-minute lookahead on the oldest usable report.
+function minuteForecast(speed){
+  const fixes=Array.from({length:6},(_,i)=>({t:i*60000,a:8000-(5-i)*60*speed}));
+  const r=predict({legs,stops,fixes}),c=roadClock(legs),posterior=filter(c,stops,fixes);
+  assert.equal(r.minutes,5);
+  for(const seconds of [60,120,300,1200]){
+    const p=propagate(posterior.p.slice(),new Float64Array(posterior.p.length),seconds);
+    assert.equal(r.medians[seconds/r.medianStep],surface(c.x,p).a);
+  }
+  assert.ok(r.medians.every((a,i)=>!i||a>=r.medians[i-1]));
+  return r.medians[60/r.medianStep]-r.medians[0];
+}
+assert.ok(minuteForecast(0)<100);
+assert.ok(minuteForecast(20)>1000);
 console.log("Harness passed");
