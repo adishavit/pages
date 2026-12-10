@@ -394,7 +394,7 @@ setTimeout(function(){ if(window.__appStarted) return; var d=document.createElem
 <script>if(!window.L)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <script>
 "use strict";
-const VERSION="v274"; window.__appStarted=true;
+const VERSION="v275"; window.__appStarted=true;
 const PAGE_LOADED=Date.now();
 // ---------- debug log ----------
 const LOG=[];
@@ -823,6 +823,7 @@ function setMapStyle(id,initial){
     baseLayer=null; const sel0=$("mapStyle"); if(sel0) sel0.value=id; if(!initial) setUrl();
     ensureGL().then(()=>{ if(MAP_STYLE!==id) return;
       baseLayer=L.maplibreGL({style:pluribusStyle(st.vector),attribution:st.attr}).addTo(map);
+      baseLayer.getMaplibreMap?.().on("idle",bridges.scan);
       baseLayer.getMaplibreMap&&baseLayer.getMaplibreMap().on("error",e=>log("map style "+id+": "+((e&&e.error&&e.error.message)||"error"))); })
      .catch(e=>{ log("map style "+id+": "+e.message); toast("Map style failed — back to OpenStreetMap"); setMapStyle("osmL"); });
     return;
@@ -940,7 +941,7 @@ if(HAVE_MAP){
   // zoomend handlers update the station and bus labels, before the browser paints.
   map.on("zoomend",()=>{
     mapZooming=false;
-    queueMicrotask(()=>{layoutMapLabels();tracking.draw();});
+    queueMicrotask(()=>{layoutMapLabels();bridges.scan();tracking.draw();});
   });
   layoutMapLabels();
   { let chevT=0; map.on("zoomend moveend",()=>{ clearTimeout(chevT); chevT=setTimeout(drawChevrons,150); }); }   // after the map settles
@@ -1009,15 +1010,232 @@ function layoutRoute(){
   buildSections();
 }
 // @end-route-model
+function roadSection(a,b){
+  let lo=0,hi=routeCum.length;
+  while(lo<hi){const m=(lo+hi)>>>1;if(routeCum[m]<=a)lo=m+1;else hi=m;}
+  const points=[pointAt(a)];
+  for(let i=lo;i<routeCum.length&&routeCum[i]<b;i++)points.push(routePts[i]);
+  points.push(pointAt(b));
+  return points;
+}
+// Match each visit to a crossing independently. Route order says nothing
+// about road height. Work in local metres and ignore shallow merges.
+function routeCrossings(points,cum){
+  if(points.length<4)return [];
+  const ky=111320,kx=ky*Math.cos(points[0][0]*Math.PI/180);
+  const segments=[],out=[];
+  for(let i=1;i<points.length;i++){
+    const [lat,lon]=points[i-1],x=lon*kx,y=lat*ky,dx=points[i][1]*kx-x,dy=points[i][0]*ky-y;
+    const len=Math.hypot(dx,dy);
+    if(len)segments.push({i,x,y,dx,dy,len,min:Math.min(x,x+dx),max:Math.max(x,x+dx)});
+  }
+  segments.sort((a,b)=>a.min-b.min);
+  const visit=(s,t)=>({a:cum[s.i-1]+t*(cum[s.i]-cum[s.i-1]),dx:s.dx/s.len,dy:s.dy/s.len});
+  for(let i=0;i<segments.length;i++){
+    const a=segments[i];
+    for(let j=i+1;j<segments.length&&segments[j].min<=a.max;j++){
+      const b=segments[j],det=a.dx*b.dy-a.dy*b.dx,sin=Math.abs(det)/(a.len*b.len);
+      if(sin<.4||Math.abs(a.i-b.i)<2)continue;
+      const x=b.x-a.x,y=b.y-a.y,t=(x*b.dy-y*b.dx)/det,u=(x*a.dy-y*a.dx)/det;
+      if(Math.min(t,u)<-1e-7||Math.max(t,u)>1+1e-7)continue;
+      let p=visit(a,t),q=visit(b,u);
+      if(Math.abs(p.a-q.a)<50)continue;
+      if(p.a>q.a)[p,q]=[q,p];
+      if(out.some(c=>Math.abs(c.p.a-p.a)<2&&Math.abs(c.q.a-q.a)<2))continue;
+      out.push({p,q,sin,lat:(a.y+t*a.dy)/ky,lon:(a.x+t*a.dx)/kx,kx,ky});
+    }
+  }
+  return out;
+}
+function crossingOrder(c,features){
+  const matches=[[],[]];
+  for(const {properties:p,geometry:g} of features){
+    if(!/^(motorway|trunk|primary|secondary|tertiary|minor|service|busway|street|road)$/.test(p.class))continue;
+    const level=Number(p.layer??(p.brunnel==="bridge"?1:p.brunnel==="tunnel"?-1:0));
+    if(!Number.isFinite(level))continue;
+    for(const line of g.type==="LineString"?[g.coordinates]:g.type==="MultiLineString"?g.coordinates:[]){
+      for(let i=1;i<line.length;i++){
+        const [lon,lat]=line[i-1],x=(lon-c.lon)*c.kx,y=(lat-c.lat)*c.ky;
+        const dx=(line[i][0]-lon)*c.kx,dy=(line[i][1]-lat)*c.ky,len=Math.hypot(dx,dy);
+        if(!len)continue;
+        const t=Math.max(0,Math.min(1,-(x*dx+y*dy)/(len*len)));
+        const d=Math.hypot(x+t*dx,y+t*dy);
+        if(d>9)continue;
+        [c.p,c.q].forEach((v,k)=>{
+          const cos=Math.abs(dx*v.dx+dy*v.dy)/len;
+          if(cos>.94)matches[k].push({level,score:d+40*(1-cos)});
+        });
+      }
+    }
+  }
+  const [p,q]=matches.map(list=>{
+    list.sort((a,b)=>a.score-b.score);
+    const best=list[0];
+    if(best&&!list.some(m=>m.score<best.score+2&&m.level!==best.level))return best.level;
+  });
+  if(p==null||q==null||p===q)return null;
+  return p>q?{upper:c.p.a,lower:c.q.a}:{upper:c.q.a,lower:c.p.a};
+}
+
+// Only read already loaded road tiles. Cache confirmed matches through pans,
+// zooms and snapshot refreshes. Never infer a bridge from a flat junction.
+const bridges=(()=>{
+  let key="",sites=[],widths=[],signature="",cachedZoom;
+  const byCap=new Map();
+  function reset(){
+    const next=road?JSON.stringify(routePts):"";
+    if(next===key)return;
+    key=next;sites=road?routeCrossings(routePts,routeCum):[];widths=[];signature="";byCap.clear();
+    if(sites.length)queueMicrotask(scan);
+  }
+  function scan(){
+    const gl=baseLayer?.getMaplibreMap?.();
+    if(!gl||mapZooming||gl.getZoom()<14||!gl.isStyleLoaded())return;
+    const pending=sites.filter(c=>!c.order&&map.getBounds().contains([c.lat,c.lon]));
+    if(!pending.length)return;
+    const roads=gl.querySourceFeatures("om",{sourceLayer:"transportation"}).map(f=>({properties:f.properties,geometry:f.geometry}));
+    let changed=false;
+    for(const c of pending){
+      c.order=crossingOrder(c,roads);
+      if(c.order){
+        c.direction=c.order.upper===c.p.a?c.p:c.q;
+        c.start=performance.now();
+        changed=true;
+      }
+    }
+    if(changed)tracking.draw();
+  }
+  function update(layers){
+    widths=sites.filter(c=>c.order).map(c=>{
+      let radius=2.5;
+      for(const l of layers)radius=Math.max(radius,ribbonWidth(relativeDensity(l.current,l.peak,c.order.upper))/2);
+      const t=REDUCE.matches?1:Math.min(1,(performance.now()-c.start)/320);
+      return {...c.order,site:c,radius,open:t*t*(3-2*t)};
+    });
+    const next=widths.map(c=>[c.lower,c.radius,c.open].join("/")).join(",");
+    if(next===signature)return;
+    signature=next;byCap.clear();
+    map.eachLayer(l=>{if(l instanceof RoadStroke&&!l.options.density&&l.full&&l.cut())l._update();});
+    updateChevronVisibility();
+  }
+  // Walk the lower road independently in each direction until it clears
+  // the deck tangent. Bound the search if a ramp turns parallel to the deck.
+  function clearance(c,sign,target){
+    const {site:s,lower,upper}=c;
+    const limit=Math.min(Math.abs(upper-lower)*.24,1.35*target/s.sin);
+    let lo=0,hi=limit;
+    for(let i=0;i<8;i++){
+      const a=(lo+hi)/2,[lat,lon]=pointAt(lower+sign*a);
+      const d=Math.abs((lat-s.lat)*s.ky*s.direction.dx-(lon-s.lon)*s.kx*s.direction.dy);
+      if(d<target)lo=a;else hi=a;
+    }
+    return lower+sign*hi;
+  }
+  // Convert screen clearance to metres on the lower visit. Include round
+  // stroke caps and the crossing angle. Fade the gap out at overview scales.
+  function gaps(zoom,cap){
+    if(zoom<=13||!widths.length)return [];
+    if(zoom!==cachedZoom){cachedZoom=zoom;byCap.clear();}
+    if(byCap.has(cap))return byCap.get(cap);
+    const cuts=[];
+    for(const c of widths){
+      const m=156543.033928*Math.cos(c.site.lat*Math.PI/180)/2**zoom;
+      const target=(c.radius+1.5+cap)*m*Math.min(1,zoom-13)*c.open;
+      if(target>0)cuts.push([clearance(c,-1,target),clearance(c,1,target)]);
+    }
+    cuts.sort((a,b)=>a[0]-b[0]);
+    byCap.set(cap,cuts);
+    return cuts;
+  }
+  return {reset,scan,update,gaps,opening:()=>widths.some(c=>c.open<1)};
+})();
+function visibleSpans(lo,hi,cuts){
+  const out=[];
+  for(const [a,b] of cuts){
+    if(a>=hi)break;
+    if(a>lo)out.push([lo,a]);
+    lo=Math.max(lo,b);
+  }
+  if(lo<hi)out.push([lo,hi]);
+  return out;
+}
+// Keep original route bounds for fitting. Cut only the rendered geometry,
+// in the renderer's original coordinate system throughout animated zoom.
+const RoadStroke=HAVE_MAP?L.Polyline.extend({
+  setSpans(spans){
+    this.spans=spans;
+    return this.setLatLngs(spans.map(([a,b])=>roadSection(a,b)));
+  },
+  _project(){
+    L.Polyline.prototype._project.call(this);
+    this.zoom=this._map.getZoom();this.origin=this._map.getPixelOrigin();
+    this.full=this._rings;this.scale=1;
+    this.cut();
+  },
+  setEnvelopeScale(scale){
+    if(!this.full||scale===this.scale)return;
+    this.scale=scale;
+    if(this.cut())this._update();
+  },
+  cut(){
+    const cuts=bridges.gaps(this.zoom+Math.log2(this.scale),this.options.weight/2);
+    const wasCut=this._rings!==this.full;
+    this._rings=this.full;
+    if(!cuts.length||!this.spans)return wasCut;
+    this._rings=this.spans.flatMap(([a,b],i)=>{
+      const spans=visibleSpans(a,b,cuts);
+      if(spans.length===1&&spans[0][0]===a&&spans[0][1]===b)return [this.full[i]];
+      return spans.map(([lo,hi])=>roadSection(lo,hi).map(ll=>this._map.project(ll,this.zoom).subtract(this.origin).round()));
+    });
+    return true;
+  }
+}):null;
+function roadStroke(a,b,options){return new RoadStroke([],options).setSpans([[a,b]]);}
+
+// Split a closed contour at underpasses without drawing false end caps.
+// The third coordinate identifies the visit along the route, even on loops.
+function contourPath(points,cuts){
+  const xy=p=>p.slice(0,2),mid=(a,b)=>[(a[0]+b[0])/2,(a[1]+b[1])/2];
+  let parts=[[...points,points[0]]];
+  for(const [lo,hi] of cuts){
+    parts=parts.flatMap(line=>{
+      const pieces=[];
+      let part=null;
+      for(let i=1;i<line.length;i++){
+        const a=line[i-1],b=line[i],span=b[2]-a[2];
+        const at=t=>t===0?a:t===1?b:a.map((v,k)=>v+t*(b[k]-v));
+        const ts=[0,...[lo,hi].map(x=>(x-a[2])/span).filter(t=>t>0&&t<1).sort((x,y)=>x-y),1];
+        for(let j=1;j<ts.length;j++){
+          const m=a[2]+span*(ts[j-1]+ts[j])/2;
+          if(m>lo&&m<hi){part=null;continue;}
+          if(!part)pieces.push(part=[at(ts[j-1])]);
+          part.push(at(ts[j]));
+        }
+      }
+      if(pieces.length>1&&pieces[0][0]===pieces.at(-1).at(-1)){
+        const tail=pieces.pop();pieces[0]=tail.concat(pieces[0].slice(1));
+      }
+      return pieces;
+    });
+  }
+  return parts.map(line=>{
+    const closed=line[0]===line.at(-1);
+    let d="M"+(closed?mid(line.at(-2),line[0]):xy(line[0]));
+    for(let i=0;i<line.length-1;i++)d+="Q"+xy(line[i])+" "+mid(line[i],line[i+1]);
+    return d+(closed?"Z":"L"+xy(line.at(-1)));
+  }).join("");
+}
+
 function drawStops(){
   layoutRoute();
   if(!HAVE_MAP) return;
   // A live snapshot can rebuild the route while the same stations are on screen.
+  bridges.reset();
   const previousSides=new Map(stopMarks.map(({stop,label})=>[stop,label.dataset.side]));
   stopLayer.clearLayers(); if(routeLine) routeLine.remove();
   // the road shape, once known; no dashed placeholder (it flickered on load). If the road can't be fetched at all,
   // a faint straight line joins the stations.
-  routeLine=road?L.polyline(routePts,{color:"#1565c0",weight:5,opacity:.65}).addTo(stopLayer)
+  routeLine=road?roadStroke(0,routeLen(),{color:"#1565c0",weight:5,opacity:.65}).addTo(stopLayer)
                :roadFailed?L.polyline(routePts,{color:"#1565c0",weight:2,opacity:.35}).addTo(stopLayer):null;
   stopMarks=[];
   stops.forEach((s,i)=>{
@@ -1041,6 +1259,13 @@ function drawStops(){
 // direction chevrons on the route: small white ">" every ~90 px of screen, where there is room (not within 22 px of a
 // station); redrawn after each zoom
 let chevLayer=null;
+function updateChevronVisibility(){
+  const cuts=bridges.gaps(map.getZoom(),5);
+  chevLayer?.eachLayer(marker=>{
+    const a=marker.options.along;
+    marker.setOpacity(cuts.some(([lo,hi])=>lo<a&&a<hi)?0:1);
+  });
+}
 function drawChevrons(){ if(!HAVE_MAP||routePts.length<2||!stops.length) return;
   if(!chevLayer) chevLayer=L.layerGroup().addTo(map); chevLayer.clearLayers();
   const L0=routeLen(), z=map.getZoom(); let px=0;
@@ -1050,8 +1275,10 @@ function drawChevrons(){ if(!HAVE_MAP||routePts.length<2||!stops.length) return;
   for(let a=step/2;a<L0-step/4;a+=step){ const ll=pointAt(a); if(!vb.contains(ll)) continue;
     const p=map.project(ll,z); if(sp.some(q=>q.distanceTo(p)<22)) continue;
     const ang=routeBearing(a)-90, k=prof?Math.floor(a/prof.C):-1, lv=prof&&k<prof.n?cellLevel(k):null;
-    L.marker(ll,{pane:"chevPane",interactive:false,keyboard:false,icon:L.divIcon({className:"",iconSize:[0,0],
-      html:`<svg class="mchev${lv==null?" blue":""}" width="10" height="10" viewBox="-5 -5 10 10" style="transform:translate(-5px,-5px) rotate(${ang.toFixed(0)}deg)"><path d="M-1.8 -2.6 L1.6 0 L-1.8 2.6"/></svg>`})}).addTo(chevLayer); } }
+    L.marker(ll,{along:a,pane:"chevPane",interactive:false,keyboard:false,icon:L.divIcon({className:"",iconSize:[0,0],
+      html:`<svg class="mchev${lv==null?" blue":""}" width="10" height="10" viewBox="-5 -5 10 10" style="transform:translate(-5px,-5px) rotate(${ang.toFixed(0)}deg)"><path d="M-1.8 -2.6 L1.6 0 L-1.8 2.6"/></svg>`})}).addTo(chevLayer); }
+  updateChevronVisibility();
+}
 // ---- the road the bus really drives. A car router (OSRM) asked to pass through every stop loops around blocks where a
 // car can't reach a bus stop (bus lanes, one-way streets: Begin Rd in Tel Aviv). So: take the GPS track of a recent trip
 // of this line, snap it to the roads with Valhalla's map matching (bus profile), and use it wherever it covers both
@@ -1444,7 +1671,7 @@ function updateLoading(){   // waiting for the first congestion picture: sweepin
   document.body.classList.toggle("tload",on); if(on) staggerStrip();
   try{ glowLines.forEach(g=>g.remove()); glowLines=[];
     if(on&&routeLine&&routePts.length>1&&stopLayer) [[12,"rglow w"],[6,"rglow"]].forEach(([w,c])=>{
-      const g=L.polyline(routePts,{color:"#fff",weight:w,opacity:c==="rglow"?.6:.45,interactive:false,className:c}).addTo(stopLayer);
+      const g=roadStroke(0,routeLen(),{color:"#fff",weight:w,opacity:c==="rglow"?.6:.45,interactive:false,className:c}).addTo(stopLayer);
       const el=g.getElement&&g.getElement(); if(el) el.setAttribute("pathLength","100"); glowLines.push(g); }); }catch(_){}
 }
 let glowLines=[];
@@ -2354,7 +2581,7 @@ function renderHot(){
   for(const r of runs){
     const d=trafficDelay(r.a0,r.a1,false);
     const tip=`${esc(runName(r))} · ${Math.round(3.6*d.distance/d.current)} km/h · ${Math.round(3.6*d.distance/d.reference)} km/h baseline (${delayBaseline(d)})`;
-    L.polyline(slice(r.a0,r.a1),{color:LEVEL_COLOR[r.lv],weight:5,opacity:1}).bindTooltip(tip).addTo(hotLayer);
+    roadStroke(r.a0,r.a1,{color:LEVEL_COLOR[r.lv],weight:5,opacity:1}).bindTooltip(tip).addTo(hotLayer);
   }
   // Use the unrounded delay for eligibility. Small estimates are still available in the Traffic panel.
   const labeled=trafficHotspots(runs).filter(r=>r.delay.seconds>=5*60);
@@ -3394,7 +3621,7 @@ function relativeDensity({first,width,values},peak,a){
 }
 const POSITION_BANDS=[
   {mass:.50,fraction:.52,opacity:.68},
-  {mass:.95,fraction:.79,opacity:.34}
+  {mass:.95,fraction:.79,opacity:.56}
 ];
 // Equal tails give one nested interval per probability, even across several
 // density peaks. The shading still shows valleys inside the outline.
@@ -3436,7 +3663,7 @@ function trimOffsetFolds(points,radius){
       const dx=c[0]-a[0],dy=c[1]-a[1];
       const t=(dx*vy-dy*vx)/det,u=(dx*uy-dy*ux)/det;
       if(t<0||t>1||u<0||u>1)continue;
-      corner=[a[0]+t*ux,a[1]+t*uy];
+      corner=a.map((v,k)=>v+t*(b[k]-v));
       out.length=j+1;
       while(out.length>1&&dist(out.at(-1),corner)<radius*.6)out.pop();
       out.push(corner);
@@ -3593,20 +3820,31 @@ const tracking=(()=>{
     }
     return {first,width:a.width,values:mix("values"),mass:mix("mass")};
   }
-  function roadSection(a,b){
-    let lo=0,hi=routeCum.length;
-    while(lo<hi){const m=(lo+hi)>>>1;if(routeCum[m]<=a)lo=m+1;else hi=m;}
-    const points=[pointAt(a)];
-    for(let i=lo;i<routeCum.length&&routeCum[i]<b;i++)points.push(routePts[i]);
-    points.push(pointAt(b));
-    return points;
-  }
   // Bend an ellipse around the road. Each end lands on a position quantile.
   // Use subpixel coordinates in the same SVG as traffic. During pinch the
   // original projection stays fixed and only the lateral radius compensates
   // for the shared scale, just like the road stroke.
   const Envelope=HAVE_MAP?L.Path.extend({
     initialize(options){L.setOptions(this,options);},
+    // A hairline backing keeps the pale outer contour legible where the
+    // density fades into light roads. Share its exact path and zoom transform.
+    onAdd(map){
+      L.Path.prototype.onAdd.call(this,map);
+      if(this.options.backing){
+        const edge=this.edge=L.SVG.create("path");
+        edge.setAttribute("fill","none");
+        edge.setAttribute("stroke","#26387a");
+        edge.setAttribute("stroke-opacity",".26");
+        edge.setAttribute("stroke-linecap","round");
+        edge.setAttribute("stroke-linejoin","round");
+        this._path.before(edge);
+        this._update();
+      }
+    },
+    onRemove(map){
+      this.edge?.remove();this.edge=null;
+      L.Path.prototype.onRemove.call(this,map);
+    },
     setInterval(a,b,frame,peak){this.range=[a,b];this.frame=frame;this.peak=peak;return this.redraw();},
     setEnvelopeScale(scale){
       if(scale===this.scale)return;
@@ -3640,14 +3878,17 @@ const tracking=(()=>{
         // Round road corners without moving the two endpoints.
         const f=.23*Math.sin(theta);
         const x=p.x+f*(before.x+after.x-2*p.x),y=p.y+f*(before.y+after.y-2*p.y);
-        left.push([x-r*dy/len,y+r*dx/len]);
-        right.push([x+r*dy/len,y-r*dx/len]);
+        left.push([x-r*dy/len,y+r*dx/len,a]);
+        right.push([x+r*dy/len,y-r*dx/len,a]);
       }
       const pts=trimOffsetFolds(left,radius).concat(trimOffsetFolds(right,radius).slice(1,-1).reverse());
-      const mid=(a,b)=>[(a[0]+b[0])/2,(a[1]+b[1])/2];
-      let d="M"+mid(pts.at(-1),pts[0]);
-      for(let i=0;i<pts.length;i++)d+="Q"+pts[i]+" "+mid(pts[i],pts[(i+1)%pts.length]);
-      this._renderer._setPath(this,d+"Z");
+      const cuts=bridges.gaps(this.zoom+Math.log2(this.scale),this.options.fraction*12).filter(([a,b])=>a<hi&&b>lo);
+      const d=contourPath(pts,cuts);
+      if(this.edge){
+        this.edge.setAttribute("d",d);
+        this.edge.setAttribute("stroke-width",(this.options.weight+1.1)/this.scale);
+      }
+      this._renderer._setPath(this,d);
     }
   }):null;
   const LEVELS=32;
@@ -3656,11 +3897,11 @@ const tracking=(()=>{
     for(let i=LEVELS-1;i>=0;i--){
       const u=(i+.5)/LEVELS;
       const color='rgb('+Math.round(47+39*u)+','+Math.round(186-135*u)+','+Math.round(252-46*u)+')';
-      paths[i]=L.polyline([],{color,weight:ribbonWidth(u*u),opacity:.085,interactive:false,
+      paths[i]=new RoadStroke([],{density:true,color,weight:ribbonWidth(u*u),opacity:.085,interactive:false,
         className:"position-density",lineCap:"round",smoothFactor:.25}).addTo(map).bringToBack();
     }
     const envelopes=POSITION_BANDS.map(({mass,fraction,opacity})=>new Envelope({
-      fraction,opacity,color:"#f7fbff",weight:1.53,fill:false,interactive:false,
+      fraction,opacity,backing:mass===.95,color:"#f7fbff",weight:1.53,fill:false,interactive:false,
       className:"position-envelope mass-"+Math.round(mass*100)
     }).addTo(map));
     return {paths,envelopes};
@@ -3692,9 +3933,14 @@ const tracking=(()=>{
       layer.current=next;
       let peak=0;
       for(const v of next.values)peak=Math.max(peak,v);
+      layer.peak=peak;
+    }
+    bridges.update([...keep].map(ref=>ribbons.get(ref)));
+    for(const ref of keep){
+      const layer=ribbons.get(ref),next=layer.current,peak=layer.peak;
       layer.paths.forEach((path,k)=>{
         const intervals=contourIntervals(next,peak*((k+.5)/LEVELS)**2,routeLen());
-        path.setLatLngs(intervals.map(([a,b])=>roadSection(a,b)));
+        path.setSpans(intervals);
       });
       positionIntervals(next,routeLen()).forEach(([a,b],k)=>layer.envelopes[k].setInterval(a,b,next,peak));
     }
@@ -3704,11 +3950,11 @@ const tracking=(()=>{
       ribbons.delete(ref);
     }
     lastPaint=now;
-    if(keep.size&&!animation&&!REDUCE.matches)animation=requestAnimationFrame(animate);
+    if((keep.size||bridges.opening())&&!animation&&!REDUCE.matches)animation=requestAnimationFrame(animate);
   }
   function animate(now){
     animation=0;
-    if(document.hidden||mapZooming||!ribbons.size)return;
+    if(document.hidden||mapZooming||(!ribbons.size&&!bridges.opening()))return;
     if(now-lastPaint>=65)draw();
     else animation=requestAnimationFrame(animate);
   }
