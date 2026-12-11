@@ -1,5 +1,5 @@
 "use strict";
-importScripts("./bayes.js?v=v266","./particles.js?v=v266");
+importScripts("./bayes.js?v=v277","./particles.js?v=v266");
 const fits=fetch("./motion.json?v=v266").then(r=>r.json());
 self.onmessage=async({data:{id,input}})=>{
   try{
@@ -8,7 +8,7 @@ self.onmessage=async({data:{id,input}})=>{
     if(!r.offRoute){
       const xs=r.points.map(p=>p.a);
       r.bands=regions(xs,input.legs.at(-1).to);
-      const clock=roadClock(input.legs);
+      const clock=roadClock(input.legs,input.stops);
       const posterior=filter(clock,input.stops,fixes.filter(f=>f.t>=r.t-720000));
       const age=(input.at-r.t)/1000;
       const grid=forecast(clock,input.stops,posterior,age+5);

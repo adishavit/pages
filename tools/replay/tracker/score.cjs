@@ -40,8 +40,8 @@ async function main(){
       score(d,name,timetable.at(elapsed),null,i=>[Math.max(0,timetable.time(d.stops[i].along)-elapsed)],0);
     if(!process.env.SKIP_GRID){
       const start=performance.now();
-      const p=grid.filter(c,d.stops,d.fixes.filter(x=>x.t>=f.t-720000));
-      const r=grid.forecast(c,d.stops,p,age+5),u=age/r.step,j=Math.floor(u);
+      const g=grid.roadClock(d.legs,d.stops),p=grid.filter(g,d.stops,d.fixes.filter(x=>x.t>=f.t-720000));
+      const r=grid.forecast(g,d.stops,p,age+5),u=age/r.step,j=Math.floor(u);
       score(d,"v265",r.frames[j].a+(r.frames[j+1].a-r.frames[j].a)*(u-j),null,i=>r.arrivals[i].map(x=>Math.max(0,x-age)),performance.now()-start);
     }
     for(const omit of ["","odometer","velocity","held","dwell","departure","stop"]){

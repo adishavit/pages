@@ -4,8 +4,14 @@
 // Movement in road seconds per four wall seconds. A short stop and a
 // persistent queue can explain the same single fix. Repeated tiny advances
 // favor the latter. These transition priors are experimental, not fitted.
-const STEP=4, MOVE=[0,.045,.24,1,4,6,8], MEMORY=[40,1200,480,65,38,42,43];
-const DRAW=[.09,.00035,.004,.11,.53565,.16,.10], K=MOVE.length;
+// The last mode is a dwell at a station. It is only entered on reaching a
+// station and lasts wall seconds, never road seconds. Fitted on 30 Nov 2026
+// (54 directions): a separate long-hold state worsened every score.
+const STEP=4, MOVE=[0,.045,.24,1,4,6,8,0];
+const STOP={capture:.75,dwell:20,folded:1,guard:40,leak:.01,slack:150};
+const SILENCE={grace:75,hazard:1/60,latency:30};
+const MEMORY=[40,1200,480,65,38,42,43,STOP.dwell];
+const DRAW=[.09,.00035,.004,.11,.53565,.16,.10,0], K=MOVE.length, DWELL=7;
 const RETAIN=MEMORY.map(m=>Math.exp(-STEP/m));
 const weights=DRAW.map((v,k)=>v/(1-RETAIN[k]));
 const PRIOR=weights.map(v=>v/weights.reduce((a,b)=>a+b,0));
@@ -18,14 +24,35 @@ function lower(xs,x){
 }
 // Change coordinates to expected running seconds. A step through a jam covers
 // fewer metres. Flat portions represent dwell, after arrival at that stop.
-function roadClock(legs){
+// With stations, dwell is a state of the bus instead: remove the legs' dwell
+// and the stop time folded into measured pace, keeping the expected total.
+function roadClock(legs,stations){
   const time=[0],metres=[0];
-  for(const {to,pace,dwell} of legs){
+  const stops=stations?stations.slice(1,-1).map(s=>s.along).filter(a=>a>0&&a<legs.at(-1)?.to):[];
+  const run=legs.map((l,j)=>Math.max(0,l.to-(j?legs[j-1].to:0))*l.pace);
+  if(stops.length){
+    const expected=STOP.capture*STOP.dwell;
+    for(const a of stops){
+      let left=expected*STOP.folded;
+      // Take it from measured running in the 300 m before the station, never
+      // faster than 0.05 s/m (72 km/h).
+      for(let j=legs.length-1;j>=0&&left>0;j--){
+        const from=j?legs[j-1].to:0, to=legs[j].to;
+        if(from>=a)continue;
+        if(to<=a-300)break;
+        if(!legs[j].measured)continue;
+        const part=Math.min(to,a)-Math.max(from,a-300);
+        const take=Math.min(left,part*(legs[j].pace-.05));
+        if(take>0){run[j]-=take;left-=take;}
+      }
+    }
+  }
+  legs.forEach(({to,pace,dwell},j)=>{
     const dx=to-metres.at(-1);
     if(!(dx>0&&Number.isFinite(pace)&&pace>0)) throw Error("Invalid road leg");
-    time.push(time.at(-1)+dx*pace); metres.push(to);
-    if(dwell>0){time.push(time.at(-1)+dwell); metres.push(to);}
-  }
+    time.push(time.at(-1)+run[j]); metres.push(to);
+    if(dwell>0&&!stops.length){time.push(time.at(-1)+dwell); metres.push(to);}
+  });
   const end=Math.ceil(time.at(-1));
   if(!end||end>43200) throw Error("Unsupported route duration");
   function interpolate(x,from,to){
@@ -35,34 +62,69 @@ function roadClock(legs){
     return to[j-1]+(to[j]-to[j-1])*(x-from[j-1])/(from[j]-from[j-1]);
   }
   const x=Float64Array.from({length:end+1},(_,i)=>interpolate(i,time,metres));
-  return {x,end,arrival:a=>interpolate(a,metres,time)};
+  // next[i]: the first station cell after cell i (end+1 when none).
+  const next=new Int32Array(end+2).fill(end+1);
+  for(const c of stops.map(a=>clamp(Math.round(interpolate(a,metres,time)),1,end)))
+    for(let i=c-1;i>=0&&next[i]>c;i--) next[i]=c;
+  return {x,end,next:stops.length?next:null,arrival:a=>interpolate(a,metres,time)};
 }
 // Joint posterior p(road second, motion mode). Each transition conserves mass.
 // A moving bus can stop anywhere. Persistence lets repeated slow fixes change
 // the speed forecast without a driver identity. Prune negligible numerical tails.
-function propagate(p,tmp,dt){
-  const last=p.length-K;
+// A bus reaching a station stops there with probability STOP.capture: a dwell,
+// Only the first station of each step can capture.
+function propagate(p,tmp,dt,next=null){
+  const last=p.length-K, cells=p.length/K;
   while(dt>0){
     const step=Math.min(STEP,dt), keep=step===STEP?RETAIN:MEMORY.map(m=>Math.exp(-step/m));
     tmp.fill(0);
     for(let i=0;i<=last;i+=K){
-      let redraw=0;
-      for(let k=0;k<K;k++) redraw+=(1-keep[k])*p[i+k];
-      if(redraw<1e-15) continue;
+      let redraw=0,present=0;
+      for(let k=0;k<K;k++){redraw+=(1-keep[k])*p[i+k];present+=p[i+k];}
+      if(present<1e-15) continue;
+      const stop=next?next[i/K]:cells;
       for(let k=0;k<K;k++){
         const dx=MOVE[k]*step/STEP, whole=Math.floor(dx), f=dx-whole;
         const mass=keep[k]*p[i+k]+redraw*DRAW[k];
-        const j=Math.min(last,i+whole*K);
-        tmp[j+k]+=mass*(1-f);
-        tmp[Math.min(last,j+K)+k]+=mass*f;
+        if(!mass) continue;
+        const j=Math.min(last,i+whole*K), j2=Math.min(last,j+K);
+        let near=mass*(1-f), far=mass*f;
+        if(stop<cells&&stop*K<=j2&&(f||stop*K<=j)){
+          // Arrival precedes dwell: captured mass waits at the station itself.
+          const reach=stop*K<=j?near+far:far, c=reach*STOP.capture;
+          tmp[stop*K+DWELL]+=c;
+          if(stop*K<=j){near-=near*STOP.capture;far-=far*STOP.capture;} else far-=c;
+        }
+        tmp[j+k]+=near; tmp[j2+k]+=far;
       }
     }
     [p,tmp]=[tmp,p]; dt-=step;
   }
   return p;
 }
-// MonitoredCall behaved like the last reached stop on 484. Other feeds can
-// lead or lag. Never give zero likelihood to either side of a station.
+// Buses report about once a minute. A longer silence is evidence of a held
+// bus: across 126 directions, report intervals over 105 s averaged under 60%
+// of the usual town speed. Weigh down full-speed modes for silent time past
+// the grace period, and keep the total mass at one.
+function advance(p,tmp,dt,clock,silent=0){
+  const a=p,b=tmp;
+  while(dt>0){
+    const step=Math.min(STEP,dt);
+    p=propagate(p,p===a?b:a,step,clock.next);
+    silent+=step; dt-=step;
+    if(clock.next&&silent>SILENCE.grace){
+      const w=Math.exp(-SILENCE.hazard*Math.min(step,silent-SILENCE.grace));
+      let total=0;
+      for(let j=0;j<p.length;j++){ if(MOVE[j%K]>=4) p[j]*=w; total+=p[j]; }
+      for(let j=0;j<p.length;j++) p[j]/=total;
+    }
+  }
+  return p;
+}
+// MonitoredCall names the station the bus is at or last served. Across 117
+// directions (26 Nov to 1 Dec) it flipped a median 74 m before the station,
+// and the bus was past the following station in 0.5% of reports. Operators
+// that flip it early make only the forward bound firm.
 function stationSpan(f,stops){
   if(f.code==null) return null;
   const matches=stops.map((s,i)=>String(s.code)===String(f.code)?i:-1).filter(i=>i>=0);
@@ -87,13 +149,16 @@ function filter(clock,stops,observations){
     // Small uniform relocation prior makes recovery possible even when every
     // previously likely trajectory overshot. Reinitialize after long outages.
     const reset=gap>300?1:.008;
-    if(reset<1) p=propagate(p,p===a?b:a,gap);
+    if(reset<1) p=advance(p,p===a?b:a,gap,clock);
     const span=stationSpan(f,stops), scale=Math.hypot(22,Math.min(100,f.off||0));
     let evidence=0;
     for(let i=0;i<x.length;i++){
       const d=(x[i]-f.a)/scale;
       let likelihood=1/((1+d*d)*(1+d*d)); // heavy-tailed GPS residual
-      if(span){
+      if(span&&clock.next){
+        const behind=Math.max(0,span[0]-STOP.slack-x[i]), beyond=Math.max(0,x[i]-span[1]+STOP.guard);
+        likelihood*=(.22+.78/(1+(behind/65)**2))*(STOP.leak+(1-STOP.leak)*Math.exp(-beyond/30));
+      }else if(span){
         const outside=Math.max(0,span[0]-x[i],x[i]-span[1]);
         likelihood*=.22+.78/(1+(outside/65)**2);
       }
@@ -159,12 +224,17 @@ function forecast(clock,stops,posterior,horizon=HORIZON,count=N){
     while(si<targets.length||fi<frames.length){
       if(!remaining){
         let u=random(); mode=0;
-        while(mode<K-1&&u>DRAW[mode]) u-=DRAW[mode++];
+        while(mode<DWELL-1&&u>DRAW[mode]) u-=DRAW[mode++];
         remaining=1+Math.floor(-Math.log(random())*MEMORY[mode]/STEP);
       }
       const integer=Number.isInteger(MOVE[mode]), steps=integer?remaining:1;
-      const duration=STEP*steps, speed=(integer?MOVE[mode]:Math.floor(MOVE[mode]+random()))/STEP;
-      const to=pos+duration*speed;
+      const speed=(integer?MOVE[mode]:Math.floor(MOVE[mode]+random()))/STEP;
+      let duration=STEP*steps, to=pos+duration*speed;
+      // The same station capture as propagate: the run ends at the station.
+      let stopped=false;
+      if(clock.next&&speed>0)
+        for(let s=clock.next[Math.min(end,Math.floor(pos))];s<=Math.min(to,end);s=clock.next[s])
+          if(s>pos&&random()<STOP.capture){to=s;duration=(s-pos)/speed;stopped=true;break;}
       remaining-=steps;
       while(si<targets.length&&targets[si]<=to){
         arrivals[si][n]=elapsed+(targets[si]-pos)/speed; si++;
@@ -174,7 +244,10 @@ function forecast(clock,stops,posterior,horizon=HORIZON,count=N){
         frames[fi++][n]=x[left]+(x[Math.min(end,left+1)]-x[left])*(q-left);
       }
       pos=to; elapsed+=duration;
-
+      if(stopped){
+        mode=DWELL;
+        remaining=1+Math.floor(-Math.log(random())*MEMORY[mode]/STEP);
+      }
     }
   }
   return {t,step:FRAME,frames:frames.map(xs=>{
@@ -253,14 +326,15 @@ function medianPosition(x,p,total){
   return x.at(-1);
 }
 function predict({legs,stops,fixes}){
-  const clock=roadClock(legs),posterior=filter(clock,stops,fixes);
+  const clock=roadClock(legs,stops),posterior=filter(clock,stops,fixes);
   const {t,arrivals}=forecast(clock,stops,posterior,null,2048);
   const step=8,frames=[],a=posterior.p.slice(),b=new Float64Array(a.length);
   let p=a;
   // Include the frame bracketing the final usable second for interpolation.
   const medians=new Float64Array(1+Math.ceil(HORIZON/step)*step/STEP);
   for(let i=0;i<medians.length;i++){
-    if(i)p=propagate(p,p===a?b:a,STEP);
+    // A frame shown at age dt also knows that no newer report was published.
+    if(i)p=advance(p,p===a?b:a,STEP,clock,(i-1)*STEP-SILENCE.latency);
     const dt=i*STEP;
     if(dt%step===0){
       const frame=surface(clock.x,p);
@@ -272,7 +346,13 @@ function predict({legs,stops,fixes}){
   }
   return {t,step,frames,arrivals,medians,medianStep:STEP};
 }
-if(typeof module!=="undefined") module.exports={roadClock,filter,forecast,regions,predict,spatialMass,smoothMass,surface,propagate,K};
+// Offline fitting only: replace stop and silence parameters.
+function tune(stop={},silence={}){
+  Object.assign(STOP,stop);Object.assign(SILENCE,silence);
+  MEMORY[DWELL]=STOP.dwell;
+  MEMORY.forEach((m,k)=>{RETAIN[k]=Math.exp(-STEP/m);});
+}
+if(typeof module!=="undefined") module.exports={roadClock,filter,forecast,regions,predict,spatialMass,smoothMass,surface,propagate,advance,K,tune};
 else self.onmessage=({data})=>{
   const {id}=data;
   try{ self.postMessage({id,result:predict(data)}); }

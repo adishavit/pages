@@ -12,7 +12,7 @@ async function main(){
   for await(const line of readline.createInterface({input:process.stdin})){
     const {route,trip,at,legs,stops,fixes,actual,classic,targets}=JSON.parse(line);
     if(fixes.some(f=>f.t>at)) throw Error("Future observation");
-    const clock=roadClock(legs),post=filter(clock,stops,fixes),age=(at-post.t)/1000;
+    const clock=roadClock(legs,stops),post=filter(clock,stops,fixes),age=(at-post.t)/1000;
     const r=forecast(clock,stops,post,age+5),u=age/r.step,i=Math.floor(u),f=r.frames[i];
     const median=f.a+(r.frames[i+1].a-f.a)*(u-i);
     if(Number.isFinite(actual)&&Number.isFinite(classic)){
