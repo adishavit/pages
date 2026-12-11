@@ -394,7 +394,7 @@ setTimeout(function(){ if(window.__appStarted) return; var d=document.createElem
 <script>if(!window.L)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <script>
 "use strict";
-const VERSION="v277"; window.__appStarted=true;
+const VERSION="v278"; window.__appStarted=true;
 const PAGE_LOADED=Date.now();
 // ---------- debug log ----------
 const LOG=[];
@@ -1174,7 +1174,7 @@ const bridges=(()=>{
     byCap.set(cap,cuts);
     return cuts;
   }
-  return {reset,scan,update,gaps,opening:()=>widths.some(c=>c.open<1)};
+  return {reset,scan,update,gaps,ordered:()=>sites.filter(c=>c.order),opening:()=>widths.some(c=>c.open<1)};
 })();
 function visibleSpans(lo,hi,cuts){
   const out=[];
@@ -1204,8 +1204,10 @@ const RoadStroke=HAVE_MAP?L.Polyline.extend({
     this.scale=scale;
     if(this.cut())this._update();
   },
+  // A position ribbon is never cut: it lies under the route lines, so an
+  // upper road already crosses over it.
   cut(){
-    const cuts=bridges.gaps(this.zoom+Math.log2(this.scale),this.options.weight/2);
+    const cuts=this.options.density?[]:bridges.gaps(this.zoom+Math.log2(this.scale),this.options.weight/2);
     const wasCut=this._rings!==this.full;
     this._rings=this.full;
     if(!cuts.length||!this.spans)return wasCut;
@@ -3877,6 +3879,7 @@ const tracking=(()=>{
       if(scale===this.scale)return;
       this.scale=scale;
       this._update();
+      if(scale!==pinch){pinch=scale;occlude();}
     },
     _project(){
       this.zoom=this._map.getZoom();
@@ -3909,8 +3912,10 @@ const tracking=(()=>{
         right.push([x+r*dy/len,y-r*dx/len,a]);
       }
       const pts=trimOffsetFolds(left,radius).concat(trimOffsetFolds(right,radius).slice(1,-1).reverse());
-      const cuts=bridges.gaps(this.zoom+Math.log2(this.scale),this.options.fraction*12).filter(([a,b])=>a<hi&&b>lo);
-      const d=contourPath(pts,cuts);
+      // Never cut here: crossings are masked (occlude). A deck copy keeps only
+      // the outline of its own visit.
+      const w=this.options.window;
+      const d=contourPath(pts,w?[[-Infinity,w[0]],[w[1],Infinity]]:[]);
       if(this.edge){
         this.edge.setAttribute("d",d);
         this.edge.setAttribute("stroke-width",(this.options.weight+1.1)/this.scale);
@@ -3919,7 +3924,92 @@ const tracking=(()=>{
     }
   }):null;
   const LEVELS=32;
-  function newRibbon(){
+  // Where the route passes over itself, hide any ribbon on the lower visit
+  // inside the upper visit's footprint: its road line, widened to any ribbon
+  // on it. The footprint follows the upper road, so the cut is straight and
+  // at its angle. A ribbon on both visits is drawn again over that footprint,
+  // clipped to it and limited to the upper visit.
+  const VISIBLE=1e-3;
+  let pinch=1,serialRibbon=0;
+  function defsElement(id,tag){
+    const svg=map.options.renderer._container;
+    let defs=svg.querySelector(":scope>defs");
+    if(!defs)defs=svg.insertBefore(L.SVG.create("defs"),svg.firstChild);
+    let e=defs.querySelector("#"+id);
+    if(!e){e=L.SVG.create(tag);e.id=id;defs.appendChild(e);}
+    return e;
+  }
+  // Half the drawn width of a ribbon at a point (0 where it is not drawn), and
+  // its widest over a stretch of route.
+  const halfWidth=(l,a)=>{const r=relativeDensity(l.current,l.peak,a);return r>VISIBLE?ribbonWidth(r)/2+.5:0;};
+  const extent=(l,lo,hi)=>{
+    let h=0;
+    for(let i=0;i<=24;i++)h=Math.max(h,halfWidth(l,lo+(hi-lo)*i/24));
+    return h;
+  };
+  const elementsOf=set=>[...set.paths.map(p=>p._path),...set.envelopes.flatMap(e=>[e._path,e.edge])].filter(Boolean);
+  function deckFor(l,key){
+    let d=l.decks.get(key);
+    if(!d){d=newRibbon(true);l.decks.set(key,d);}
+    return d;
+  }
+  function dropDeck(d){for(const x of [...d.paths,...d.envelopes])x.remove();}
+  function occlude(){
+    const layers=[...ribbons.values()].filter(l=>l.current);
+    const env=layers[0]?.envelopes[0];
+    if(!env?.origin||!map.options.renderer._container)return;
+    const {zoom,origin}=env,scale=pinch;
+    const project=a=>map.project(pointAt(a),zoom).subtract(origin);
+    const masks=new Map(),decks=new Map();
+    for(const c of bridges.ordered()){
+      const {upper,lower}=c.order,m=156543.033928*Math.cos(c.lat*Math.PI/180)/2**zoom;
+      const limit=Math.abs(upper-lower)*.24,probe=Math.min(limit,(40/c.sin+4)*m/scale);
+      const under=layers.filter(l=>extent(l,lower-probe,lower+probe)>0);
+      if(!under.length)continue;
+      const low=Math.max(3,...under.map(l=>extent(l,lower-probe,lower+probe)))/scale;
+      const halfAt=a=>Math.max(3,...layers.map(l=>halfWidth(l,a)))/scale;
+      let high=3/scale;
+      for(let i=0;i<=24;i++)high=Math.max(high,halfAt(upper-probe+2*probe*i/24));
+      const reach=Math.min(limit,((low+high)/c.sin+4/scale)*m);
+      const left=[],right=[];
+      for(let i=0;i<=32;i++){
+        const a=upper-reach+2*reach*i/32,p=project(a),b=project(a-m),f=project(a+m);
+        const dx=f.x-b.x,dy=f.y-b.y,len=Math.hypot(dx,dy)||1,h=halfAt(a);
+        left.push((p.x-h*dy/len).toFixed(2)+","+(p.y+h*dx/len).toFixed(2));
+        right.push((p.x+h*dy/len).toFixed(2)+","+(p.y-h*dx/len).toFixed(2));
+      }
+      const shape="M"+left.join("L")+"L"+right.reverse().join("L")+"Z";
+      for(const l of under){
+        (masks.get(l)||masks.set(l,[]).get(l)).push(shape);
+        if(extent(l,upper-reach,upper+reach)>0)
+          (decks.get(l)||decks.set(l,[]).get(l)).push({key:Math.round(upper),shape,window:[upper-reach-20,upper+reach+20]});
+      }
+    }
+    for(const l of layers){
+      const shapes=masks.get(l),id="occlude-"+l.id;
+      if(shapes){
+        // Bound the mask to the renderer's area: browsers rasterise it.
+        const {min,max}=map.options.renderer._bounds,x=min.x-200,y=min.y-200,w=max.x-min.x+400,h=max.y-min.y+400;
+        const mask=defsElement(id,"mask");
+        mask.setAttribute("maskUnits","userSpaceOnUse");
+        for(const [k,v] of [["x",x],["y",y],["width",w],["height",h]])mask.setAttribute(k,v);
+        mask.innerHTML='<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" fill="#fff"/><path fill="#000" d="'+shapes.join("")+'"/>';
+      }
+      for(const e of elementsOf(l))shapes?e.setAttribute("mask","url(#"+id+")"):e.removeAttribute("mask");
+      const wanted=new Set();
+      for(const {key,shape,window} of decks.get(l)||[]){
+        wanted.add(key);
+        const d=deckFor(l,key),clip=defsElement(id+"-"+key,"clipPath");
+        clip.setAttribute("clipPathUnits","userSpaceOnUse");
+        clip.innerHTML='<path d="'+shape+'"/>';
+        d.paths.forEach((path,k)=>path.setSpans((l.paths[k].spans||[]).map(([a,b])=>[Math.max(a,window[0]),Math.min(b,window[1])]).filter(([a,b])=>a<b)));
+        d.envelopes.forEach((e,k)=>{e.options.window=window;e.setInterval(...l.envelopes[k].range,l.current,l.peak);});
+        for(const e of elementsOf(d))e.setAttribute("clip-path","url(#"+clip.id+")");
+      }
+      for(const [key,d] of l.decks)if(!wanted.has(key)){dropDeck(d);l.decks.delete(key);}
+    }
+  }
+  function newRibbon(deck=false){
     const paths=[];
     for(let i=LEVELS-1;i>=0;i--){
       const u=(i+.5)/LEVELS;
@@ -3931,7 +4021,7 @@ const tracking=(()=>{
       fraction,opacity,backing:mass===.95,color:"#f7fbff",weight:1.53,fill:false,interactive:false,
       className:"position-envelope mass-"+Math.round(mass*100)
     }).addTo(map));
-    return {paths,envelopes};
+    return deck?{paths,envelopes}:{id:++serialRibbon,paths,envelopes,decks:new Map()};
   }
   function draw(){
     // Leaflet scales the existing SVG during pinch and flyTo. Reprojecting
@@ -3974,8 +4064,10 @@ const tracking=(()=>{
     for(const [ref,layer] of ribbons)if(!keep.has(ref)){
       for(const path of layer.paths)path.remove();
       for(const envelope of layer.envelopes)envelope.remove();
+      for(const d of layer.decks.values())dropDeck(d);
       ribbons.delete(ref);
     }
+    occlude();
     lastPaint=now;
     if((keep.size||bridges.opening())&&!animation&&!REDUCE.matches)animation=requestAnimationFrame(animate);
   }
