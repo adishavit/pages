@@ -92,5 +92,5 @@ function createModel(LINE,ref,upstream=fetch,traffic=createTrafficStore(upstream
         input:()=>trackingInput(b,at)}));
   },close(){memory.clear();}};
 }
-createModel.version=MODEL_VERSION;   // build.js: the app's VERSION (a stored snapshot of another version is refreshed at once)
+createModel.version=MODEL_VERSION;   // build.js: fingerprint of the model code (a stored snapshot of other code is refreshed at once)
 module.exports={createModel};
