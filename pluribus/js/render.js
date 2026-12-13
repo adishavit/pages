@@ -16,8 +16,8 @@ function animate(entry,to,D=1200,linear=false){   // linear: the 1-s steps of th
   if(REDUCE.matches){ cancelAnimationFrame(entry.raf); entry.m.setLatLng(to); return; }
   const t0=performance.now();
   const step=now=>{const k=Math.min(1,(now-t0)/D),e=linear?k:k<.5?2*k*k:1-Math.pow(-2*k+2,2)/2;
-    entry.m.setLatLng([from.lat+(to[0]-from.lat)*e,from.lng+(to[1]-from.lng)*e]);
-    scheduleMapLabelLayout(); if(k<1) entry.raf=requestAnimationFrame(step);};
+    glideTo(entry,[from.lat+(to[0]-from.lat)*e,from.lng+(to[1]-from.lng)*e],k>=1);
+    if(k<1) entry.raf=requestAnimationFrame(step); else scheduleMapLabelLayout();};   // labels: once per step, not per frame
   cancelAnimationFrame(entry.raf); entry.raf=requestAnimationFrame(step);
 }
 function delayBadgeCore(hotspot,runs){

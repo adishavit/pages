@@ -148,6 +148,14 @@ function notDeparted(fx,r,start){
 const goT=b=>b.nd?Math.max(b.nd.depT,Date.now()):goTime(b.along,tms(b.r),b.start,b.stale);
 // @end-route-model
 const estAlongNow=e=>busNowAlong(e.b);   // congestion-aware when bus speeds exist
+// One frame of a glide. A bus moves 1-2 px a second at street zoom, so most frames would move its marker by a small
+// fraction of a pixel: write the position only once it is half a device pixel away from the drawn one (and always on
+// the last frame). The path and its timing are unchanged; the frames skipped show no visible difference.
+function glideTo(e,ll,last){
+  if(!last&&map){ const z=map.getZoom(), a=map.project(ll,z), b=map.project(e.m.getLatLng(),z), min=.5/(window.devicePixelRatio||1);
+    if(Math.abs(a.x-b.x)<min&&Math.abs(a.y-b.y)<min) return; }
+  e.m.setLatLng(ll);
+}
 function tickEst(jump){
   if(!HAVE_MAP||document.hidden) return;
   for(const[,e]of busMarkers){ if(e.along==null) continue;
@@ -175,7 +183,7 @@ function glideOnRoad(e,target){
     const t=REDUCE.matches||target===from?1:Math.min(1,Math.max(0,(now-start)/1000));
     const u=correction?t*t*(3-2*t):t;
     e.shownAlong=from+(target-from)*u;
-    e.m.setLatLng(pointAt(e.shownAlong));
+    glideTo(e,pointAt(e.shownAlong),t>=1);
     if(t<1) e.raf=requestAnimationFrame(step);
     else scheduleMapLabelLayout();
   }
@@ -707,11 +715,12 @@ function fitsMapLabel(rect,bounds,occupied,gap=0){
 }
 function placeStopLabels(marks,bounds,occupied){
   // Earlier stops in the priority order claim space first. New labels default to the right.
-  for(const {label,gap,rect} of marks){
+  for(const mark of marks){
+    const {label,gap,rect}=mark;
     const x=(rect.left+rect.right)/2,y=(rect.top+rect.bottom)/2;
     let placement=null;
     if(x>=bounds.left&&x<=bounds.right&&y>=bounds.top&&y<=bounds.bottom){
-      const w=label.offsetWidth,h=label.offsetHeight;
+      const w=mark.w??label.offsetWidth,h=mark.h??label.offsetHeight;   // measured by layoutMapLabels before any write
       const sides=label.dataset.side==="left"?["left","right"]:["right","left"];
       for(const side of sides){
         const left=side==="right"?x+gap:x-gap-w;
@@ -731,14 +740,16 @@ function layoutMapLabels(){
   const frame=map.getContainer().getBoundingClientRect();
   if(frame.width&&frame.height){
     const bounds={left:4,right:frame.width-4,top:4,bottom:Math.min(frame.bottom,$("sheet").getBoundingClientRect().top)-frame.top-4};
-    const marks=stopMarks.map(m=>({...m,rect:relativeRect(m.dot.getBoundingClientRect(),frame)}));
+    // All reads first, then the writes: a size read after a write made the browser lay out the page again, once per label.
+    const marks=stopMarks.map(m=>({...m,rect:relativeRect(m.dot.getBoundingClientRect(),frame),w:m.label.offsetWidth,h:m.label.offsetHeight}));
     const occupied=marks.map(m=>m.rect);
     for(const el of document.querySelectorAll("#map .bm, #map .bustip, #top .chip")){
       const r=el.getBoundingClientRect();
       if(r.width&&r.height) occupied.push(relativeRect(r,frame));
     }
+    const badgeSizes=showDelays?delayBadges.map(b=>{ const l=b.marker.getElement()?.firstElementChild; return l?[l.offsetWidth,l.offsetHeight]:null; }):[];
     placeStopLabels(marks,bounds,occupied);
-    if(showDelays) placeDelayBadges(bounds,occupied);
+    if(showDelays) placeDelayBadges(bounds,occupied,badgeSizes);
   }
   map.getPane("warnPane").classList.toggle("delay-overview",!showDelays);
 }
@@ -760,18 +771,19 @@ function findDelayBadgePosition(anchors,previous,width,height,bounds,occupied){
   }
   return null;
 }
-function placeDelayBadges(bounds,occupied){
+function placeDelayBadges(bounds,occupied,sizes=[]){
   // The badge list is ordered by delay. Earlier badges reserve their space before later ones are placed.
-  for(const badge of delayBadges){
+  for(const [k,badge] of delayBadges.entries()){
     const element=badge.marker.getElement(), label=element?.firstElementChild;
     if(!label) continue;
+    const [width,height]=sizes[k]||[label.offsetWidth,label.offsetHeight];
     const alongs=[badge.center,...[.5,.4,.6,.25,.75,.1,.9].map(f=>badge.a0+(badge.a1-badge.a0)*f)];
     const anchors=alongs.map((along,index)=>{
       const latLng=pointAt(along), p=map.latLngToContainerPoint(latLng);
       const angle=routeBearing(along)*Math.PI/180;
       return {index,x:p.x,y:p.y,latLng,shiftAcrossX:Math.abs(Math.cos(angle))>=Math.abs(Math.sin(angle))};
     });
-    const spot=findDelayBadgePosition(anchors,badge.position,label.offsetWidth,label.offsetHeight,bounds,occupied);
+    const spot=findDelayBadgePosition(anchors,badge.position,width,height,bounds,occupied);
     element.style.visibility=spot?"":"hidden";
     if(!spot) continue;
     badge.position=spot;
