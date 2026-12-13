@@ -305,16 +305,13 @@ const tracking=(()=>{
     const lo=r.medians[i],hi=r.medians[i+1]??lo;
     return lo==null?null:lo+(hi-lo)*(u-i);
   }
+  // The arrival summary for the current age carries the same "no newer
+  // report yet" evidence as the position on the map (bayes.js etaFrames).
   function prediction(b,s){
-    const r=result(b), xs=r?.arrivals[stops.indexOf(s)];
-    if(!xs||s.along<=b.along) return null;
-    const now=Date.now(), time=q=>r.t+1000*xs[Math.floor(q*xs.length)];
-    const by=deadline=>{
-      let l=0,h=xs.length;
-      while(l<h){const m=(l+h)>>>1;if(r.t+1000*xs[m]<=deadline) l=m+1;else h=m;}
-      return l/xs.length;
-    };
-    return {src:"bayes",t:Math.max(now,time(.5)),lo:time(.1),hi:time(.9),reached:by(now),withinFive:by(now+300000)};
+    const r=result(b), e=r?.eta?.[stops.indexOf(s)];
+    if(!e||s.along<=b.along) return null;
+    const now=Date.now(), c=Math.min(e.length/5-1,Math.floor(Math.max(0,now-r.t)/1000/r.step)), o=c*5, at=x=>r.t+1000*x;
+    return {src:"bayes",t:Math.max(now,at(e[o+1])),lo:at(e[o]),hi:at(e[o+2]),reached:e[o+3],withinFive:e[o+4]};
   }
   const percent=x=>x>=.995?"≥99%":x<.005?"<1%":Math.round(x*100)+"%";
   function detail(p,full=false){

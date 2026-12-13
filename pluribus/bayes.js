@@ -206,8 +206,10 @@ function regions(samples,end,width=35){
 }
 // Forward simulation only approximates the predictive distribution. Filtering
 // above sums over every grid state. Stratification and a fixed seed keep
-// identical reports reproducible across phones and redraws.
-function forecast(clock,stops,posterior,horizon=HORIZON,count=N){
+// identical reports reproducible across phones and redraws. With silence
+// ({step,frames}) also return eta: arrival summaries per display age that
+// weigh each trajectory by the same silence evidence as the position frames.
+function forecast(clock,stops,posterior,horizon=HORIZON,count=N,silence=null){
   const {x,end}=clock,{p,t}=posterior;
   let seed=0x47e51;
   const random=()=>((seed=(Math.imul(1664525,seed)+1013904223)>>>0)+.5)/4294967296;
@@ -215,6 +217,9 @@ function forecast(clock,stops,posterior,horizon=HORIZON,count=N){
   // only samples first crossings and propagates position mass directly.
   const frames=Array.from({length:horizon==null?0:1+Math.ceil(horizon/FRAME)},()=>new Float64Array(count));
   const targets=stops.map(s=>clock.arrival(s.along)), arrivals=targets.map(()=>new Float64Array(count));
+  // fast[n*frames+c]: seconds trajectory n spends in full-speed modes after
+  // the grace period, up to age c*step. advance() weighs exactly these.
+  const quiet=SILENCE.grace+SILENCE.latency, fast=silence&&clock.next?new Float64Array(count*silence.frames):null;
   let j=0,cdf=p[0];
   for(let n=0;n<count;n++){
     while(cdf<(n+.5)/count&&j<p.length-1) cdf+=p[++j];
@@ -245,6 +250,11 @@ function forecast(clock,stops,posterior,horizon=HORIZON,count=N){
         const q=Math.min(end,pos+(fi*FRAME-elapsed)*speed), left=Math.floor(q);
         frames[fi++][n]=x[left]+(x[Math.min(end,left+1)]-x[left])*(q-left);
       }
+      if(fast&&MOVE[mode]>=4){
+        const from=Math.max(elapsed,quiet),until=elapsed+duration;
+        for(let c=Math.floor(from/silence.step)+1;c<silence.frames&&from<until;c++)
+          fast[n*silence.frames+c]+=Math.min(until,c*silence.step)-from;
+      }
       pos=to; elapsed+=duration;
       if(stopped){
         mode=DWELL;
@@ -255,7 +265,34 @@ function forecast(clock,stops,posterior,horizon=HORIZON,count=N){
   return {t,step:FRAME,frames:frames.map(xs=>{
     xs.sort();
     return {a:xs[Math.floor(count/2)],bands:regions(xs,x[end])};
-  }),arrivals:arrivals.map(xs=>xs.sort())};
+  }),eta:silence?etaFrames(arrivals,fast,silence):undefined,arrivals:arrivals.map(xs=>xs.slice().sort())};
+}
+// For each stop and display age c*step: [P10, P50, P90] of the arrival (s
+// after the last report), P(reached by then) and P(reached within 5 min),
+// given that no newer report was published by then. Weighted quantiles take
+// the first sorted trajectory whose cumulative weight exceeds q.
+function etaFrames(arrivals,fast,{step,frames}){
+  const count=arrivals[0]?.length||0,w=new Float64Array(count);
+  const out=arrivals.map(()=>new Float32Array(frames*5));
+  const order=arrivals.map(xs=>Uint32Array.from(xs.keys()).sort((a,b)=>xs[a]-xs[b]));
+  for(let c=0;c<frames;c++){
+    let total=0;
+    for(let n=0;n<count;n++)total+=w[n]=fast?Math.exp(-SILENCE.hazard*fast[n*frames+c]):1;
+    const age=c*step;
+    arrivals.forEach((xs,i)=>{
+      const o=c*5,e=out[i],q=[.1,.5,.9];
+      let cum=0,k=0,now=0,soon=0;
+      for(const n of order[i]){
+        cum+=w[n];
+        while(k<3&&cum>q[k]*total)e[o+k++]=xs[n];
+        if(xs[n]<=age)now=cum;
+        if(xs[n]<=age+300)soon=cum;
+        else if(k===3)break;
+      }
+      e[o+3]=now/total;e[o+4]=soon/total;
+    });
+  }
+  return out;
 }
 // Each road-clock cell represents an interval in metres. Integrate its mass
 // over overlapping bins. Dwell plateaus and the absorbing endpoint are atoms.
@@ -329,8 +366,8 @@ function medianPosition(x,p,total){
 }
 function predict({legs,stops,fixes}){
   const clock=roadClock(legs,stops),posterior=filter(clock,stops,fixes);
-  const {t,arrivals}=forecast(clock,stops,posterior,null,2048);
   const step=8,frames=[],a=posterior.p.slice(),b=new Float64Array(a.length);
+  const {t,arrivals,eta}=forecast(clock,stops,posterior,null,2048,{step,frames:1+Math.ceil(HORIZON/step)});
   let p=a;
   // Include the frame bracketing the final usable second for interpolation.
   const medians=new Float64Array(1+Math.ceil(HORIZON/step)*step/STEP);
@@ -346,7 +383,7 @@ function predict({legs,stops,fixes}){
       medians[i]=medianPosition(clock.x,p,p.reduce((s,v)=>s+v,0));
     }
   }
-  return {t,step,frames,arrivals,medians,medianStep:STEP};
+  return {t,step,frames,arrivals,eta,medians,medianStep:STEP};
 }
 // Offline fitting only: replace stop and silence parameters.
 function tune(stop={},silence={}){
