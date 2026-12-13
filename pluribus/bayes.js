@@ -62,9 +62,11 @@ function roadClock(legs,stations){
     return to[j-1]+(to[j]-to[j-1])*(x-from[j-1])/(from[j]-from[j-1]);
   }
   const x=Float64Array.from({length:end+1},(_,i)=>interpolate(i,time,metres));
-  // next[i]: the first station cell after cell i (end+1 when none).
+  // next[i]: the first station cell after cell i (end+1 when none). Round
+  // up: a bus captured at the cell has reached the stop, so its arrival is
+  // counted before the dwell, not after it.
   const next=new Int32Array(end+2).fill(end+1);
-  for(const c of stops.map(a=>clamp(Math.round(interpolate(a,metres,time)),1,end)))
+  for(const c of stops.map(a=>clamp(Math.ceil(interpolate(a,metres,time)-1e-9),1,end)))
     for(let i=c-1;i>=0&&next[i]>c;i--) next[i]=c;
   return {x,end,next:stops.length?next:null,arrival:a=>interpolate(a,metres,time)};
 }
