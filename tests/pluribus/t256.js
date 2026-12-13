@@ -2,7 +2,7 @@
 // 00:10 on 3 Dec, 480 had 0 routes for 3 Dec and 8 for 2 Dec) or the line does not run today. It falls back to
 // yesterday, then the same weekday a week ago, and says so; while it searches, it says "Searching…".
 const assert=require("node:assert/strict"), fs=require("node:fs"), path=require("node:path"), {JSDOM}=require("jsdom");
-let html=fs.readFileSync(path.join(__dirname,"../../pluribus/index.html"),"utf8");
+let html=require("../../tools/pluribus-page.js")();
 html=html.slice(0,html.indexOf("// ---------- start ----------"))+"</script>";
 const dom=new JSDOM(html,{url:"https://example.org/?line=19",runScripts:"dangerously",pretendToBeVisual:true,
   beforeParse(w){ try{w.localStorage.setItem("mapstyle3","osmL");}catch(_){} }});

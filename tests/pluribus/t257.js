@@ -1,7 +1,7 @@
 // v257: the Ministry timetable files (tools/timetable/build.py) answer Find and loading a line without Stride;
 // without a file the app asks Stride as before.
 const assert=require("node:assert/strict"), fs=require("node:fs"), path=require("node:path"), {JSDOM}=require("jsdom");
-let html=fs.readFileSync(path.join(__dirname,"../../pluribus/index.html"),"utf8");
+let html=require("../../tools/pluribus-page.js")();
 html=html.slice(0,html.indexOf("// ---------- start ----------"))+"</script>";
 const dom=new JSDOM(html,{url:"https://example.org/pages/pluribus/?line=480",runScripts:"dangerously",pretendToBeVisual:true,
   beforeParse(w){ try{w.localStorage.setItem("mapstyle3","osmL");}catch(_){} }});

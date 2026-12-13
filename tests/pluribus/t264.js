@@ -1,6 +1,6 @@
 // A missing ETA must never switch the selected ride to another bus's timetable.
 const assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path"),{JSDOM}=require("jsdom");
-const html=fs.readFileSync(path.join(__dirname,"../../pluribus/index.html"),"utf8").split("// ---------- start ----------")[0]+"</script>";
+const html=require("../../tools/pluribus-page.js")().split("// ---------- start ----------")[0]+"</script>";
 const dom=new JSDOM(html,{url:"https://example.org/?line=484&ref=19095&stop=K&to=H",runScripts:"dangerously",pretendToBeVisual:true});
 const w=dom.window,run=c=>w.eval(c),txt=id=>w.document.getElementById(id).textContent;
 (async()=>{try{

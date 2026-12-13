@@ -2,7 +2,7 @@
 // layer controls, persisted preferences and fallback without Web Workers.
 const assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path"),{JSDOM}=require("jsdom");
 const {predict}=require("../../pluribus/bayes.js");
-const html=fs.readFileSync(path.join(__dirname,"../../pluribus/index.html"),"utf8").split("// ---------- start ----------")[0]+"</script>";
+const html=require("../../tools/pluribus-page.js")().split("// ---------- start ----------")[0]+"</script>";
 const dom=new JSDOM(html,{url:"https://example.org/?line=484&ref=19094",runScripts:"dangerously",pretendToBeVisual:true});
 const w=dom.window,run=c=>w.eval(c),sent=[];
 let worker;

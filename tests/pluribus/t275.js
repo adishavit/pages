@@ -1,7 +1,7 @@
 // A route can use both decks in either order. Match each visit by direction
 // and location, even when the traffic colours and route order are reversed.
 const assert=require("node:assert/strict"),fs=require("node:fs"),{JSDOM}=require("jsdom");
-const html=fs.readFileSync(__dirname+"/../../pluribus/index.html","utf8").split("// ---------- start ----------")[0]+"</script>";
+const html=require("../../tools/pluribus-page.js")().split("// ---------- start ----------")[0]+"</script>";
 const dom=new JSDOM(html,{url:"https://example.org/?line=62",runScripts:"dangerously",pretendToBeVisual:true});
 const run=s=>dom.window.eval(s);
 try{

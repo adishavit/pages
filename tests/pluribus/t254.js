@@ -2,7 +2,7 @@
 // (2) with the shared GPS minutes old (Stride behind), the live feed is read not only at my stop but also just ahead of
 // the selected bus, so the bus I ride gets a live position; (3) such a bus is predicted from that live position here.
 const assert=require("node:assert/strict"), fs=require("node:fs"), path=require("node:path"), {JSDOM}=require("jsdom");
-let html=fs.readFileSync(path.join(__dirname,"../../pluribus/index.html"),"utf8")
+let html=require("../../tools/pluribus-page.js")()
   .replace('name="pluribus-snapshots" content=""','name="pluribus-snapshots" content="https://snap.test/v1"');
 html=html.slice(0,html.indexOf("// ---------- start ----------"))+"</script>";
 const dom=new JSDOM(html,{url:"https://example.org/?line=484&ref=19094",runScripts:"dangerously",pretendToBeVisual:true,

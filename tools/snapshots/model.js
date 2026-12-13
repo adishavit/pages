@@ -4,7 +4,7 @@ const {JSDOM}=require("jsdom");
 const {createTrafficStore}=require("./traffic");
 const fs=require("node:fs");
 const path=require("node:path");
-const app=fs.readFileSync(path.join(__dirname,"../../pluribus/index.html"),"utf8");
+const app=require("../pluribus-page.js")();
 const boot=app.lastIndexOf("// ---------- start ----------");
 if(boot<0) throw Error("Missing Pluribus startup marker");
 const html=app.slice(0,boot).replace(/(<meta name="pluribus-snapshots" content=")[^"]*/,'$1')+`

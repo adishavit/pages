@@ -1,6 +1,6 @@
 const assert=require("node:assert/strict"), fs=require("node:fs"), path=require("node:path"), {JSDOM}=require("jsdom");
 const leaflet=fs.readFileSync(require.resolve("leaflet/dist/leaflet.js"),"utf8");
-const html=fs.readFileSync(path.join(__dirname,"../../pluribus/index.html"),"utf8")
+const html=require("../../tools/pluribus-page.js")()
   .replace(/<script src="https:\/\/unpkg\.com\/leaflet@[^>]*><\/script>/,()=>`<script>${leaflet}</script>`)
   .split("// ---------- start ----------")[0]+"</script>";
 const dom=new JSDOM(html,{url:"https://example.org/?line=484&ref=19095",runScripts:"dangerously",pretendToBeVisual:true,

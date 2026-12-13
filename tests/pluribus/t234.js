@@ -1,7 +1,7 @@
 // v234: the line is drawn from the snapshot's setup without waiting for Stride's timetable; "not published yet" is
 // remembered for 10 min; the timetable cache lasts the day.
 const assert=require("node:assert/strict"), fs=require("node:fs"), path=require("node:path"), {JSDOM}=require("jsdom");
-let html=fs.readFileSync(path.join(__dirname,"../../pluribus/index.html"),"utf8")
+let html=require("../../tools/pluribus-page.js")()
   .replace('name="pluribus-snapshots" content=""','name="pluribus-snapshots" content="https://snap.test/v1"');
 html=html.slice(0,html.indexOf("// ---------- start ----------"))+"</script>";
 const dom=new JSDOM(html,{url:"https://example.org/?line=19&ref=10804",runScripts:"dangerously",pretendToBeVisual:true,

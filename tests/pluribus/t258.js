@@ -1,7 +1,7 @@
 // v258: direction chevrons are drawn below the delay badges (they covered "+7 min" on 154, 3 Dec); with the Worker's
 // picture the app re-reads every minute even with no bus on the road (187's first bus showed up after 3 min).
 const assert=require("node:assert/strict"), fs=require("node:fs"), path=require("node:path"), {JSDOM}=require("jsdom");
-let html=fs.readFileSync(path.join(__dirname,"../../pluribus/index.html"),"utf8");
+let html=require("../../tools/pluribus-page.js")();
 html=html.slice(0,html.indexOf("// ---------- start ----------"))+"</script>";
 const dom=new JSDOM(html,{url:"https://example.org/?line=187",runScripts:"dangerously",pretendToBeVisual:true,
   beforeParse(w){ try{w.localStorage.setItem("mapstyle3","osmL");}catch(_){} }});

@@ -1,7 +1,7 @@
 // v231 fixes: direction switch picks the variant that runs back; a first-stage snapshot keeps congestion + shimmer;
 // a hanging Stride never holds the first stage (live ETAs go out as soon as available).
 const assert=require("node:assert/strict"), fs=require("node:fs"), path=require("node:path"), {JSDOM}=require("jsdom");
-let html=fs.readFileSync(path.join(__dirname,"../../pluribus/index.html"),"utf8")
+let html=require("../../tools/pluribus-page.js")()
   .replace('name="pluribus-snapshots" content=""','name="pluribus-snapshots" content="https://snap.test/v1"');
 html=html.slice(0,html.indexOf("// ---------- start ----------"))+"</script>";
 const dom=new JSDOM(html,{url:"https://example.org/?line=19",runScripts:"dangerously",pretendToBeVisual:true,

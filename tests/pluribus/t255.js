@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const {JSDOM} = require("jsdom");
-const html = fs.readFileSync(path.join(__dirname, "../../pluribus/index.html"), "utf8");
+const html = require("../../tools/pluribus-page.js")();
 const dom = new JSDOM(html, {url:"https://example.org", runScripts:"outside-only"});
 const w = dom.window;
 let watches = 0, cleared, fix, fail, center, zoom = 16;
@@ -25,7 +25,7 @@ Object.defineProperty(w.navigator,"geolocation",{value:{
   clearWatch(id){ cleared=id; }
 }});
 try {
-  w.eval(html.slice(html.indexOf("// A live location watch"),html.indexOf("// ---------- start ----------")));
+  { const from=html.indexOf("// A live location watch"); w.eval(html.slice(from,html.indexOf("</script>",from))); }   // to the end of js/ui.js
   const btn=w.$("btnMe"), state=()=>btn.dataset.state;
   assert.equal(state(),"off");
   btn.click(); fix(32,35); assert.equal(state(),"following"); assert.equal(zoom,16);

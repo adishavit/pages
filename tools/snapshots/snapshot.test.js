@@ -43,7 +43,7 @@ test("100 readers share each paginated position read, get one first answer, then
     const payload=JSON.stringify(full);
     assert.equal(JSON.parse(payload).rows.length,501);
     assert.match(JSON.parse(payload).probeInfo,/0 failed/);
-    const app=fs.readFileSync(path.join(__dirname,"../../pluribus/index.html"),"utf8");
+    const app=require("../pluribus-page.js")();
     const html=app.slice(0,app.lastIndexOf("// ---------- start ----------"))
       .replace('name="pluribus-snapshots" content=""','name="pluribus-snapshots" content="/snapshot/v1"')+"</script>";
     const clocks=[];

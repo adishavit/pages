@@ -1,7 +1,7 @@
 // v276: one-finger zoom as in Google Maps: tap, touch again and drag (down = in, up = out) around the touched point;
 // a second tap without a drag stays a plain double-tap; one finger panning and two fingers are left alone.
 const assert=require("node:assert/strict"), fs=require("node:fs"), path=require("node:path"), {JSDOM}=require("jsdom");
-let html=fs.readFileSync(path.join(__dirname,"../../pluribus/index.html"),"utf8");
+let html=require("../../tools/pluribus-page.js")();
 html=html.slice(0,html.indexOf("// ---------- start ----------"))+"</script>";
 const dom=new JSDOM(html,{url:"https://example.org/?line=19",runScripts:"dangerously",pretendToBeVisual:true,
   beforeParse(w){ try{w.localStorage.setItem("mapstyle3","osmL");}catch(_){} }});

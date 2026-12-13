@@ -14,7 +14,7 @@ Run `npm ci && npm test` here. `npx wrangler@4 dev` serves the Worker locally. S
 
 ## One producer, one consumer
 
-`produceStep` in `pluribus/index.html` (a `@route-model` block) builds a line's live picture; `snapshotOf` serializes it; the page's `applySnapshot` shows it. The Worker runs `produceStep` for everyone. The page runs the same `produceStep` only while the Worker can't answer, and asks the Worker again after a minute.
+`produceStep` in `pluribus/js/live.js` (a `@route-model` block) builds a line's live picture; `snapshotOf` serializes it; the page's `applySnapshot` shows it. The Worker runs `produceStep` for everyone. The page runs the same `produceStep` only while the Worker can't answer, and asks the Worker again after a minute.
 
 A refresh is staged: stage `buses` (positions and live ETAs, read in parallel with the timetable on a cold line, about 3 s) is answered at once; stage `full` (traffic for the current 5-minute window, the congestion profile and the predictions) follows within seconds, and the page asks again 3 s later. Older positions, stop zones and the traced road load once per line in the background. A picture under 180 s is answered at once while its refresh runs.
 

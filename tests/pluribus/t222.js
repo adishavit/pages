@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const { JSDOM } = require("jsdom");
-const html = fs.readFileSync(path.join(__dirname, "../../pluribus/index.html"), "utf8");
+const html = require("../../tools/pluribus-page.js")();
 const dom = new JSDOM(html.slice(0, html.indexOf("// ---------- start ----------")) + "</script>", {
   url: "https://example.org/?line=484", runScripts: "dangerously"
 });

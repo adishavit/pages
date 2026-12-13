@@ -1,7 +1,7 @@
 // v262: a line that does not run today (484 on Fridays) is not "Timetable unavailable. Retrying…": its stops from the
 // next day it runs, "No 484 service today" and the first bus of that day.
 const assert=require("node:assert/strict"), fs=require("node:fs"), path=require("node:path"), {JSDOM}=require("jsdom");
-let html=fs.readFileSync(path.join(__dirname,"../../pluribus/index.html"),"utf8");
+let html=require("../../tools/pluribus-page.js")();
 html=html.slice(0,html.indexOf("// ---------- start ----------"))+"</script>";
 const dom=new JSDOM(html,{url:"https://example.org/pages/pluribus/?line=484",runScripts:"dangerously",pretendToBeVisual:true,
   beforeParse(w){ try{w.localStorage.setItem("mapstyle3","osmL");}catch(_){} }});

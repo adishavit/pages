@@ -1,5 +1,5 @@
 const {JSDOM}=require("jsdom"); const fs=require("fs");
-let html=fs.readFileSync(require("path").join(__dirname,"../../pluribus/index.html"),"utf8");
+let html=require("../../tools/pluribus-page.js")();
 const leaflet=fs.readFileSync(require.resolve("leaflet/dist/leaflet.js"),"utf8");
 html=html.replace(/<script src="https:\/\/unpkg\.com\/leaflet@1\.9\.4\/dist\/leaflet\.js"[^>]*><\/script>/,()=>"<script>"+leaflet+"</script>");
 const now=Date.now(),H=3600e3,iso=ms=>new Date(ms).toISOString().replace(".000Z","+00:00");

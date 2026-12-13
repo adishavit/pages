@@ -1,7 +1,7 @@
 // v226: timetable published without times -> same weekday a week back; no caching of untimed trips;
 // Worker down -> the page runs the same producer; Worker up -> the page only shows its snapshots.
 const assert=require("node:assert/strict"), fs=require("node:fs"), path=require("node:path"), {JSDOM}=require("jsdom");
-let html=fs.readFileSync(path.join(__dirname,"../../pluribus/index.html"),"utf8")
+let html=require("../../tools/pluribus-page.js")()
   .replace('name="pluribus-snapshots" content=""','name="pluribus-snapshots" content="https://snap.test/v1"');
 html=html.slice(0,html.indexOf("// ---------- start ----------"))+"</script>";
 const dom=new JSDOM(html,{url:"https://example.org/?line=484&ref=19094",runScripts:"dangerously",pretendToBeVisual:true,

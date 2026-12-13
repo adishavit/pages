@@ -10,7 +10,7 @@ const LAG=60e3, MAXGAP=180e3, MIDGAP=3000, HORIZON=90*60e3;
 const DATA=process.env.DATA||__dirname, CACHE=path.join(DATA,"cache"); fs.mkdirSync(CACHE,{recursive:true}); fs.mkdirSync(path.join(DATA,"out"),{recursive:true});
 
 // ---------- boot the app with real network for timetable / stops / road shape, cached on disk ----------
-let html=fs.readFileSync(APP,"utf8");
+let html=require("../pluribus-page.js")(APP);
 // Replay needs the route and model, but no map renderer, timers or live refresh.
 const boot=html.lastIndexOf("// ---------- start ----------");
 if(boot<0) throw Error("Replay startup marker missing");

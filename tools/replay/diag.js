@@ -3,7 +3,7 @@
 const {JSDOM}=require("jsdom"), fs=require("fs"), path=require("path"), crypto=require("crypto");
 const [LINE,REF,FROM,TO]=process.argv.slice(2);
 const APP=path.join(__dirname,"../../pluribus/index.html"), CACHE="/home/claude/lab/cache";
-let html=fs.readFileSync(APP,"utf8");
+let html=require("../pluribus-page.js")(APP);
 const leaflet=fs.readFileSync(require.resolve("leaflet/dist/leaflet.js"),"utf8");
 html=html.replace(/<script src="https:\/\/unpkg\.com\/leaflet@1\.9\.4\/dist\/leaflet\.js"[^>]*><\/script>/,()=>"<script>"+leaflet+"</script>");
 async function cf(u,o={},raw){

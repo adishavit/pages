@@ -1,6 +1,6 @@
 // v237: switching direction while Stride's timetable hangs: the other direction comes from the Worker's snapshot at once
 const assert=require("node:assert/strict"), fs=require("node:fs"), path=require("node:path"), {JSDOM}=require("jsdom");
-let html=fs.readFileSync(path.join(__dirname,"../../pluribus/index.html"),"utf8")
+let html=require("../../tools/pluribus-page.js")()
   .replace('name="pluribus-snapshots" content=""','name="pluribus-snapshots" content="https://snap.test/v1"');
 html=html.slice(0,html.indexOf("// ---------- start ----------"))+"</script>";
 const dom=new JSDOM(html,{url:"https://example.org/?line=19&ref=10803",runScripts:"dangerously",pretendToBeVisual:true,
