@@ -361,6 +361,13 @@ function busTipHtml(b){
 function stopAtAlong(a){let s=stops[0];for(const x of stops) if(x.along<=a+30) s=x; return s;}
 function nextStopAfter(a){return stops.find(x=>x.along>a+30)||null;}
 
+// A quiet (stale) bus is no proof that it passed: keep it, labeled with when it was last seen. The operator's ETA if
+// it still has one, else the timetable shifted by its delay when last seen (that is: last seen + the planned time
+// from there), else a projection from the last position, else the timetable.
+function quietPrediction(b,s){
+  const p=methodPreds(b,s), src=["ETA","sched","traffic","est","tt"].find(k=>Number.isFinite(p[k]));
+  return src?{src,t:Math.max(Date.now(),p[src])}:null;
+}
 // "my stop" predictions: Ministry ETA > speed estimate > timetable
 function myStopPredictions(model){
   const s=myStop(); if(!s) return [];
@@ -368,7 +375,8 @@ function myStopPredictions(model){
   const pos=new Map(model.map(b=>[b.ref,b]));
   for(const b of model){                                      // buses with a position: congestion model, else best-ranked method
     if(!b.stale&&b.nd&&s===stops[0]){ preds.push({t:goT(b),src:"dep",ref:b.ref}); seen.add(b.ref); continue; }   // not left the first stop yet
-    if(b.stale||b.along>s.along-30) continue;                 // not past my stop as of its last fix
+    if(b.along>s.along-30) continue;                          // at or past my stop as of its last fix (atMyStop / passedMyStop)
+    if(b.stale){ const x=quietPrediction(b,s); if(x){ preds.push({...x,ref:b.ref,stale:true}); seen.add(b.ref); } continue; }
     const prediction=rankedPrediction(b,s); if(!prediction) continue;
     preds.push({...prediction,ref:b.ref}); seen.add(b.ref);
   }

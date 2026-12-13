@@ -157,9 +157,9 @@ function renderBoard(model){
     if(dkey(x.t)!==lastDay){ lastDay=dkey(x.t); h+=`<div class="nowln day"><span>${new Date(x.t).toLocaleDateString("en-GB",{timeZone:TZ,weekday:"long",day:"numeric",month:"short"})}</span></div>`; }
     const b=x.ref?bym.get(x.ref):null, m=Math.max(0,Math.round((x.t-now)/60000));
     const st=b&&b.start!=null?b.start:x.ref?startOf(x.ref):x.t-(s.off||0)*1000;
-    const badge=x.src==="tt"?`<span class="badge b-old">scheduled</span>`:b?(b.live?`<span class="badge b-live">live</span>`:`<span class="badge b-str">recent</span>`):`<span class="badge b-str">expected</span>`;
-    const away=b&&!b.stale?stopsAway(b,s):null;
-    const from=[away!=null?(away===0?"arriving":`${away} stop${away===1?"":"s"} away`):"", st!=null?`${st>now?"departs":"departed"} <span class="rtl">${esc(org)}</span> ${hm(st)}`:""].filter(Boolean).join(" · ");
+    const badge=x.stale&&b?`<span class="badge b-old">last seen ${hm(tms(b.r))}</span>`:x.src==="tt"?`<span class="badge b-old">scheduled</span>`:b?(b.live?`<span class="badge b-live">live</span>`:`<span class="badge b-str">recent</span>`):`<span class="badge b-str">expected</span>`;
+    const away=b?stopsAway(b,s):null;
+    const from=[away!=null?(b.stale?"was ":"")+(away===0?"arriving":`${away} stop${away===1?"":"s"} away`):"", st!=null?`${st>now?"departs":"departed"} <span class="rtl">${esc(org)}</span> ${hm(st)}`:""].filter(Boolean).join(" · ");
     h+=`<div class="brow"${b?` data-ref="${esc(b.ref)}"`:""}><div class="bmin">${m===0?"now":m<60?`${m}<small> min</small>`:esc(waitTxt(x.t,true))}</div>
       <div class="binfo"><div><b>${hm(x.t)}</b> ${badge} ${b?delayHtml(b):""}${altTxt(b,s,x)}</div><div class="mut">${from}</div></div></div>`;
   }
@@ -207,7 +207,7 @@ function renderHero(model){
     return set("–",{html:LINE_FAIL&&!rides.length?`Timetable unavailable. Retrying…`:loading?`Loading…`:NO_SERVICE?`No ${esc(title.num)} service today.`:`No more ${esc(title.num)} buses today at ${sn(s)}.`,msg:1},"",
       loading?"":`<div>${nextServiceText()}</div>`,"off"); }
   const nb0=p[0].ref&&model.find(b=>b.ref===p[0].ref);
-  const line=[hm(p[0].t)+" · "+METHODS[p[0].src]+altTxt(nb0,s,p[0]),
+  const line=[hm(p[0].t)+" · "+METHODS[p[0].src]+(p[0].stale&&nb0?` · last seen ${hm(tms(nb0.r))}`:"")+altTxt(nb0,s,p[0]),
               p.slice(1,3).length?"then "+p.slice(1,3).map(x=>hm(x.t)).join(", "):""].filter(Boolean).join(" · ");
   // a bus that passed my stop in the last 10 minutes
   const ps=passedMyStop(), g=[...ps].reverse().find(x=>!x.before), gb=ps[ps.length-1], ago=g?Math.round((Date.now()-g.t)/60000):null;
