@@ -127,8 +127,11 @@ function passedMyStop(){
   }
   return out.sort((a,b)=>a.t-b.t).slice(-2);           // the last two, oldest first
 }
-function atMyStop(model){ const s=myStop(); if(!s) return null;
-  return model.find(b=>!b.stale&&b.off<200&&Math.abs(b.along-s.along)<=40&&Date.now()-tms(b.r)<3*60000)||null; }
+// buses last reported at my stop, newest report first. An older report still shows, with its age: such a bus is
+// neither coming (myStopPredictions) nor known to have passed (passedMyStop), and a missing bus is not a passed one.
+function atMyStop(model){ const s=myStop(); if(!s) return [];
+  const fresh=b=>!b.stale&&Date.now()-tms(b.r)<3*60000;
+  return model.filter(b=>b.off<200&&b.along>=s.along-40&&b.along<=s.along+(fresh(b)?40:30)).sort((a,b)=>tms(b.r)-tms(a.r)); }
 const stopsAway=(b,s)=>stops.filter(x=>x.along>b.along+30&&x.along<=s.along).length;
 // my-stop board: a timeline around now: buses that passed my stop, NOW, then the buses still coming
 function renderBoard(model){
@@ -137,7 +140,7 @@ function renderBoard(model){
   const s=myStop();
   if(!s){el.innerHTML=`<div class="card hint">👆 <b>Tap your station</b> on the line above (or under All stops) to see when the next buses get there.</div>`;return;}
   const now=Date.now(), bym=new Map(model.map(b=>[b.ref,b])), org=shortName(stops[0].name);
-  const here=atMyStop(model), all=myStopPredictions(model).filter(x=>!here||x.ref!==here.ref), gone=passedMyStop();
+  const here=atMyStop(model), all=myStopPredictions(model).filter(x=>!here.some(b=>b.ref===x.ref)), gone=passedMyStop();
   const skip=!SEL_BUS&&all.length?1:0;   // the hero already shows the next one
   const p=all.slice(skip,BOARD_ALL?999:skip+5); $("moreBtn").hidden=all.length<=skip+5; $("moreBtn").textContent=BOARD_ALL?"Show fewer":"Show more";
   let h="";
@@ -147,7 +150,8 @@ function renderBoard(model){
     const where=g.end?"reached the end of the line":!g.further?(fresh?"just past your stop":`last seen ${hm(g.lastT)}`):fresh?`now ${n}`:`last seen ${n} at ${hm(g.lastT)}`;
     h+=`<div class="brow gone"><div class="bmin">✓</div><div class="binfo"><div>Passed your stop <b>${tt}</b>${g.before?"":` · ${ago} min ago`}</div><div class="mut">${where}</div></div></div>`; }
   h+=`<div class="nowln"><span>now ${hm(now)}</span></div>`;
-  if(here) h+=`<div class="brow"><div class="bmin">●</div><div class="binfo"><div><b>At your stop now</b> <span class="badge b-live">live</span></div><div class="mut">seen ${hm(tms(here.r))}</div></div></div>`;
+  for(const b of here){ const fresh=!b.stale&&Date.now()-tms(b.r)<3*60000, ago=Math.max(0,Math.round((Date.now()-tms(b.r))/60000));
+    h+=`<div class="brow"><div class="bmin">●</div><div class="binfo"><div><b>${fresh?"At your stop now":"At your stop when last seen"}</b> ${fresh?(b.live?`<span class="badge b-live">live</span>`:`<span class="badge b-str">recent</span>`):`<span class="badge b-old">last seen ${hm(tms(b.r))}</span>`}</div><div class="mut">seen ${hm(tms(b.r))}${fresh?"":` · ${ago} min ago`}</div></div></div>`; }
   if(!p.length){const ns=nextServiceText();
     if(LINE_FAIL&&!rides.length){ el.innerHTML=h+`<div class="card">Timetable unavailable. Retrying…</div>`; return; }
     el.innerHTML=h+`<div class="card">No more ${esc(title.num)} buses today at <span class="rtl">${esc(s.name)}</span>.${ns?`<br>${ns}`:""}</div>`;return;}

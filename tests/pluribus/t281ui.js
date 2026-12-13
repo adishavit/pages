@@ -1,4 +1,5 @@
 // v281: a quiet (stale) bus that has not passed my stop keeps a labeled row,
+// and a bus last reported at my stop shows even when that report is old.
 // ROADMAP: never interpret missing vehicles as proof the bus passed.
 const assert=require("node:assert/strict"),{JSDOM}=require("jsdom");
 const html=require("../../tools/pluribus-page.js")().split("// ---------- start ----------")[0]+"</script>";
@@ -25,5 +26,15 @@ try{
   run("SEL_BUS='other';renderBoard(lastModel);SEL_BUS=null");   // the board lists the headline bus too
   const board=w.document.getElementById("board").textContent;
   assert.match(board,/last seen.*was 1 stop away/,"the board labels it: "+board);
+  // 5. A bus reported 20 m before my stop 5 min ago: not coming, not passed.
+  run(`lastModel=[bus("h",2980,300000,now-900000)];`);
+  assert.deepEqual(JSON.parse(run("JSON.stringify(atMyStop(lastModel).map(b=>b.ref))")),["h"]);
+  run("renderBoard(lastModel)");
+  assert.match(w.document.getElementById("board").textContent,/At your stop when last seen.*5 min ago/);
+  // A fresh report there is still "now"; one past the stop is not "at" it.
+  run(`lastModel=[bus("f",3020,60000,now-900000),bus("p",3035,300000,now-900000)];`);
+  assert.deepEqual(JSON.parse(run("JSON.stringify(atMyStop(lastModel).map(b=>b.ref))")),["f"]);
+  run("renderBoard(lastModel)");
+  assert.match(w.document.getElementById("board").textContent,/At your stop now/);
   console.log("Harness passed");
 }finally{w.close()}
