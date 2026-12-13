@@ -72,7 +72,7 @@ function renderMap(model,positionsOnly=false){
     let e=busMarkers.get(b.ref);
     if(!e){ const ref=b.ref; e={m:new SmoothMarker([b.r.lat,b.r.lon],{icon:busIcon(b),zIndexOffset:1000}).addTo(map)};busMarkers.set(b.ref,e);
       e.m.on("click",ev=>{ L.DomEvent.stopPropagation(ev); selectBus(ref); }); }
-    else e.m.setIcon(busIcon(b));
+    else{ const ic=busIcon(b); if(ic.options.html!==e.m.options.icon.options.html) e.m.setIcon(ic); }   // same HTML: keep the element (no rebuild on every render)
     Object.assign(e,{b,along:b.along,fixT:tms(b.r),sp:b.sp,start:b.start,stale:b.stale,fix:[b.r.lat,b.r.lon]});
     const tip=busTipHtml(b); if(e.m.getTooltip()) e.m.setTooltipContent(tip); else e.m.bindTooltip(tip,{className:"bustip"});
   }

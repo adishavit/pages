@@ -103,6 +103,7 @@ function applySnapshot(data){
      !Array.isArray(data.rows) || !Array.isArray(data.arrivals) || !Array.isArray(data.road) || data.road.length<2 || !Array.isArray(data.live))
     throw Error("Invalid or expired route snapshot");
   if(sharedRoute && sharedRoute.ref===data.ref && (sharedRoute.asOf>data.asOf || sharedRoute.id===data.id)) return;   // older, or already shown
+  const same=stopsDrawnOn(data.road);   // the road and stations on screen: keep them as they are
   const keep=data.stage==="buses"&&!data.arrivals.length&&sharedRoute?.ref===data.ref;   // first stage after a rebuild (e.g. a deploy)
   const byBus=keep?sharedRoute.byBus:new Map(data.arrivals.map(([bus,entries])=>[bus,new Map(entries)]));
   const visits=new Map(data.live.map(([bus,entries])=>[bus,new Map(entries)]));
@@ -110,10 +111,10 @@ function applySnapshot(data){
   newestMs=null; strideNewestMs=null;
   merge(data.rows);
   for(const [bus,entries] of visits) liveEta.set(bus,entries);
-  sharedRoute={ref:data.ref,asOf:data.asOf,id:data.id,byBus,road:data.road,newest:data.newestObservation??null};
+  sharedRoute={ref:data.ref,asOf:data.asOf,id:data.id,byBus,road:same?routePts:data.road,newest:data.newestObservation??null};
   const shown=prof, shownLen=routeLen();
-  setTracedRoad(data.road,data.roadPaces);
-  drawStops();   // a different road rebuilds the traffic boxes, which clears the congestion
+  setTracedRoad(same?routePts:data.road,data.roadPaces);
+  if(!same) drawStops();   // a different road rebuilds the traffic boxes, which clears the congestion
   if(data.stage!=="buses"||data.profile){
     prof=data.profile; probeAt=data.asOf; probeState=data.probeState; probeInfo=data.probeInfo; }
   else if(!prof&&shown&&Math.abs(shownLen-routeLen())<50) prof=shown;   // first stage, no traffic yet: keep what is shown (and the shimmer)

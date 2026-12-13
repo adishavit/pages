@@ -513,7 +513,17 @@ function contourPath(points,cuts){
   }).join("");
 }
 
+// What the stations and road on screen were drawn from. A snapshot that brings the same road for the same stations
+// keeps them: rebuilding every stop marker, the route line and the chevrons on each poll changed nothing on screen.
+let drawnStops=null;
+function samePoints(a,b){ if(a===b) return true; if(!Array.isArray(a)||!Array.isArray(b)||a.length!==b.length) return false;
+  for(let i=0;i<a.length;i++){ const p=a[i],q=b[i]; if(!Array.isArray(p)||!Array.isArray(q)||p.length!==q.length) return false; for(let j=0;j<p.length;j++) if(p[j]!==q[j]) return false; }
+  return true; }
+function stopsDrawnOn(points){ const d=drawnStops;
+  return !!d&&fitted&&d.ref===REF&&d.my===MY_STOP&&d.to===TO_STOP&&d.failed===roadFailed&&d.pts===routePts&&d.road===road&&road===routePts&&
+    d.stops.length===stops.length&&d.stops.every((s,i)=>s===stops[i])&&samePoints(routePts,points); }
 function drawStops(){
+  drawnStops=null;
   layoutRoute();
   if(!HAVE_MAP) return;
   // A live snapshot can rebuild the route while the same stations are on screen.
@@ -542,6 +552,7 @@ function drawStops(){
   if(!fitted&&stops.length){ if(!meFollowing) fitRoute(); fitted=true; }   // after switching to another line the map glides from where it was to the new route, like the Whole route button
   drawChevrons();   // switched direction/line: keep the map exactly where it was
   scheduleMapLabelLayout();
+  drawnStops={ref:REF,my:MY_STOP,to:TO_STOP,failed:roadFailed,pts:routePts,road,stops:[...stops]};
 }
 // direction chevrons on the route: small white ">" every ~90 px of screen, where there is room (not within 22 px of a
 // station); redrawn after each zoom
