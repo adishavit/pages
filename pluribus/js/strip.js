@@ -396,17 +396,26 @@ function replaceStrip(el,html){
 }
 function faceLeft(b){ const a=busNowAlong(b), q0=stripPos(a); let d=stripPos(a+40).x-q0.x; if(Math.abs(d)<=.01) d=q0.x-stripPos(a-40).x; return d<-.01; }   // the tiny bus faces the way it travels
 function tickStrip(){ if(document.hidden||!stripX0) return;
-  const peek=$("sheet").classList.contains("peek")&&!REDUCE.matches;
-  for(const b of lastModel){const e=document.getElementById("sb-"+b.ref); if(e){ const q=stripPos(busNowAlong(b)), x0=peek?e.getBoundingClientRect().left:0; e.style.left=q.x+"%";
-    if(peek&&e.animate){ const d=x0-e.getBoundingClientRect().left; if(Math.abs(d)>.02&&Math.abs(d)<40) e.animate([{transform:`translateX(calc(-50% + ${d}px))`},{transform:"translateX(-50%)"}],{duration:1000,easing:"linear"}); }   // minimised: the tiny buses move < 1 px per second, so glide them by a transform (sub-pixel), not by snapped layout steps
+  // Each tag glides from where it is drawn to its new place by a compositor animation (translate), not by a CSS
+  // transition on left, which laid the page out again on every frame. The step comes from the old and new left (no
+  // reading back the drawn place). As before: minimised, small steps only and not with reduced motion (the tiny buses
+  // move < 1 px per second: a transform keeps them sub-pixel); otherwise not while lensing or dragging the panel.
+  const sh=$("sheet"), peek=sh.classList.contains("peek"), host=$("stripIn"), W=host?host.clientWidth:0;
+  const still=$("strip").classList.contains("lensing")||sh.classList.contains("glide");
+  for(const b of lastModel){const e=document.getElementById("sb-"+b.ref); if(e){ const q=stripPos(busNowAlong(b)), d=(parseFloat(e.style.left)-q.x)/100*W; e.style.left=q.x+"%";
+    if(e.animate&&Math.abs(d)>.02&&(peek?!REDUCE.matches&&Math.abs(d)<40:!still))
+      e.animate([{translate:d+"px 0"},{translate:"0 0"}],{duration:1000,easing:"linear",composite:"add"});   // add: chains with a glide still running
     e.classList.toggle("lo",q.row===1); e.classList.toggle("fl",faceLeft(b)); if(q.y!=null) e.dataset.y=q.y; }}
   stackTags(); }
 // bus tags: first row; a tag that would overlap its left neighbour drops to the second row
 function stackTags(){
   const peekOn=$("sheet").classList.contains("peek"), host=$("stripIn"), W=host?host.clientWidth:0; if(!W) return;
+  // all reads before the writes below (a read after a write lays the page out again): tag widths, destination and gap labels
+  const widths=new Map([...host.querySelectorAll(".sbus")].map(e=>[e,e.offsetWidth]));
+  const d=host.querySelector(".sdest"), dr=d&&d.getBoundingClientRect(), gaps=d?[...host.querySelectorAll(".sgap")].map(g=>g.getBoundingClientRect()):[];
   for(const sel of [".sbus:not(.lo)",".sbus.lo"]){   // each bar of a racetrack stacks its own tags
     // horizontal extent from the CSS anchoring (not the live rect: tags glide): centred, except the hollow "dep" tags, which hang right/left of the first station
-    const ext=e=>{ const c=parseFloat(e.style.left)/100*W, w=e.offsetWidth||60;
+    const ext=e=>{ const c=parseFloat(e.style.left)/100*W, w=widths.get(e)||60;
       return e.classList.contains("upL")?[c-7,c-7+w]:e.classList.contains("upR")?[c+7-w,c+7]:[c-w/2,c+w/2]; };
     const tags=[...host.querySelectorAll(sel)].map(e=>{ const [l,r]=ext(e); return {e,c:parseFloat(e.style.left)/100*W,l,r}; }).sort((a,b)=>a.l-b.l);
     const end=[-1e9,-1e9];
@@ -415,8 +424,8 @@ function stackTags(){
       if(LOOPK>=0&&LG){ const y=+t.e.dataset.y||LG.yT, lo=t.e.classList.contains("lo"), top=peekOn?Math.round(y-15):(lo?LG.yT+2*LG.r+72+row*16:22-row*18);
         t.e.style.top=top+"px"; t.e.style.setProperty("--ph",Math.max(4,lo?top-y:y-top-14)+"px"); } } }
   // the destination label gives way to the "~N min left" label
-  const d=host.querySelector(".sdest"); if(d){ const dr=d.getBoundingClientRect(); let hide=false;
-    for(const g of host.querySelectorAll(".sgap")){ const gr=g.getBoundingClientRect(); if(gr.right>dr.left-4&&gr.left<dr.right+4) hide=true; }
+  if(d){ let hide=false;
+    for(const gr of gaps){ if(gr.right>dr.left-4&&gr.left<dr.right+4) hide=true; }
     d.style.visibility=hide?"hidden":""; }
 }
 setInterval(tickStrip,1000);
