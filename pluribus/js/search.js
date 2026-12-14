@@ -76,12 +76,21 @@ function findStops(ix,q,here,limit=12){
       hits.push({s,score:sc}); }
     hits.sort((a,b)=>b.score-a.score);
   }
+  return toPlaces(hits,here,limit); }
+function toPlaces(hits,here,limit){   // hits in order -> places (the two sides of a street as one), at most limit
   const places=[];
   for(const h of hits){ if(places.length>=limit) break;
     const p=places.find(p=>p.key===h.s.key&&p.city===h.s.city&&p.stops.some(o=>dist(o.lat,o.lon,h.s.lat,h.s.lon)<400));
     if(p) p.stops.push(h.s); else places.push({key:h.s.key,name:h.s.name,en:h.s.en,city:h.s.city,stops:[h.s],score:h.score}); }
   for(const p of places) p.m=here?Math.min(...p.stops.map(s=>dist(here[0],here[1],s.lat,s.lon))):null;
   return places; }
+// the closest places with a line that boards there, nearest first (within NEAR_M)
+const NEAR_M=1000, NEAR_N=4;
+function nearPlaces(ix,here,n=NEAR_N){
+  const dLat=NEAR_M/111000, dLon=NEAR_M/(111000*Math.cos(here[0]*Math.PI/180));
+  const hits=ix.stops.filter(s=>s.ks.length&&Math.abs(s.lat-here[0])<dLat&&Math.abs(s.lon-here[1])<dLon)
+    .map(s=>({s,m:dist(here[0],here[1],s.lat,s.lon)})).filter(x=>x.m<=NEAR_M).sort((a,b)=>a.m-b.m);
+  return toPlaces(hits,here,n); }
 
 // --- line results: one block per line (operator + number), its directions inside, the closest line first
 function routeTrips(r){   // trips today from the timetable file; null if not known
@@ -139,9 +148,10 @@ function stopPlaceHtml(p,i){
   const nums=[...new Set(p.stops.flatMap(s=>s.ks.map(k=>ix.routes[k].num)))].sort(lineSort);
   const shown=nums.slice(0,6).map(n=>`<span class="lnum">${esc(n)}</span>`).join("")+(nums.length>6?`<span class="mut"> +${nums.length-6}</span>`:"");   // one line on a 320 px phone
   return `<div class="sg"><button class="sgh" data-place="${i}" aria-expanded="false">`+
-    `<span class="sgn"><bdi lang="he" dir="rtl">${esc(p.name)}</bdi>${p.city?`<span class="mut"> · <bdi lang="he">${esc(p.city)}</bdi></span>`:""}`+
+    `<span class="sgn">${p.saved?'<span class="svm" aria-label="Saved">★</span>':""}<bdi lang="he" dir="rtl">${esc(p.name)}</bdi>${p.city?`<span class="mut"> · <bdi lang="he">${esc(p.city)}</bdi></span>`:""}`+
     `${p.m!=null&&ME?`<span class="dist">${fmtDist(p.m)}</span>`:""}</span>`+
-    `<span class="sgm">${shown||'<span class="mut">no lines board here</span>'}<span class="mut code"> · stop ${p.stops.map(s=>esc(s.code)).join(", ")}</span></span></button><div class="sgl" hidden></div></div>`; }
+    `<span class="sgm">${shown||'<span class="mut">no lines board here</span>'}<span class="mut code"> · stop ${p.stops.map(s=>esc(s.code)).join(", ")}</span></span>`+
+    `${p.saved?'<span class="sgm nxs mut"></span>':""}</button><div class="sgl" hidden></div></div>`; }
 // a place opened: every route that boards there, by line number, with its next departures from the timetable
 function stopLinesHtml(p){
   const ix=SEARCH_STOPS;
@@ -280,11 +290,73 @@ async function showTrips(btn){ const p=searchPlaces[+btn.dataset.go], box=btn.cl
 // --- the box
 let SEARCH_STOPS=null, searchSeq=0, searchT=0, searchPlaces=[];
 function searchReset(){ clearTimeout(searchT); searchSeq++; $("lineIn").value=""; $("sugg").innerHTML=""; $("stopOpts").innerHTML=""; $("searchMsg").textContent=""; searchPlaces=[];
-  lineList(); stopIndex().then(ix=>{ if(ix) SEARCH_STOPS=ix; }); }   // fetch both while the user types
+  lineList(); renderHome(); }   // fetch the line list while the user types; the home view loads the stops
+
+// --- the empty box is home: saved lines and stops (next departures), the stops near you, then recent lines.
+// Saved items live in this browser only (localStorage), like the recent lines.
+const SAVED_STOPS="savedStops", SAVED_LINES="savedLines";
+const loadList=k=>{ try{ const v=JSON.parse(load(k)||"[]"); return Array.isArray(v)?v:[]; }catch(_){ return []; } };
+const placeKey=p=>p.stops.map(s=>s.code).sort().join(",");
+function isSavedStop(p){ const k=placeKey(p); return loadList(SAVED_STOPS).some(x=>(x.codes||[]).slice().sort().join(",")===k); }
+function toggleSavedStop(p){ const k=placeKey(p), l=loadList(SAVED_STOPS), i=l.findIndex(x=>(x.codes||[]).slice().sort().join(",")===k);
+  if(i>=0) l.splice(i,1); else l.unshift({codes:p.stops.map(s=>s.code),name:p.name,city:p.city});
+  store(SAVED_STOPS,JSON.stringify(l.slice(0,12))); return i<0; }
+function isSavedLine(ref){ return loadList(SAVED_LINES).some(x=>String(x.ref)===String(ref)); }
+function toggleSavedLine(row){   // the direction shown in that row; for the line on the map, from your stop
+  const ref=String(row.dataset.ref), cur=ref===String(REF), r=(pickOpts||routeOpts).find(x=>String(x.line_ref)===ref), p=r?prettyRoute(r):{};
+  const l=loadList(SAVED_LINES), i=l.findIndex(x=>String(x.ref)===ref);
+  if(i>=0) l.splice(i,1); else l.unshift({ref,line:String(row.dataset.line),stop:cur?MY_STOP||"":"",from:(cur?title.from:p.from)||"",to:(cur?title.to:p.to)||""});
+  store(SAVED_LINES,JSON.stringify(l.slice(0,12))); return i<0; }
+function syncStar(g){ const st=g&&g.querySelector(":scope > .star"), row=g&&g.querySelector(":scope > .lrow:not([hidden])"); if(!st||!row) return;
+  const on=isSavedLine(row.dataset.ref); st.setAttribute("aria-pressed",String(on)); st.textContent=on?"★":"☆";
+  st.setAttribute("aria-label",on?"Saved: tap to remove":"Save this line"); }
+function nearFail(){ const b=document.querySelector("#pick .nearOn"); if(b){ b.disabled=false; b.textContent="Show stops near me"; } }
+let homeSeq=0, homeAt=null;
+const homeOpen=()=>!$("pick").hidden&&!$("lineIn").value.trim();
+async function renderHome(){
+  const my=++homeSeq, sv=$("savedOpts"), so=$("stopOpts");
+  starCurrentLine();
+  const lines=loadList(SAVED_LINES), stopsSaved=loadList(SAVED_STOPS);
+  if(!SEARCH_STOPS){ if(stopsSaved.length||lines.length) sv.innerHTML=`<h3>Saved</h3><div class="mut">Loading…</div>`;
+    const ix=await stopIndex(); if(ix) SEARCH_STOPS=ix; }
+  if(my!==homeSeq||!homeOpen()) return;
+  const ix=SEARCH_STOPS, here=typeof ME!=="undefined"&&ME?[ME.lat,ME.lon]:null;
+  const saved=ix?stopsSaved.map(x=>{ const st=(x.codes||[]).map(c=>ix.byCode.get(String(c))).filter(Boolean); if(!st.length) return null;
+    const p={key:st[0].key,name:st[0].name,en:st[0].en,city:st[0].city,stops:st,saved:true};
+    p.m=here?Math.min(...st.map(s=>dist(here[0],here[1],s.lat,s.lon))):null; return p; }).filter(Boolean):[];
+  const near=ix&&here?nearPlaces(ix,here).filter(p=>!saved.some(q=>placeKey(q)===placeKey(p))):[];
+  searchPlaces=saved.concat(near); homeAt=here;
+  sv.innerHTML=(lines.length||saved.length)?`<h3>Saved</h3>`+lines.map(savedLineHtml).join("")+saved.map((p,i)=>stopPlaceHtml(p,i)).join(""):"";
+  so.innerHTML=!ix?"":here?(near.length?`<h3>Near you</h3>`+near.map((p,i)=>stopPlaceHtml(p,saved.length+i)).join(""):`<div class="mut nr">No bus stop within ${NEAR_M/1000} km of you.</div>`)
+    :(typeof meStart==="function"&&window.isSecureContext&&navigator.geolocation?`<button class="chip go nearOn" type="button">Show stops near me</button>`:"");
+  for(const x of sv.querySelectorAll(".sv[data-nx]")) fillSavedLine(x);
+  sv.querySelectorAll(".nxs").forEach((x,i)=>fillSoonest(x,saved[i]));
+  const first=so.querySelector(".sgh"); if(first){ openPlace(first); first.dataset.auto="1"; }   // the nearest stop opens with its departures
+}
+function savedLineHtml(x){
+  return `<div class="l1 svl"><button class="dopt lrow sv" data-ref="${esc(x.ref)}" data-line="${esc(x.line)}" data-stop="${esc(x.stop)}" data-nx="${esc(x.stop)}">`+
+    `<b class="ln">${esc(x.line)}</b><span class="lt">${routeHtml(x.from,x.to)}<span class="mut nt">★ saved</span></span></button></div>`; }
+async function fillSavedLine(btn){ const nt=btn.querySelector(".nt"), {line,ref,stop}=btn.dataset; if(!stop) return;
+  try{ const s=SEARCH_STOPS&&SEARCH_STOPS.byCode.get(String(stop)), ts=await nextAtStop(line,ref,stop);
+    nt.textContent=`★ ${s?shortName(s.name):"stop "+stop} · `+(ts&&ts.length?ts.map(hm).join(", "):"no more today"); }catch(_){} }
+async function fillSoonest(el,p){ if(!p||!SEARCH_STOPS) return;   // a saved stop's next 3 departures, any line
+  const rs=p.stops.flatMap(s=>s.ks.map(k=>({r:SEARCH_STOPS.routes[k],code:s.code}))).slice(0,12);
+  const all=await Promise.all(rs.map(({r,code})=>nextAtStop(r.num,r.ref,code,1).then(ts=>(ts||[]).map(t=>({t,num:r.num})),()=>[])));
+  const seen=new Set(), out=[]; for(const x of all.flat().sort((a,b)=>a.t-b.t)) if(!seen.has(x.num)&&out.length<3){ seen.add(x.num); out.push(x); }
+  el.textContent=out.length?"Next: "+out.map(x=>`${x.num} at ${hm(x.t)}`).join(" · "):"No more buses today"; }
+// the line on the map, in the home view: a star saves it (this direction, from your stop)
+function starCurrentLine(){ if(!homeOpen()) return;
+  const row=[...$("lineOpts").querySelectorAll(".lrow")].find(r=>r.dataset.ref===String(REF)), g=row&&row.closest(".l1"); if(!g||g.querySelector(".star")) return;
+  g.classList.add("hasstar"); g.insertAdjacentHTML("beforeend",`<button class="star" type="button" title="Save this line"></button>`); syncStar(g); }
+function nearUpdate(){   // a new location fix: redo "near you" when it moved the user 150 m (or is the first)
+  if(!homeOpen()||!SEARCH_STOPS||typeof ME==="undefined"||!ME) return;
+  if(homeAt&&dist(homeAt[0],homeAt[1],ME.lat,ME.lon)<150) return;
+  if($("pick").querySelector('.sgh[aria-expanded="true"]:not([data-auto])')) return;   // don't pull a stop the user opened out from under them
+  renderHome(); }   // fetch both while the user types
 async function runSearch(q){
   const my=++searchSeq, msg=$("searchMsg"), sugg=$("sugg"), lo=$("lineOpts"), so=$("stopOpts");
-  q=q.trim(); if(!q){ pickOpts=null; sugg.innerHTML=""; so.innerHTML=""; msg.textContent=""; renderLineOpts(); $("recentWrap").style.display=""; renderRecent(); return; }
-  $("recentWrap").style.display="none";
+  q=q.trim(); if(!q){ pickOpts=null; sugg.innerHTML=""; so.innerHTML=""; msg.textContent=""; renderLineOpts(); $("recentWrap").style.display=""; renderRecent(); renderHome(); return; }
+  $("recentWrap").style.display="none"; $("savedOpts").innerHTML=""; homeSeq++;
   const L=await lineList(); if(my!==searchSeq) return;
   const qn=q.replace(/\s+/g,""), isLine=L?L.set.has(qn):/^\d/.test(qn);   // no list (old deploy, offline): ask as before
   // suggestions: line numbers that start with what was typed
@@ -316,7 +388,9 @@ async function runSearch(q){
 function openPlace(btn){ const p=searchPlaces[+btn.dataset.place], box=btn.nextElementSibling; if(!p) return;
   const open=box.hidden; box.hidden=!open; btn.setAttribute("aria-expanded",String(open));
   if(open&&!box.dataset.done){ box.dataset.done="1";
-    box.innerHTML=`<div class="sgt"><h3>Lines here</h3><button class="chip go" type="button" data-go="${btn.dataset.place}">Trips to here</button></div><div class="trips" hidden></div>`+stopLinesHtml(p); fillNext(box); } }
+    const sv=isSavedStop(p);
+    box.innerHTML=`<div class="sgt"><h3>Lines here</h3><button class="chip svs" type="button" data-sv="${btn.dataset.place}" aria-pressed="${sv}">${sv?"★ Saved":"☆ Save"}</button>`+
+      `<button class="chip go" type="button" data-go="${btn.dataset.place}">Trips to here</button></div><div class="trips" hidden></div>`+stopLinesHtml(p); fillNext(box); } }
 // the panel ends where the keyboard starts (iOS keeps the layout viewport and overlays the keyboard), so every result can scroll into view
 (function(){ const vv=window.visualViewport, pk=$("pick"); if(!vv) return;
   const fit=()=>{ if(pk.hidden) return; const top=pk.getBoundingClientRect().top;
@@ -329,9 +403,14 @@ function openPlace(btn){ const p=searchPlaces[+btn.dataset.place], box=btn.nextE
   $("lineForm").addEventListener("submit",e=>{ e.preventDefault(); clearTimeout(searchT); inp.blur(); runSearch(inp.value); });
   $("sugg").addEventListener("click",e=>{ const b=e.target.closest(".sug"); if(!b) return; inp.value=b.dataset.q; clearTimeout(searchT); runSearch(b.dataset.q); });
   $("pick").addEventListener("click",e=>{
-    const h=e.target.closest(".sgh"); if(h){ openPlace(h); return; }
+    const h=e.target.closest(".sgh"); if(h){ delete h.dataset.auto; openPlace(h); return; }
+    const on=e.target.closest(".nearOn"); if(on){ on.disabled=true; on.textContent="Finding you…"; meStart(false); return; }
     const g=e.target.closest(".go"); if(g){ showTrips(g); return; }
+    const sv=e.target.closest(".svs"); if(sv){ const p=searchPlaces[+sv.dataset.sv]; if(!p) return; const v=toggleSavedStop(p);
+      sv.setAttribute("aria-pressed",String(v)); sv.textContent=v?"★ Saved":"☆ Save"; toast(v?"Stop saved":"Stop removed"); return; }
+    const st=e.target.closest(".star"); if(st){ const row=st.parentElement.querySelector(":scope > .lrow:not([hidden])"); if(!row) return;
+      const v=toggleSavedLine(row); syncStar(st.parentElement); toast(v?"Line saved":"Line removed"); return; }
     const sw=e.target.closest(".swap"); if(sw){ const rows=[...sw.parentElement.querySelectorAll(":scope > .lrow")], i=rows.findIndex(r=>!r.hidden);
-      rows.forEach((r,k)=>r.hidden=k!==(i+1)%rows.length); return; }
+      rows.forEach((r,k)=>r.hidden=k!==(i+1)%rows.length); syncStar(sw.parentElement); return; }
     const b=e.target.closest(".dopt[data-ref]"); if(b) switchTo(b.dataset.ref,b.dataset.line,b.dataset.stop,b.dataset.to); });
 })();

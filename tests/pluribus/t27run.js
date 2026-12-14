@@ -34,6 +34,11 @@ const dom=new JSDOM(html,{url:"http://videocortex.io/pages/pluribus/",runScripts
 }});
 const w=dom.window,d=w.document,txt=id=>d.getElementById(id).textContent.replace(/\s+/g," ").trim();
 const FAIL=[]; (async()=>{await new Promise(r=>setTimeout(r,3000));
+ // v291: opened without a line (home screen icon, bare address) it starts on home: the search panel, with the keyboard
+ // down; the default line still loads behind it
+ if(w.document.getElementById("pick").hidden) FAIL.push("opened without a line: home (the search panel) not shown");
+ if(w.document.activeElement===w.document.getElementById("lineIn")) FAIL.push("home on open must not raise the keyboard");
+ w.eval("openPicker(false)");
  const d=w.document, el=d.getElementById("strip"); d.getElementById("stripIn").getBoundingClientRect=()=>({left:16,top:0,width:343,height:84,right:359,bottom:84});
  const ev=(t,x,y=40)=>el.dispatchEvent(new w.MouseEvent(t,{clientX:x,clientY:y,bubbles:true,cancelable:true}));
  const sleep=ms=>new Promise(r=>setTimeout(r,ms));

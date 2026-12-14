@@ -177,7 +177,7 @@ function stationAt(cx,cy,filter){ const r=$("stripIn").getBoundingClientRect(), 
   el.addEventListener("click",e=>{ const d=e.target.closest(".sd"); if(d&&e.detail===0) tapStation(d.dataset.code); });
   el.addEventListener("keydown",e=>{ const d=e.target.closest(".sd"); if(d&&(e.key==="Enter"||e.key===" ")){e.preventDefault();tapStation(d.dataset.code);} });
 })();
-function openPicker(on){ const el=$("pick"); el.hidden=!on; if(on){ pickOpts=null; searchReset(); renderLineOpts(); renderRecent(); try{ $("lineIn").focus({preventScroll:true}); }catch(_){} } }   // focus in the tap: the phone keyboard comes up at once
+function openPicker(on,noFocus){ const el=$("pick"); el.hidden=!on; if(on){ pickOpts=null; searchReset(); renderLineOpts(); renderRecent(); if(!noFocus) try{ $("lineIn").focus({preventScroll:true}); }catch(_){} } }   // focus in the tap: the phone keyboard comes up at once
 $("lineChip").addEventListener("click",e=>{
   if(e.target.closest("#swap")){const pk=dirPick(); if(pk){toast("Switching direction…"); if(String(pk.route_short_name)===String(LINE)) switchDirInPlace(pk.line_ref); else switchTo(pk.line_ref,pk.route_short_name);} return;}
   openPicker($("pick").hidden);});
@@ -678,7 +678,7 @@ function meStart(restored){
     if(meWatch!==watch) return;
     const {latitude:lat,longitude:lon,accuracy:acc}=p.coords, pos=[lat,lon];
     const first=!ME;
-    ME={lat,lon,acc}; renderStrip(lastModel||[]);
+    ME={lat,lon,acc}; renderStrip(lastModel||[]); if(typeof nearUpdate==="function") nearUpdate();
     if(HAVE_MAP){
       if(!meDot){
         meAccuracy=L.circle(pos,{radius:acc,color:"#1a73e8",weight:1,fillOpacity:.1}).addTo(meLayer);
@@ -695,7 +695,7 @@ function meStart(restored){
     if(!myStop()&&stops.length){let n=stops[0],nd=Infinity;for(const s of stops){const d=dist(lat,lon,s.lat,s.lon);if(d<nd){nd=d;n=s;}} if(nd<400) setMyStop(n.code);}
   },e=>{
     if(meWatch!==watch) return;
-    toast("Location: "+e.message);
+    toast("Location: "+e.message); if(typeof nearFail==="function") nearFail();
     if(e.code===1) meStop();
   },{enableHighAccuracy:true,maximumAge:10000,timeout:30000});
   meWatch=watch; meSave(true); syncLocationButton();

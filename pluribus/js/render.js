@@ -259,6 +259,7 @@ function renderRecent(){
 let pickOpts=null, BOARD_ALL=false;
 function renderLineOpts(){   // the picker's line results (js/search.js): one block per line, its directions inside
   const el=$("lineOpts"), list=pickOpts||routeOpts; el.innerHTML=list.length?lineGroupsHtml(list):"";
+  if(typeof starCurrentLine==="function") starCurrentLine();
   renderTitle();
 }
 let lastModel=[];

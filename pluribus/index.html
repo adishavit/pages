@@ -16,7 +16,7 @@
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous" onerror="this.onerror=null;this.href='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css'">
 <link rel="preload" as="font" type="font/woff2" href="fonts/inter-latin-800.woff2" crossorigin>
 <link rel="preload" as="font" type="font/woff2" href="fonts/inter-latin-600.woff2" crossorigin>
-<link rel="stylesheet" href="css/pluribus.css?v=v292">
+<link rel="stylesheet" href="css/pluribus.css?v=v293">
 </head>
 <body>
 <div id="map"></div>
@@ -29,6 +29,7 @@
   <form id="lineForm" role="search"><input id="lineIn" type="search" enterkeyhint="search" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Line, stop, or stop code" aria-label="Search for a line, a stop, or a stop code"><button id="pickX" type="button" class="pkx" aria-label="Close search">Cancel</button></form>
   <div id="sugg" aria-label="Line numbers"></div>
   <div id="searchMsg" class="mut" role="status"></div>
+  <div id="savedOpts"></div>
   <div id="lineOpts"></div>
   <div id="stopOpts"></div>
   <div id="recentWrap"><h3>Recent</h3><div id="recent"></div></div>
@@ -93,17 +94,17 @@ setTimeout(function(){ if(window.__appStarted) return; var d=document.createElem
 </script>
 <script>if(!window.L)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <!-- The app, as classic scripts sharing one global scope, in this order. ?v= is the app VERSION (js/core.js): bump all together. -->
-<script src="js/core.js?v=v292"></script>
-<script src="js/line.js?v=v292"></script>
-<script src="js/map.js?v=v292"></script>
-<script src="js/state.js?v=v292"></script>
-<script src="js/traffic.js?v=v292"></script>
-<script src="js/live.js?v=v292"></script>
-<script src="js/render.js?v=v292"></script>
-<script src="js/strip.js?v=v292"></script>
-<script src="js/refresh.js?v=v292"></script>
-<script src="js/ui.js?v=v292"></script>
-<script src="js/search.js?v=v292"></script>
-<script src="js/start.js?v=v292"></script>
+<script src="js/core.js?v=v293"></script>
+<script src="js/line.js?v=v293"></script>
+<script src="js/map.js?v=v293"></script>
+<script src="js/state.js?v=v293"></script>
+<script src="js/traffic.js?v=v293"></script>
+<script src="js/live.js?v=v293"></script>
+<script src="js/render.js?v=v293"></script>
+<script src="js/strip.js?v=v293"></script>
+<script src="js/refresh.js?v=v293"></script>
+<script src="js/ui.js?v=v293"></script>
+<script src="js/search.js?v=v293"></script>
+<script src="js/start.js?v=v293"></script>
 </body>
 </html>

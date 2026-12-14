@@ -7,6 +7,9 @@ setSheet(0);   // start minimal: most of the screen for the map
 let sheetTouched=false; addEventListener("pointerdown",e=>{ if(e.target.closest&&e.target.closest("#grab,#hero")) sheetTouched=true; },true);
 const refitSheet=()=>{ if(!sheetTouched&&sheetIdx===1) setSheet(1); };
 if(document.fonts&&document.fonts.ready) document.fonts.ready.then(refitSheet);
+// opened without a line (the home screen icon, a bookmark of the bare address): start on home, where your saved
+// lines and stops and the stops near you are; the default line still loads behind it
+if(!qs.get("line")) openPicker(true,true);
 (async()=>{
   if(REF===19094){useBuiltin();drawStops();renderTitle();render();refresh();}   // known line: draw at once, start polling
   bootFromSnapshot();

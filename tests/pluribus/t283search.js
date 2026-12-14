@@ -153,8 +153,56 @@ const tick=ms=>new Promise(r=>setTimeout(r,ms||30));
   run(`ME={lat:31.7891,lon:35.2031}`); await run(`runSearch("מרכזית ירושלים")`);
   const pl2=w.document.querySelector("#stopOpts .sgh"); pl2.click(); pl2.nextElementSibling.querySelector(".go").click(); await tick(50);
   assert.match(pl2.nextElementSibling.textContent,/about a 1 min walk/);
-  // 8. empty box: back to this line's directions and the recent lines
-  await run(`runSearch("")`);
-  assert.equal($("stopOpts").innerHTML,""); assert.equal($("sugg").innerHTML,"");
+  // 8. empty box = home: this line's directions, the stops near you (the nearest open with its next buses), recent lines
+  await run(`runSearch("")`); await tick(50);
+  assert.equal($("sugg").innerHTML,""); assert.equal($("savedOpts").innerHTML,"","nothing saved yet");
+  { const so=$("stopOpts"), hs=[...so.querySelectorAll(".sgh")];
+    assert.equal(so.querySelector("h3").textContent,"Near you");
+    assert.equal(hs[0].querySelector("bdi").textContent,"שדרות שזר","nearest first");
+    assert.ok(hs.length>=1&&hs.every(h=>h.querySelector(".dist")),"with distances");
+    assert.ok(!hs.some(h=>/הר הרצל/.test(h.textContent)),"a stop where nothing boards is left out");
+    assert.equal(hs[0].getAttribute("aria-expanded"),"true","the nearest is open");
+    await tick(50); assert.match(hs[0].nextElementSibling.querySelector(".nx").textContent,/\d\d:\d\d|no more today/,"with its next departures");
+    assert.equal(run("nearPlaces(SEARCH_STOPS,[31.77,35.2]).length")<=4,true); }
+  // 9. save a stop: its button in the open stop; it moves to "Saved" (with its next buses) and out of "Near you"
+  { const sv=$("stopOpts").querySelector(".svs"); assert.equal(sv.textContent,"☆ Save"); sv.click();
+    assert.equal(sv.getAttribute("aria-pressed"),"true"); assert.equal(sv.textContent,"★ Saved");
+    assert.deepEqual(JSON.parse(w.localStorage.getItem("savedStops")).map(x=>x.codes),[["301"]]);
+    await run(`runSearch("")`); await tick(80);
+    const sd=$("savedOpts"); assert.equal(sd.querySelector("h3").textContent,"Saved");
+    assert.match(sd.querySelector(".sgh").textContent,/★שדרות שזר/);
+    assert.match(sd.querySelector(".nxs").textContent,/^Next: 7 at \d\d:\d\d$|^No more buses today$/,sd.querySelector(".nxs").textContent);
+    assert.ok(![...$("stopOpts").querySelectorAll(".sgh")].some(h=>/שדרות שזר/.test(h.textContent)),"not twice");
+    // opening it from Saved works like any stop, and the button there removes it
+    const h=sd.querySelector(".sgh"); h.click(); const un=h.nextElementSibling.querySelector(".svs");
+    assert.equal(un.textContent,"★ Saved"); un.click(); assert.equal(w.localStorage.getItem("savedStops"),"[]"); }
+  // 10. save a line: a star on the line on the map (the direction shown); Saved lists it from your stop, a tap opens it
+  run(`REF=1001; LINE="1"; MY_STOP="100"; title={num:"1",from:"הדסה עין כרם",to:"נווה יעקב"}; routeOpts=pickOpts=null;`);
+  await run(`(async()=>{ const f=await ttFile("1"); routeOpts=f.routes.map(r=>r.route); })()`);
+  await run(`runSearch("")`); await tick(80);
+  { const st=$("lineOpts").querySelector(".star"); assert.ok(st,"a star on the current line"); assert.equal(st.getAttribute("aria-pressed"),"false");
+    assert.ok(st.parentElement.querySelector(".lrow.cur:not([hidden])"),"on its row");
+    st.click(); assert.equal(st.textContent,"★");
+    assert.deepEqual(JSON.parse(w.localStorage.getItem("savedLines")),[{ref:"1001",line:"1",stop:"100",from:"הדסה עין כרם",to:"נווה יעקב"}]);
+    st.parentElement.querySelector(".swap").click(); assert.equal(st.textContent,"☆","the other direction isn't saved");
+    st.parentElement.querySelector(".swap").click(); assert.equal(st.textContent,"★");
+    await run(`runSearch("")`); await tick(80);
+    const row=$("savedOpts").querySelector(".sv"); assert.ok(row,"the saved line");
+    assert.match(row.textContent,/^1הדסה עין כרם ← נווה יעקב★ הדסה עין כרם · (\d\d:\d\d(, )?)+$|no more today$/,row.textContent);
+    row.click(); assert.equal(run("JSON.stringify(switched)"),JSON.stringify({ref:"1001",line:"1",stop:"100"}),"opens it from your stop"); }
+  // 11. no location yet: a button asks for it; a fix fills "Near you"; a small move doesn't redraw it, a big one does
+  run(`ME=null; meStart=()=>{ window.meAsked=true; }; window.isSecureContext=true; if(!navigator.geolocation) Object.defineProperty(navigator,"geolocation",{value:{},configurable:true});`); await run(`runSearch("")`); await tick(50);
+  { const b=$("stopOpts").querySelector(".nearOn"); assert.ok(b,"Show stops near me"); b.click(); assert.equal(run("window.meAsked"),true);
+    run(`ME={lat:31.789,lon:35.203}; nearUpdate()`); await tick(80);
+    assert.equal($("stopOpts").querySelector("h3").textContent,"Near you");
+    const first=$("stopOpts").querySelector(".sgh bdi"); first.dataset.mark="x";
+    run(`ME={lat:31.7891,lon:35.2031}; nearUpdate()`); await tick(50);
+    assert.equal($("stopOpts").querySelector(".sgh bdi").dataset.mark,"x","a few metres: unchanged");
+    run(`ME={lat:32.0746,lon:34.7906}; nearUpdate()`); await tick(80);
+    assert.match($("stopOpts").querySelector(".sgh bdi").textContent,/עזריאלי/,"moved to Tel Aviv: redrawn");
+    run(`ME={lat:30,lon:35}; nearUpdate()`); await tick(80);
+    assert.match($("stopOpts").textContent,/No bus stop within 1 km/); }
+  // 12. typing hides home; clearing brings it back
+  await run(`runSearch("480")`); assert.equal($("savedOpts").innerHTML,"");
   console.log("Harness passed");
 }catch(e){ console.error(e); process.exitCode=1; } finally { w.close(); } })();
