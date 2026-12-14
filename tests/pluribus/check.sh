@@ -6,6 +6,8 @@
 # Exit code != 0 blocks the push (git pre-push hook) or fails the CI run.
 set -euo pipefail
 cd "$(dirname "$0")"
+# Install the test tools (jsdom, leaflet) when this checkout lacks them, so the checks run on a fresh machine with no extra step.
+[ -d node_modules/jsdom ] && [ -d node_modules/leaflet ] || npm ci --no-audit --no-fund
 HTML=../../pluribus/index.html
 fail=0
 TMP=$(mktemp -d)

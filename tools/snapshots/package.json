@@ -2,6 +2,6 @@
   "name": "pluribus-snapshots",
   "private": true,
   "engines": {"node": ">=20"},
-  "scripts": {"start": "node server.js", "pretest": "node build.js", "test": "node --test snapshot.test.js"},
+  "scripts": {"start": "node server.js", "pretest": "[ -d node_modules/jsdom ] || npm ci --no-audit --no-fund; node build.js", "test": "node --test snapshot.test.js"},
   "dependencies": {"jsdom": "24.1.3"}
 }
