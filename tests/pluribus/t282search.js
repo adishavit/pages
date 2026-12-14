@@ -15,7 +15,7 @@ const tick=ms=>new Promise(r=>setTimeout(r,ms||30));
   run(`
     window.d0=todayIL();
     const R=(ref,mkt,dir,alt,agency,ln,stops,n)=>({route:{line_ref:ref,route_short_name:"1",route_long_name:ln,route_mkt:mkt,route_direction:dir,route_alternative:alt,agency_name:agency},
-      stops:stops.map((s,i)=>[i+1,s[0],s[1],s[2],s[3],s[4],i*120,0,0]),tables:[Array.from({length:n},(_,k)=>[6*3600+k*1800,1800,1000+k])],days:{[d0]:0}});
+      stops:stops.map((s,i)=>[i+1,s[0],s[1],s[2],s[3],s[4],i*120,0,0]),tables:[Array.from({length:n},(_,k)=>[k*1800,1800,1000+k])],days:{[d0]:0}});
     const jlm=[["100","הדסה עין כרם","ירושלים",31.765,35.15],["101","נווה יעקב","ירושלים",31.84,35.24]];
     const hfa=[["200","חוף הכרמל","חיפה",32.79,34.96],["201","טכניון","חיפה",32.776,35.02]];
     window.FILES={
@@ -27,11 +27,14 @@ const tick=ms=>new Promise(r=>setTimeout(r,ms||30));
         R(1002,"10001","2","0","כפיר","נווה יעקב-ירושלים<->הדסה עין כרם-ירושלים-2",[...jlm].reverse(),40),
         R(1003,"10001","1","4","כפיר","גבעת המבתר-ירושלים<->נווה יעקב-ירושלים-1",jlm,3)]},
       "l/480.json":{line:"480",first:d0,last:d0,routes:[R(4801,"30480","1","#","אגד","תחנה-ירושלים<->מרכז-תל אביב יפו-1#",[["21472","קניון עזריאלי/דרך מנחם בגין","תל אביב יפו",32.0746,34.7906],["300","ת. מרכזית ירושלים","ירושלים",31.789,35.203]],50)]},
+      "l/7.json":{line:"7",first:d0,last:d0,routes:[R(7001,"10007","1","#","אגד","שזר-ירושלים<->הר הרצל-ירושלים-1#",[["301","שדרות שזר","ירושלים",31.7892,35.2034],["400","הר הרצל","ירושלים",31.77,35.18]],96)]},
+      "net.json":{first:d0,routes:[[[0,5],[0,2]],[[1,2],[0,5]],[[3,-1],[0,4]],[[0,2],[0,5]],[[6,7],[0,10]]]},
       "stops.json":{first:d0,agencies:["אגד","כפיר"],cities:["תל אביב יפו","ירושלים"],
-        routes:[[4801,"480",0,"ת. מרכזית ירושלים","ירושלים",0],[4802,"480",0,"מרכז","תל אביב יפו",0],[1001,"1",1,"נווה יעקב","ירושלים",0],[5001,"18",0,"רידינג","תל אביב יפו",0]],
+        routes:[[4801,"480",0,"ת. מרכזית ירושלים","ירושלים",0],[4802,"480",0,"מרכז","תל אביב יפו",0],[1001,"1",1,"נווה יעקב","ירושלים",0],[5001,"18",0,"רידינג","תל אביב יפו",0],[7001,"7",0,"הר הרצל","ירושלים",0]],
         stops:[["21472","קניון עזריאלי/דרך מנחם בגין",0,3207460,3479060,[0,3]],["21480","קניון עזריאלי/דרך מנחם בגין",0,3207480,3479080,[1]],
                ["20001","ת. רכבת תל אביב- סבידור/רציפים A",0,3208316,3479609,[3]],["100","הדסה עין כרם",1,3176500,3515000,[2]],
-               ["22222","עזריאלי מודיעין",1,3190000,3501000,[]],["300","ת. מרכזית ירושלים",1,3178900,3520300,[-1]]]}};
+               ["22222","עזריאלי מודיעין",1,3190000,3501000,[]],["300","ת. מרכזית ירושלים",1,3178900,3520300,[-1]],
+               ["301","שדרות שזר",1,3178920,3520340,[4]],["400","הר הרצל",1,3177000,3518000,[-5]]]}};
     window.asked=[]; window.switched=null;
     window.fetch=async url=>{ const k=String(url).replace(TT_BASE,""); asked.push(k); const v=FILES[k]; return {ok:!!v,status:v?200:404,json:async()=>JSON.parse(JSON.stringify(v))}; };
     getPages=async(label,url)=>{ const t=await fromTimetable(url); if(t) return t; asked.push("stride:"+label); return []; };
@@ -96,6 +99,14 @@ const tick=ms=>new Promise(r=>setTimeout(r,ms||30));
   assert.match(trips[0].textContent,/arrive \d\d:\d\d.*walk \d+ min to .*leaves \d\d:\d\d · 2 min ride/,trips[0].textContent);
   trips[0].click();
   assert.equal(run("JSON.stringify(switched)"),JSON.stringify({ref:"4801",line:"480",stop:"21472",to:"300"}),"opens 480 from Azrieli to the central station");
+  // with one change: 480 to the central station, a short walk, then 7 to Mount Herzl (no line goes there directly)
+  await run(`runSearch("הר הרצל")`);
+  const pl3=w.document.querySelector("#stopOpts .sgh"); pl3.click(); pl3.nextElementSibling.querySelector(".go").click(); await tick(80);
+  const ch=[...pl3.nextElementSibling.querySelectorAll(".trips .dopt")];
+  assert.equal(ch.length,1,"one trip with a change: "+pl3.nextElementSibling.textContent);
+  assert.match(ch[0].textContent,/480 → 7 arrive \d\d:\d\d.*leaves \d\d:\d\d · change at .*מרכזית ירושלים \(1 min walk to .*שזר\) to 7 at \d\d:\d\d/,ch[0].textContent);
+  ch[0].click();
+  assert.equal(run("JSON.stringify(switched)"),JSON.stringify({ref:"4801",line:"480",stop:"21472",to:"300"}),"opens the first ride, to where you change");
   // standing next to it: just walk
   run(`ME={lat:31.7891,lon:35.2031}`); await run(`runSearch("מרכזית ירושלים")`);
   const pl2=w.document.querySelector("#stopOpts .sgh"); pl2.click(); pl2.nextElementSibling.querySelector(".go").click(); await tick(50);

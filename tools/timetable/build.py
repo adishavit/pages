@@ -145,10 +145,22 @@ def write_stops(out, days, routes, by_route, ref, stops_of, stop, en={}):
         row = [code, name, idx(cities, city), round(lat * 1e5), round(lon * 1e5), ks]
         if en.get(name): row.append(en[name])                        # English name, where the Ministry gives one
         out_stops.append(row)
+    order = sorted(at, key=lambda sid: stop[sid][0].zfill(6))
     out_stops.sort(key=lambda s: (s[0].zfill(6)))
     with open(os.path.join(out, "stops.json"), "w", encoding="utf-8") as f:
         json.dump({"first": days[0].isoformat(), "agencies": agencies, "cities": cities, "routes": rt, "stops": out_stops},
                   f, ensure_ascii=False, separators=(",", ":"))
+    # tt/net.json, for trips with a change: each route of stops.json (same order) as its stops in order (indexes into
+    # stops.json's stops; -1 for a stop where nobody boards or gets off) and minutes from its first stop.
+    pos = {sid: i for i, sid in enumerate(order)}
+    net = []
+    for rid in sorted(by_route, key=lambda r: routes[r]["line_ref"]):
+        rows_ = sorted(stops_of[ref[rid]])
+        if len(rows_) < 2: continue
+        t0 = rows_[0][2]
+        net.append([[pos.get(sid, -1) for _, sid, _, _, _ in rows_], [round((a - t0) / 60) for _, _, a, _, _ in rows_]])
+    with open(os.path.join(out, "net.json"), "w", encoding="utf-8") as f:
+        json.dump({"first": days[0].isoformat(), "routes": net}, f, separators=(",", ":"))
 
 if __name__ == "__main__":
     main(*sys.argv[1:])

@@ -52,11 +52,11 @@ function prepStops(j){
   if(!j||!Array.isArray(j.stops)||!Array.isArray(j.routes)) return null;
   const cities=j.cities||[], ctoks=cities.map(c=>searchTokens(c));
   const routes=j.routes.map(([ref,num,ag,toName,toCity,loop])=>({ref:String(ref),num:String(num),agency:(j.agencies||[])[ag]||"",toName,toCity,loop:!!loop}));
-  const stops=j.stops.map(([code,name,ci,la,lo,all,en])=>({code:String(code),name,en:en||"",city:cities[ci]||"",lat:la/1e5,lon:lo/1e5,
+  const stops=j.stops.map(([code,name,ci,la,lo,all,en],i)=>({i,code:String(code),name,en:en||"",city:cities[ci]||"",lat:la/1e5,lon:lo/1e5,
     ks:all.filter(k=>k>=0),ka:all.filter(k=>k<0).map(k=>-k-1),   // routes that board here; that only get off here
     toks:searchTokens(name+" "+(en||"")),ctoks:ctoks[ci]||[],key:normText(name)}));
   log(`stop index: ${stops.length} stops, ${routes.length} routes`);
-  return {routes,stops,byCode:new Map(stops.map(s=>[s.code,s]))}; }
+  return {first:j.first,routes,stops,byCode:new Map(stops.map(s=>[s.code,s]))}; }
 // Stops matching the query, best first, the two sides of a street (same name and city, within 400 m) as one place.
 function findStops(ix,q,here,limit=12){
   const qn=normText(q); if(!qn) return [];
@@ -171,20 +171,77 @@ async function tripsTo(p,here,now=Date.now()){
     const di=t.stops.findIndex(x=>dest.has(String(x[1]))); if(di<0) return;
     let best=null;
     for(const o of origins){ const oi=at(o.s.code); if(oi<0||oi>=di) continue;   // the bus has to get to the origin first
-      const ready=now+walkMin(o.m)*60000, off0=t.stops[oi][6], off1=t.stops[di][6];
-      for(const k2 of [-1,0]){ const d=dayIL(k2), tb=t.tables[t.days[d]]; if(!tb) continue; const t0=ilMidnight(d);
-        for(const [s0] of tb){ const dep=t0+(s0+off0)*1000; if(dep<ready||dep>now+TRIP_HOURS*3600000) continue;
-          const arr=t0+(s0+off1)*1000; if(!best||arr<best.arr) best={r,o,dep,arr,dest:t.stops[di],to:p}; } } }
+      const run=nextRun(t,oi,di,now+walkMin(o.m)*60000,now+TRIP_HOURS*3600000);
+      if(run&&(!best||run.arr<best.arr)) best={r,o,dep:run.dep,arr:run.arr,dest:t.stops[di],to:p}; }
     if(best) trips.push(best); }));
   trips.sort((a,b)=>a.arr-b.arr);
-  return {trips:trips.slice(0,6),walk:null}; }
+  // with one change, where that gets there sooner than any direct line (or there is none)
+  let ch=[]; try{ ch=await changeTrips(p,here,near,now); }catch(e){ log("trips with a change: "+e.message); }
+  const first=trips.length?trips[0].arr:Infinity;
+  const all=trips.concat(ch.filter(x=>x.arr<first).slice(0,3)).sort((a,b)=>a.arr-b.arr);
+  return {trips:all.slice(0,6),walk:null}; }
+// the first trip of a route's timetable (today's or one that started yesterday) leaving stop index i at or after
+// `after` and no later than `until`, and when it gets to stop index j
+function nextRun(t,i,j,after,until){ let best=null; const off0=t.stops[i][6], off1=t.stops[j][6];
+  for(const k of [-1,0]){ const d=dayIL(k), tb=t.tables[t.days[d]]; if(!tb) continue; const t0=ilMidnight(d);
+    for(const [s0] of tb){ const dep=t0+(s0+off0)*1000; if(dep<after||dep>until) continue;
+      if(!best||dep<best.dep) best={dep,arr:t0+(s0+off1)*1000}; } }
+  return best; }
+
+// --- trips with one change. tt/net.json has every route of stops.json as its stops in order (indexes into the stop
+// list) and minutes from its first stop. A first pass over it, with no timetables, finds the pairs of lines that
+// could work (ride, change within a short walk, ride) by their riding and walking time; only the best few are then
+// timed from their timetable files, as the direct trips are.
+const XFER_M=300, XFER_MIN=2, CHANGE_PAIRS=10, CELL=.004;   // a cell is about 440 m by 380 m: the 3x3 around a stop covers 300 m
+const netFile=()=>searchFile("net.json",j=>Array.isArray(j&&j.routes)?j:null,30000);
+function stopsNear(ix,lat,lon,m){
+  if(!ix.grid){ ix.grid=new Map(); for(const s of ix.stops){ const c=Math.floor(s.lat/CELL)+","+Math.floor(s.lon/CELL); if(!ix.grid.has(c)) ix.grid.set(c,[]); ix.grid.get(c).push(s); } }
+  const a=Math.floor(lat/CELL), b=Math.floor(lon/CELL), out=[];
+  for(let x=a-1;x<=a+1;x++) for(let y=b-1;y<=b+1;y++) for(const s of ix.grid.get(x+","+y)||[]){ const d=dist(lat,lon,s.lat,s.lon); if(d<=m) out.push({s,m:d}); }
+  return out; }
+async function changeTrips(p,here,near,now){
+  const ix=SEARCH_STOPS, net=await netFile();
+  if(!net||net.first!==ix.first||net.routes.length!==ix.routes.length) return [];   // not from the same build
+  const R=net.routes, dest=new Set(p.stops.map(s=>s.i));
+  const at=(seq,n,from=0)=>{ for(let q=from;q<seq.length;q++) if(seq[q]===n) return q; return -1; };
+  const gets=(n,k)=>{ const s=ix.stops[n]; return s.ks.includes(k)||s.ka.includes(k); };
+  // second rides: the routes that get to the place
+  const last=new Set(); for(const s of p.stops) for(const k of s.ks.concat(s.ka)) last.add(k);
+  const destAfter=(k,b)=>{ const seq=R[k][0]; for(let q=b+1;q<seq.length;q++) if(dest.has(seq[q])&&gets(seq[q],k)) return q; return -1; };
+  // first rides: each route that boards near here, from the stop nearest to here that boards it
+  const first=new Map();
+  for(const o of near) for(const k of o.s.ks) if(!first.has(k)||o.m<first.get(k).m) first.set(k,o);
+  const nearMemo=new Map(), best=new Map();
+  for(const [k,o] of first){ if(last.has(k)) continue;   // goes there itself: a direct trip
+    const [seq,off]=R[k], oq=at(seq,o.s.i); if(oq<0) continue;
+    for(let q=oq+1;q<seq.length;q++){ const n=seq[q]; if(n<0||!gets(n,k)) continue;
+      if(!nearMemo.has(n)){ const s=ix.stops[n]; nearMemo.set(n,stopsNear(ix,s.lat,s.lon,XFER_M)); }
+      for(const y of nearMemo.get(n)) for(const k2 of y.s.ks){ if(k2===k||!last.has(k2)) continue;
+        const [seq2,off2]=R[k2], b=at(seq2,y.s.i); if(b<0) continue; const j=destAfter(k2,b); if(j<0) continue;
+        const xw=y.s.i===n?0:walkMin(y.m), est=walkMin(o.m)+(off[q]-off[oq])+xw+XFER_MIN+(off2[j]-off2[b]);
+        const key=k+","+k2; if(!best.has(key)||est<best.get(key).est) best.set(key,{est,k,k2,o,xa:ix.stops[n],y,xw,d:ix.stops[seq2[j]]}); } } }
+  const pairs=[...best.values()].sort((a,b)=>a.est-b.est).slice(0,CHANGE_PAIRS), until=now+TRIP_HOURS*3600000, out=[];
+  await Promise.all(pairs.map(async c=>{ const r=ix.routes[c.k], r2=ix.routes[c.k2];
+    const [f1,f2]=await Promise.all([ttFile(r.num),ttFile(r2.num)]); const t1=f1&&ttRoutes.get(r.ref), t2=f2&&ttRoutes.get(r2.ref); if(!t1||!t2) return;
+    const idx=(t,code,from=0)=>{ for(let q=from;q<t.stops.length;q++) if(String(t.stops[q][1])===code) return q; return -1; };
+    const oi=idx(t1,c.o.s.code), xi=oi<0?-1:idx(t1,c.xa.code,oi+1); if(xi<0) return;
+    const bi=idx(t2,c.y.s.code), di=bi<0?-1:idx(t2,c.d.code,bi+1); if(di<0) return;
+    const a=nextRun(t1,oi,xi,now+walkMin(c.o.m)*60000,until); if(!a) return;
+    const b=nextRun(t2,bi,di,a.arr+(c.xw+XFER_MIN)*60000,until); if(!b) return;
+    out.push({r,o:c.o,dep:a.dep,arr:b.arr,dest:t1.stops[xi],to:p,change:{r:r2,at:c.xa,from:c.y.s,walk:c.xw,arr1:a.arr,dep:b.dep}}); }));
+  out.sort((a,b)=>a.arr-b.arr);
+  const seen=new Set(); return out.filter(x=>{ const k=x.r.num+">"+x.change.r.num; if(seen.has(k)) return false; seen.add(k); return true; }); }
 function tripsHtml(res,fromMe){
   if(!res) return `<div class="mut">Trip search needs the stop list.</div>`;
   if(res.walk!=null) return `<div class="mut">It's about a ${res.walk} min walk from ${fromMe?"you":"the middle of the map"}.</div>`;
-  if(!res.trips.length) return `<div class="mut">No direct line from within ${WALK_M} m of ${fromMe?"you":"the middle of the map"} in the next ${TRIP_HOURS} hours.</div>`;
-  return res.trips.map(x=>`<button class="dopt trip" data-ref="${esc(x.r.ref)}" data-line="${esc(x.r.num)}" data-stop="${esc(x.o.s.code)}" data-to="${esc(x.dest[1])}">`+
-    `<b class="ln">${esc(x.r.num)}</b> <span>arrive <b>${hm(x.arr)}</b></span>`+
-    `<span class="mut nt"> · walk ${walkMin(x.o.m)} min to <bdi dir="rtl" lang="he">${esc(shortName(x.o.s.name))}</bdi>, leaves ${hm(x.dep)} · ${Math.round((x.arr-x.dep)/60000)} min ride</span></button>`).join("")+
+  if(!res.trips.length) return `<div class="mut">No trip from within ${WALK_M} m of ${fromMe?"you":"the middle of the map"} in the next ${TRIP_HOURS} hours, direct or with one change.</div>`;
+  const he=t=>`<bdi dir="rtl" lang="he">${esc(shortName(t))}</bdi>`, full=t=>`<bdi dir="rtl" lang="he">${esc(t)}</bdi>`;
+  return res.trips.map(x=>{ const c=x.change;
+    return `<button class="dopt trip" data-ref="${esc(x.r.ref)}" data-line="${esc(x.r.num)}" data-stop="${esc(x.o.s.code)}" data-to="${esc(x.dest[1])}">`+
+    `<b class="ln">${esc(x.r.num)}</b>${c?` → <b class="ln">${esc(c.r.num)}</b>`:""} <span>arrive <b>${hm(x.arr)}</b></span>`+
+    `<span class="mut nt"> · walk ${walkMin(x.o.m)} min to ${he(x.o.s.name)}, leaves ${hm(x.dep)}`+
+    (c?` · change at ${full(c.at.name)}${c.walk?` (${c.walk} min walk to ${full(c.from.name)})`:""} to ${esc(c.r.num)} at ${hm(c.dep)}`
+      :` · ${Math.round((x.arr-x.dep)/60000)} min ride`)+`</span></button>`; }).join("")+
     `<div class="mut nt">Scheduled times. Open a trip for the live arrival.</div>`; }
 async function showTrips(btn){ const p=searchPlaces[+btn.dataset.go], box=btn.parentElement.querySelector(".trips"); if(!p||!box) return;
   const here=searchHere(), fromMe=!!ME; box.hidden=false; box.innerHTML=`<div class="mut">Finding trips…</div>`;
