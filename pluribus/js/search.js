@@ -110,13 +110,25 @@ function dirButton(r,more){ const p=prettyRoute(r), n=routeTrips(r), cur=String(
   return `<button class="dopt${cur?" cur":""}${n===0?" none":""}" data-ref="${esc(r.line_ref)}" data-line="${esc(r.route_short_name)}">`+
     (p.loop?`<bdi dir="rtl" lang="he" class="rt">↺ ${esc(p.from)}</bdi>`:routeHtml(p.from,p.to))+
     (cur?' <span class="badge b-live">current</span>':"")+(note?` <span class="mut nt">${esc(note)}</span>`:"")+`</button>`; }
+// where along a route the user is (0 at its first stop, 1 at its last); null if not known
+function routeFrac(r,here){ const t=here&&typeof ttRoutes!=="undefined"&&ttRoutes.get(String(r.line_ref)); if(!t||t.stops.length<2) return null;
+  let bi=0,bm=Infinity; t.stops.forEach((s,i)=>{ const m=dist(here[0],here[1],s[4],s[5]); if(m<bm){ bm=m; bi=i; } }); return bi/(t.stops.length-1); }
+// One row per line: its number, the direction shown, and a button that swaps to the other direction. The direction
+// shown first is the one you are on, else the one that has more of its route ahead of you (where you'd ride it).
+function lineRow(g,r,hidden){ const p=prettyRoute(r), n=routeTrips(r), cur=String(r.line_ref)===String(REF);
+  const meta=[g.agency, n===0?"no trips today":n!=null?`${n} trip${n===1?"":"s"} today`:"", g.m!=null&&ME?fmtDist(g.m):""].filter(Boolean).join(" · ");
+  return `<button class="dopt lrow${cur?" cur":""}${n===0?" none":""}"${hidden?" hidden":""} data-ref="${esc(r.line_ref)}" data-line="${esc(r.route_short_name)}">`+
+    `<b class="ln">${esc(g.num)}</b><span class="lt">`+(p.loop?`<bdi dir="rtl" lang="he" class="rt">↺ ${esc(p.from)}</bdi>`:routeHtml(p.from,p.to))+
+    `<span class="mut nt">${cur?'<span class="badge b-live">current</span> ':""}${esc(meta)}</span></span></button>`; }
 function lineGroupsHtml(list){
   const here=searchHere();
-  return groupLines(list,here).map(g=>{ const more=g.dirs.flatMap(rs=>rs.slice(1));
-    return `<div class="lg"><div class="lgh"><b class="ln">${esc(g.num)}</b> `+
-      (g.city?`<bdi lang="he">${esc(g.city)}</bdi>`:g.ends?`<bdi lang="he">${esc(g.ends)}</bdi>`:"")+
-      `<span class="mut"> · ${esc(g.agency)}</span>${g.m!=null&&ME?`<span class="dist">${fmtDist(g.m)}</span>`:""}</div>`+
-      g.dirs.map(rs=>dirButton(rs[0],false)).join("")+
+  return groupLines(list,here).map(g=>{ const more=g.dirs.flatMap(rs=>rs.slice(1)), mains=g.dirs.map(rs=>rs[0]);
+    let first=mains.findIndex(r=>String(r.line_ref)===String(REF));
+    if(first<0&&mains.length>1){ const f=mains.map(r=>routeFrac(r,here)); if(f.every(x=>x!=null)) first=f.indexOf(Math.min(...f)); }
+    if(first<0) first=0;
+    const order=[mains[first],...mains.filter((_,i)=>i!==first)];
+    return `<div class="lg l1">`+order.map((r,i)=>lineRow(g,r,i>0)).join("")+
+      (order.length>1?`<button class="swap" type="button" aria-label="Other direction" title="Other direction">⇄</button>`:"")+
       (more.length?`<details class="more"><summary>${more.length} other version${more.length>1?"s":""}</summary>${more.map(r=>dirButton(r,true)).join("")}</details>`:"")+
       `</div>`; }).join(""); }
 
@@ -308,5 +320,7 @@ function openPlace(btn){ const p=searchPlaces[+btn.dataset.place], box=btn.nextE
   $("pick").addEventListener("click",e=>{
     const h=e.target.closest(".sgh"); if(h){ openPlace(h); return; }
     const g=e.target.closest(".go"); if(g){ showTrips(g); return; }
+    const sw=e.target.closest(".swap"); if(sw){ const rows=[...sw.parentElement.querySelectorAll(":scope > .lrow")], i=rows.findIndex(r=>!r.hidden);
+      rows.forEach((r,k)=>r.hidden=k!==(i+1)%rows.length); return; }
     const b=e.target.closest(".dopt[data-ref]"); if(b) switchTo(b.dataset.ref,b.dataset.line,b.dataset.stop,b.dataset.to); });
 })();

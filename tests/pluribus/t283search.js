@@ -46,17 +46,27 @@ const tick=ms=>new Promise(r=>setTimeout(r,ms||30));
   await run(`runSearch("1")`);
   assert.deepEqual([...w.document.querySelectorAll("#sugg .sug")].map(b=>b.textContent),["10","12","18","100"],"line numbers that start with 1");
   assert.ok(!run("asked").some(a=>a.startsWith("stride")),"no Stride call: "+run("JSON.stringify(asked)"));
-  // 2. one block per line, Jerusalem's first (the user is there), two directions, the short version folded away
+  // 2. one row per line, Jerusalem's first (the user is there): both directions share it, a swap button between them,
+  // the short version folded away
   const blocks=[...w.document.querySelectorAll("#lineOpts .lg")];
   assert.equal(blocks.length,2,"two lines numbered 1");
   assert.match(blocks[0].textContent,/כפיר/,"the closest line first: "+blocks[0].textContent);
-  assert.match(blocks[0].querySelector(".dist").textContent,/km|m$/,"distance shown when location is on");
-  const top=[...blocks[0].children].filter(e=>e.matches(".dopt"));
-  assert.equal(top.length,2,"a button per direction");
-  assert.match(top[0].textContent,/40 trips today/,"main version = most trips");
+  assert.match(blocks[0].textContent,/km|\d m\b/,"distance shown when location is on");
+  const lrows=()=>[...blocks[0].querySelectorAll(":scope > .lrow")];
+  assert.equal(lrows().length,2,"both directions in one block"); assert.equal(lrows().filter(r=>!r.hidden).length,1,"one shown at a time");
+  assert.match(lrows()[0].textContent,/40 trips today/,"main version = most trips");
   assert.match(blocks[0].querySelector("details.more summary").textContent,/1 other version/);
   assert.ok(!/dir \d|alt/.test(w.document.getElementById("lineOpts").textContent),"no dir/alt codes");
-  top[1].click(); assert.equal(run("JSON.stringify(switched)"),JSON.stringify({ref:"1002",line:"1"}),"tap opens that direction");
+  const shown=()=>lrows().find(r=>!r.hidden).dataset.ref;
+  const first=shown(); blocks[0].querySelector(".swap").click(); const other=shown();
+  assert.notEqual(first,other,"swap shows the other direction"); assert.deepEqual([first,other].sort(),["1001","1002"]);
+  lrows().find(r=>!r.hidden).click(); assert.equal(run("JSON.stringify(switched)"),JSON.stringify({ref:other,line:"1"}),"tap opens the direction shown");
+  // the direction shown first is the one with more of its route ahead: at Hadassah (first stop of 1001) that is 1001
+  run(`ME={lat:31.765,lon:35.15}`); await run(`runSearch("1")`);
+  assert.equal(w.document.querySelector("#lineOpts .lg .lrow:not([hidden])").dataset.ref,"1001");
+  run(`ME={lat:31.84,lon:35.24}`); await run(`runSearch("1")`);
+  assert.equal(w.document.querySelector("#lineOpts .lg .lrow:not([hidden])").dataset.ref,"1002","at Neve Yaakov, the way back");
+  run(`ME={lat:31.77,lon:35.2}`);
   // 3. an unknown number: answered at once
   run("asked.length=0"); await run(`runSearch("9999")`);
   assert.equal($("searchMsg").textContent,"No line 9999 in the timetable");
