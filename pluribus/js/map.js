@@ -160,7 +160,7 @@ function tickEst(jump){
   if(!HAVE_MAP||document.hidden) return;
   for(const[,e]of busMarkers){ if(e.along==null) continue;
     const predicted=tracking.position(e.b);
-    if(predicted!=null){ glideOnRoad(e,predicted); continue; }
+    if(predicted!=null){ glideOnRoad(e,busNowAlong(e.b)); continue; }   // the median, held so the bus never moves back (strip.js)
     const leavingBayes=e.glide!=null;
     let p=e.fix;
     if(!e.stale){ const a=estAlongNow(e); if(a-e.along>50) p=pointAt(a); }   // moved on since the report: on the road at the estimate; else at the report itself

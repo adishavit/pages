@@ -197,10 +197,19 @@ function placeLabels(cands){ const placed=[], out=new Map();
   return out; }
 // @route-model
 const shortName=n=>String(n).split("/")[0].replace(/^ת\. ?רכבת /,"").replace(/^ת\.רק''ל /,"").replace(/^ת\. מרכזית /,"").trim();
+// A bus on screen never moves backward along the route. The Bayesian median can fall behind what was shown, most often
+// right after the page opens: the bus is first placed by the Classic estimate, which runs ahead, until the worker's
+// first answer. The bus then holds its place until the median catches up (it is still inside its band, which runs
+// forward from the last report). A median far behind (BACK_RESET m: a corrected report) moves it back at once.
+const shownAt=new Map(), BACK_RESET=500;
 function busNowAlong(b){
-  if(typeof tracking!=="undefined"){const a=tracking.position(b); if(a!=null) return a;}
-  const age=Math.max(0,(Date.now()-goT(b))/1000);
-  return b.stale?b.along:projectedAlong(b.along,b.sp,age); }
+  const key=b.ref==null?null:[DIR_GEN,b.start,typeof trafficRoadKey==="function"?trafficRoadKey():""].join("/"), held=key&&shownAt.get(b.ref);
+  const prior=held&&held.key===key?held.a:null;
+  let a=typeof tracking!=="undefined"?tracking.position(b):null;
+  if(a!=null){ if(prior!=null&&a<prior&&prior-a<BACK_RESET) a=prior; }   // Bayesian: hold, never back
+  else{ const age=Math.max(0,(Date.now()-goT(b))/1000); a=b.stale?b.along:projectedAlong(b.along,b.sp,age); }
+  if(key) shownAt.set(b.ref,{key,a});
+  return a; }
 // @end-route-model
 // selected bus (tap a bus tag on the strip or a bus on the map); null = automatic
 // Tapping a bus selects it and opens its panel; tapping the selected bus again unselects it. ✕ hides the panel but
