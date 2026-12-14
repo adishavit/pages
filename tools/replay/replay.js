@@ -122,7 +122,7 @@ function loadDay(day,keep){   // only rows that pass keep(), parsed line by line
           const P=prof;
           probeRows=[]; prof=null; buildProfile(${T});
           const ownTimes=__q.map(x=>travelTime(__a0,x).t);
-          probeRows=__probe; prof=null; const plan=__q.map(x=>travelTime(__a0,x).t); prof=P;
+          probeRows=__probe; prof=null; const clock=Date.now; Date.now=()=>${T}; const plan=__q.map(x=>travelTime(__a0,x).t); Date.now=clock; prof=P;   // timetable pace at the replayed hour
           return JSON.stringify({m,ownTimes,plan,cov,timeGate,fallback,p:prof.pace.map(x=>+x.toFixed(3)),q:prof.conf.map(c=>c>=ASM.minConf?1:0).join("")}); })()`));
         snap.write(JSON.stringify({day,T,p:res.p,q:res.q})+"\n");   // the profile as it was at T (p = pace s/m per 100 m cell, q = 1 where measured): history for the forecast
         const hourIL=(new Date(T).getUTCHours()+2)%24;
