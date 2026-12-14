@@ -153,7 +153,7 @@ function stopLinesHtml(p){
   if(!rows.length) return `<div class="mut">No line boards here.</div>`;
   const nums=new Map(); for(const x of rows){ if(!nums.has(x.r.num)) nums.set(x.r.num,[]); nums.get(x.r.num).push(x); }
   // one row per line number; where it goes in each direction (often from the other side of the street) swaps in place
-  return [...nums.values()].map(xs=>`<div class="l1 sl">`+xs.map(({r,s,to,refs},i)=>
+  return [...nums.values()].map(xs=>`<div class="l1 slr">`+xs.map(({r,s,to,refs},i)=>
     `<button class="dopt lrow"${i?" hidden":""} data-ref="${esc(r.ref)}" data-line="${esc(r.num)}" data-stop="${esc(s.code)}">`+
     `<b class="ln">${esc(r.num)}</b><span class="lt"><bdi dir="rtl" lang="he" class="rt">${esc(to)}</bdi>`+
     `<span class="mut nt">${p.stops.length>1?`stop ${esc(s.code)}`:""}<span class="nx" data-nx="${esc(refs.join(","))}|${esc(s.code)}"></span></span></span></button>`).join("")+

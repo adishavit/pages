@@ -301,7 +301,7 @@ details#diag{margin-top:16px;border-top:1px solid var(--line);padding-top:10px}
 .dopt{display:flex;align-items:center;flex-wrap:wrap;gap:4px;width:100%;min-height:44px;text-align:left;font:inherit;font-size:15px;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:6px 0 0;cursor:pointer}
 .dopt.cur{border-color:var(--acc)}.dopt.none{opacity:.6}.dopt .nt{font-size:12px}
 .l1{display:grid;grid-template-columns:1fr auto;align-items:center;column-gap:6px}.lg.l1{padding:4px}
-.sl{border:1px solid var(--line);border-radius:10px;margin:6px 0 0;background:var(--bg);padding:0 4px 0 0}
+.slr{border:1px solid var(--line);border-radius:10px;margin:6px 0 0;background:var(--bg);padding:0 4px 0 0}
 .l1>.lrow[hidden]{display:none}
 .l1>.lrow{grid-column:1;grid-row:1;margin:0;border:0;background:none;flex-wrap:nowrap;gap:8px;padding:6px}
 .lrow .lt{display:flex;flex-direction:column;min-width:0}.lrow .lt .rt{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

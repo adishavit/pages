@@ -101,7 +101,13 @@ const tick=ms=>new Promise(r=>setTimeout(r,ms||30));
     stops:[["547","שדרות הרצל/הר הרצל",0,3177000,3518000,[0]],["1222","שדרות הרצל/הר הרצל",0,3177010,3518010,[1]]]});
     const d=document.createElement("div"); d.innerHTML=stopLinesHtml({stops:SEARCH_STOPS.stops}); SEARCH_STOPS=keep;
     const l=d.querySelectorAll(".l1"), r=[...l[0].querySelectorAll(".lrow")];
-    return [l.length,r.length,r.filter(b=>b.hidden).length,!!l[0].querySelector(".swap")].join(); })()`),"1,2,1,true","one row, two directions, one shown, a swap");
+    window.SLD=d; return [l.length,r.length,r.filter(b=>b.hidden).length,!!l[0].querySelector(".swap")].join(); })()`),"1,2,1,true","one row, two directions, one shown, a swap");
+  // no class on these rows is one the map's other parts pin in place (v287 used "sl", the line diagram's segment)
+  { const css=require("node:fs").readFileSync(__dirname+"/../../pluribus/css/pluribus.css","utf8").replace(/\/\*[^]*?\*\//g,""), pinned=new Set();
+    for(const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) if(/position:\s*(absolute|fixed)/.test(m[2]))
+      for(const sel of m[1].split(",")){ const x=sel.trim().match(/^\.([\w-]+)$/); if(x) pinned.add(x[1]); }
+    const used=new Set([...w.SLD.querySelectorAll("[class]")].concat(w.SLD).flatMap(e=>[...(e.classList||[])]));
+    assert.deepEqual([...used].filter(c=>pinned.has(c)),[],"stop rows use no class the stylesheet positions absolutely"); }
   // 5e. the words as a phrase come first: Mount Herzl before Herzl Blvd at Mount Shomron
   run(`window.HY=prepStops({first:d0,cities:["אשדוד","ירושלים"],routes:[[1,"1",0,"x","",0]],
     stops:[["19370","שדרות הרצל/הר שומרון",0,3180000,3465000,[0]],["6185","הר הרצל",1,3177000,3518000,[0]]]})`);
