@@ -145,7 +145,7 @@ function filter(clock,stops,observations){
   const fixes=[...byTime.values()].sort((a,b)=>a.t-b.t);
   if(!fixes.length) throw Error("No usable observations");
   const {x}=clock, a=new Float64Array(x.length*K), b=new Float64Array(a.length);
-  let p=a, last=null;
+  let p=a, last=null, floor=-Infinity;
   for(const f of fixes){
     const gap=last==null?Infinity:(f.t-last)/1000;
     // Small uniform relocation prior makes recovery possible even when every
@@ -172,9 +172,11 @@ function filter(clock,stops,observations){
     }
     if(!(evidence>0)) throw Error("Invalid observation likelihood");
     for(let j=0;j<p.length;j++) p[j]/=evidence;
-    last=f.t;
+    last=f.t; floor=f.a-scale;
   }
-  return {p,t:last};
+  // A bus never drives backwards: nothing can lie behind the newest report by
+  // more than that report's own position error.
+  return {p,t:last,floor};
 }
 // Highest-density sets in metres, not road seconds. Smooth only the display
 // histogram by one bin. Keep separated modes as disjoint route segments.
@@ -329,7 +331,19 @@ function smoothMass(bins,radius){
   }
   return a;
 }
-function surface(x,p,width=10){
+// Drop mass behind the floor and renormalize. Movement only goes forward, so
+// the floor holds for every later frame too.
+function bound(x,p,floor){
+  if(!(floor>-Infinity)) return p;
+  let kept=0;
+  for(let i=0;i<x.length;i++) for(let k=0;k<K;k++){
+    const j=i*K+k;
+    if(x[i]<floor) p[j]=0; else kept+=p[j];
+  }
+  if(kept>0) for(let j=0;j<p.length;j++) p[j]/=kept;
+  return p;
+}
+function surface(x,p,width=10,floor=-Infinity){
   const bins=spatialMass(x,p,width);
   let total=0;
   for(const m of bins)total+=m;
@@ -345,6 +359,8 @@ function surface(x,p,width=10){
   // without joining distant modes. Bandwidth is a display choice in metres.
   const spread=quantile(.9)-quantile(.1);
   const density=smoothMass(bins,Math.max(1,Math.round(clamp(.075*spread,30,180)/width)));
+  // The display kernel is symmetric; keep its smear from reaching behind the floor.
+  for(let i=0;i<density.length&&(i+1)*width<=floor;i++) density[i]=0;
   // Keep mass and ranking density in common units across frames. Trim only
   // negligible tails outside the posterior and its smoothed footprint.
   let first=0,last=density.length-1;
@@ -366,6 +382,7 @@ function medianPosition(x,p,total){
 }
 function predict({legs,stops,fixes}){
   const clock=roadClock(legs,stops),posterior=filter(clock,stops,fixes);
+  bound(clock.x,posterior.p,posterior.floor);
   const step=8,frames=[],a=posterior.p.slice(),b=new Float64Array(a.length);
   const {t,arrivals,eta}=forecast(clock,stops,posterior,null,2048,{step,frames:1+Math.ceil(HORIZON/step)});
   let p=a;
@@ -376,7 +393,7 @@ function predict({legs,stops,fixes}){
     if(i)p=advance(p,p===a?b:a,STEP,clock,(i-1)*STEP-SILENCE.latency);
     const dt=i*STEP;
     if(dt%step===0){
-      const frame=surface(clock.x,p);
+      const frame=surface(clock.x,p,10,posterior.floor);
       frames.push(frame);
       medians[i]=frame.a;
     }else{
@@ -391,7 +408,7 @@ function tune(stop={},silence={}){
   MEMORY[DWELL]=STOP.dwell;
   MEMORY.forEach((m,k)=>{RETAIN[k]=Math.exp(-STEP/m);});
 }
-if(typeof module!=="undefined") module.exports={roadClock,filter,forecast,regions,predict,spatialMass,smoothMass,surface,propagate,advance,K,tune};
+if(typeof module!=="undefined") module.exports={roadClock,filter,forecast,regions,predict,spatialMass,smoothMass,surface,bound,propagate,advance,K,tune};
 else self.onmessage=({data})=>{
   const {id}=data;
   try{ self.postMessage({id,result:predict(data)}); }

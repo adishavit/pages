@@ -1,5 +1,5 @@
 const assert=require("node:assert/strict");
-const {roadClock,filter,propagate,forecast,predict,spatialMass,smoothMass,surface,K}=require("../../pluribus/bayes");
+const {roadClock,filter,propagate,forecast,predict,spatialMass,smoothMass,surface,bound,K}=require("../../pluribus/bayes");
 const sum=a=>a.reduce((s,x)=>s+x,0);
 const near=(a,b,tol=1e-9)=>assert.ok(Math.abs(a-b)<tol,a+" vs "+b);
 const components=(a,level)=>a.reduce((n,x,i)=>n+(x>=level&&(!i||a[i-1]<level)),0);
@@ -36,7 +36,8 @@ for(const gap of [30,60,90]){
   assert.ok(delta<.05,"density changes too much with resolution: "+delta);
   if(gap===60){
     const r=predict({legs,stops,fixes});
-    assert.deepEqual(r.frames[120/r.step],normal);
+    const kept=bound(c.x,p.p.slice(),p.floor),moved=propagate(kept,new Float64Array(kept.length),120);
+    assert.deepEqual(r.frames[120/r.step],surface(c.x,moved,10,p.floor));
     assert.equal(r.arrivals[1].length,2048);
     const old=forecast(c,stops,p,120);
     console.log("120 s highway replay, old regions",old.frames[24].bands[0].length,"new peaks",components(normal.values,Math.max(...normal.values)/2),"max density change",delta);
