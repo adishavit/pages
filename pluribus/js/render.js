@@ -46,12 +46,12 @@ function renderHot(){
   delayBadges=[];
   const runs=trafficRuns();
   for(const r of runs){
-    const d=trafficDelay(r.a0,r.a1,false,false);
+    const d=trafficDelay(r.a0,r.a1,false);
     const tip=`${esc(runName(r))} · ${Math.round(3.6*d.distance/d.current)} km/h · ${Math.round(3.6*d.distance/d.reference)} km/h baseline (${delayBaseline(d)})`;
-    roadStroke(r.a0,r.a1,{color:LEVEL_COLOR[r.lv],weight:5,opacity:r.sparse?.5:1}).bindTooltip(r.sparse?tip+" · 1-2 buses":tip).addTo(hotLayer);
+    roadStroke(r.a0,r.a1,{color:LEVEL_COLOR[r.lv],weight:5,opacity:1}).bindTooltip(tip).addTo(hotLayer);
   }
   // Use the unrounded delay for eligibility. Small estimates are still available in the Traffic panel.
-  const labeled=trafficHotspots().filter(r=>r.delay.seconds>=5*60);
+  const labeled=trafficHotspots(runs).filter(r=>r.delay.seconds>=5*60);
   labeled.sort((a,b)=>b.delay.seconds-a.delay.seconds);
   for(const r of labeled.slice(0,2)){
     const d=r.delay, badge=trafficDelayLabel(d);

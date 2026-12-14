@@ -56,7 +56,7 @@ function saveProf(){   // the last congestion picture of this direction, shown a
   if(prof&&haveTraffic()) store("prof220:"+REF,JSON.stringify({t:Date.now(),L:Math.round(routeLen()),road:trafficRoadKey(),p:trafficProfileData()}));
 }
 function trafficProfileData(){
-  return prof&&{...prof,pace:[...prof.pace],conf:[...prof.conf],plan:[...prof.plan],prior:[...(prof.prior||prof.plan)],nv:[...(prof.nv||[])],mt:[...(prof.mt||[])],freeFlow:[...(prof.freeFlow||[])],mapFlow:[...(prof.mapFlow||[])]};
+  return prof&&{...prof,pace:[...prof.pace],conf:[...prof.conf],plan:[...prof.plan],nv:[...(prof.nv||[])],mt:[...(prof.mt||[])],freeFlow:[...(prof.freeFlow||[])],mapFlow:[...(prof.mapFlow||[])]};
 }
 // The browser diagnostics and sampled server shadow consume identical evidence.
 // Keep alternative matches at loops. A stale fix from a previous trip cannot
@@ -84,7 +84,7 @@ function snapshotOf(stage){
     probeState,probeInfo,rows:history.map(({_sn,...row})=>row),arrivals,
     live:[...liveEta].map(([bus,m])=>[bus,[...m]]),liveState,
     // the line's timetable too: a page draws the line from this at once, while it checks Stride itself
-    setup:{ttDate,route,routeOpts,title,twins:TWINS,refRideSeconds,
+    setup:{ttDate,route,routeOpts,title,twins:TWINS,
       stops:stops.map(({seq,name,city,lat,lon,code,pu,dof,off})=>({seq,name,city,lat,lon,code,pu,dof,off})),
       rides:rides.map(({id,start_time,end_time,journey_ref})=>({id,start_time,end_time,journey_ref}))}};
 }
@@ -114,7 +114,7 @@ function methodPreds(b,s){ // every method's prediction for bus b at stop s (ms)
   if(haveTraffic()){const tt=travelTime(b.along,s.along); if(tt.probe) out.traffic=goT(b)+tt.t*1000;}   // only with real bus-speed data on the way
   const fallback=fallbackSeconds(b.along,s.along,b.sp,tms(b.r),b.start);
   if(fallback!=null) out.est=goT(b)+fallback*1000;
-  if(b.start!=null&&Number.isFinite(s.off)){out.tt=b.start+s.off*tripScale(b.start)*1000; if(b.delay!=null) out.sched=out.tt+b.delay*60000;}
+  if(b.start!=null&&Number.isFinite(s.off)){out.tt=b.start+s.off*1000; if(b.delay!=null) out.sched=out.tt+b.delay*60000;}
   // physical floor: a bus with a position can't reach the stop sooner than its remaining distance at 90 km/h
   // (stops a timetable- or delay-based time from saying "now" for a bus that is still 30 km away)
   if(!b.stale&&Number.isFinite(s.along)&&s.along>b.along){ const floor=goT(b)+(s.along-b.along)/25*1000;
@@ -241,7 +241,7 @@ function renderTraffic(){
   const el=$("traffic"); if(!el) return;
   if(probeState==="disabled"||!probeAt){el.innerHTML="";return;}   // details in ⚙︎ Diagnostics
   const hot=trafficHotspots();
-  const cov=prof?Math.round(prof.conf.filter((_,k)=>shownTraffic(prof,k)).length*prof.C/100)/10:0;
+  const cov=prof?Math.round(prof.conf.filter((_,k)=>measuredTraffic(prof,k)).length*prof.C/100)/10:0;
   if(!hot.length){ el.innerHTML=cov?`<div class="mut" style="font-size:13px;padding:4px 2px">No sustained slowdown detected · ${cov} km with speed data out of ${(routeLen()/1000).toFixed(1)} km</div>`:""; return; }
   let h=`<div class="card"><h4>Traffic</h4>`;
   for(const r of hot){
@@ -289,7 +289,7 @@ function fallbackSeconds(along,target,speed,fixTime,start){
   if(speed>2) return (target-along)/speed;
   if(speed!==null || !Number.isFinite(start) || fixTime-start>=600000) return null;
   const from=offAtAlong(along), to=offAtAlong(target);
-  return from!=null && to!=null && to>from ? (to-from)*tripScale(start) : null;
+  return from!=null && to!=null && to>from ? to-from : null;
 }
 function buildModel(){
   const now=Date.now(), out=[];
@@ -315,9 +315,9 @@ function buildModel(){
     const etas=upcomingEtas(ref).filter(u=>!Number.isFinite(u.s.along)||u.s.along>=sn.along-150);   // drop stops already passed
     let delay=null, delaySrc="";
     if(start!=null){
-      const e=etas[0], so=e&&Number.isFinite(e.s.off)?e.s.off:null, k=tripScale(start);
-      if(e&&so!=null){delay=(e.eta-(start+so*k*1000))/60000;delaySrc="ETA";}
-      else{const o=offAtAlong(sn.along); if(o!=null&&sn.d<500){delay=(tms(r)-(start+o*k*1000))/60000;delaySrc="position";}}
+      const e=etas[0], so=e&&Number.isFinite(e.s.off)?e.s.off:null;
+      if(e&&so!=null){delay=(e.eta-(start+so*1000))/60000;delaySrc="ETA";}
+      else{const o=offAtAlong(sn.along); if(o!=null&&sn.d<500){delay=(tms(r)-(start+o*1000))/60000;delaySrc="position";}}
     }
     out.push({ref,fx,r,stale,behind,live:!!r.live,along:sn.along,off:sn.d,sp,brg,ageS,estAlong,start,etas,delay,delaySrc,nd});
   }

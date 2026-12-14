@@ -2,7 +2,7 @@
 name: every-station replay
 on:
   push:
-    branches: [main]
+    branches: [main, "claude/project-thread-szw0ng"]   # test branch: remove before merging
     paths: ["tools/replay/RUN"]
   workflow_dispatch:
 permissions:

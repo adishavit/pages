@@ -255,8 +255,8 @@ function renderStrip(model){
   for(let i=0;i<stops.length-1;i++){
     const A=stops[i].along,B=stops[i+1].along; let pieces=[];
     if(prof&&B>A){ let cur=null;
-      for(let k=Math.floor(A/prof.C);k<prof.n&&k*prof.C<B;k++){const lv=cellLevel(k), sp=lv!=null&&cellSparse(k), a0=Math.max(A,k*prof.C), a1=Math.min(B,(k+1)*prof.C);
-        if(cur&&cur.lv===lv&&cur.sp===sp) cur.a1=a1; else { if(cur) pieces.push(cur); cur={lv,sp,a0,a1}; } }
+      for(let k=Math.floor(A/prof.C);k<prof.n&&k*prof.C<B;k++){const lv=cellLevel(k), a0=Math.max(A,k*prof.C), a1=Math.min(B,(k+1)*prof.C);
+        if(cur&&cur.lv===lv) cur.a1=a1; else { if(cur) pieces.push(cur); cur={lv,a0,a1}; } }
       if(cur) pieces.push(cur); }
     if(!pieces.length) pieces=[{lv:null,a0:A,a1:B}];
     for(const p of pieces){
@@ -264,7 +264,7 @@ function renderStrip(model){
       const parts=(passedA>p.a0&&passedA<p.a1)?[{...p,a1:passedA,past:true},{...p,a0:passedA,past:false}]:[{...p,past:p.a1<=passedA}];
       for(const q of parts){ const g=L(q.a0,q.a1);
         const bg=q.lv==null?"var(--acc)":q.lv===2?"repeating-linear-gradient(135deg,#c62828 0 4px,#7f0000 4px 7px)":LEVEL_COLOR[q.lv];
-        h+=`<i class="sl${q.lv===2?" jam":q.lv===1?" slow":""}${q.past?" past":""}" style="left:${g.l}%;width:${g.w}%;background:${bg};${(q.lv==null||q.sp)&&!q.past?"opacity:.5;":""}"></i>`; }
+        h+=`<i class="sl${q.lv===2?" jam":q.lv===1?" slow":""}${q.past?" past":""}" style="left:${g.l}%;width:${g.w}%;background:${bg};${q.lv==null&&!q.past?"opacity:.5;":""}"></i>`; }
     }
     const gx=Math.abs(SX(i+1)-SX(i));
     if(gx>7){   // direction: the same chevron on the track as on the folded strip and the map
@@ -332,17 +332,16 @@ function renderLoopStrip(model){
   for(let i=0;i<stops.length-1;i++){
     const A=stops[i].along,B=stops[i+1].along; let pieces=[];
     if(prof&&B>A){ let cur=null;
-      for(let k=Math.floor(A/prof.C);k<prof.n&&k*prof.C<B;k++){const lv=cellLevel(k), sp=lv!=null&&cellSparse(k), a0=Math.max(A,k*prof.C), a1=Math.min(B,(k+1)*prof.C);
-        if(cur&&cur.lv===lv&&cur.sp===sp) cur.a1=a1; else { if(cur) pieces.push(cur); cur={lv,sp,a0,a1}; } }
+      for(let k=Math.floor(A/prof.C);k<prof.n&&k*prof.C<B;k++){const lv=cellLevel(k), a0=Math.max(A,k*prof.C), a1=Math.min(B,(k+1)*prof.C);
+        if(cur&&cur.lv===lv) cur.a1=a1; else { if(cur) pieces.push(cur); cur={lv,a0,a1}; } }
       if(cur) pieces.push(cur); }
     if(!pieces.length) pieces=[{lv:null,a0:A,a1:B}];
     for(const p of pieces){
       const parts=(passedA>p.a0&&passedA<p.a1)?[{...p,a1:passedA,past:true},{...p,a0:passedA,past:false}]:[{...p,past:p.a1<=passedA}];
       for(const q of parts){ const pts=poly(q.a0,q.a1);
         if(q.past){ svg+=`<polyline class="past" points="${pts}"/>`; continue; }
-        const pale=q.sp?";opacity:.5":"";
-        if(q.lv===2){ svg+=`<polyline class="jam" points="${pts}" style="stroke:#c62828${pale}"/><polyline class="jam" points="${pts}" style="stroke:#7f0000;stroke-dasharray:3 4${pale}"/>`; continue; }
-        svg+=`<polyline class="${q.lv===1?"slow":""}" points="${pts}" style="stroke:${q.lv==null?"var(--acc)":LEVEL_COLOR[q.lv]};${q.lv==null?"opacity:.5":pale.slice(1)}"/>`; } }
+        if(q.lv===2){ svg+=`<polyline class="jam" points="${pts}" style="stroke:#c62828"/><polyline class="jam" points="${pts}" style="stroke:#7f0000;stroke-dasharray:3 4"/>`; continue; }
+        svg+=`<polyline class="${q.lv===1?"slow":""}" points="${pts}" style="stroke:${q.lv==null?"var(--acc)":LEVEL_COLOR[q.lv]};${q.lv==null?"opacity:.5":""}"/>`; } }
     // direction: a small white chevron ON the track in the middle of each segment with room for it (follows the bends)
     const P0=PL(A),P1=PL(B);
     if(P1-P0>22){ const m=(P0+P1)/2, a=loopXY(m-2), c=loopXY(m+2), q=loopXY(m), ang=Math.atan2(c.y-a.y,c.x-a.x)*180/Math.PI;
