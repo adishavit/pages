@@ -38,6 +38,8 @@ const FAIL=[]; (async()=>{await new Promise(r=>setTimeout(r,3000));
  // down; the default line still loads behind it
  if(w.document.getElementById("pick").hidden) FAIL.push("opened without a line: home (the search panel) not shown");
  if(w.document.activeElement===w.document.getElementById("lineIn")) FAIL.push("home on open must not raise the keyboard");
+ // and the address stays bare, so an icon added from here opens on home again (Safari keeps the address)
+ if(/[?&](line|ref|stop)=/.test(w.location.search)) FAIL.push("opened bare, the address gained a line: "+w.location.search);
  w.eval("openPicker(false)");
  const d=w.document, el=d.getElementById("strip"); d.getElementById("stripIn").getBoundingClientRect=()=>({left:16,top:0,width:343,height:84,right:359,bottom:84});
  const ev=(t,x,y=40)=>el.dispatchEvent(new w.MouseEvent(t,{clientX:x,clientY:y,bubbles:true,cancelable:true}));

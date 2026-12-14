@@ -8,8 +8,12 @@ let sheetTouched=false; addEventListener("pointerdown",e=>{ if(e.target.closest&
 const refitSheet=()=>{ if(!sheetTouched&&sheetIdx===1) setSheet(1); };
 if(document.fonts&&document.fonts.ready) document.fonts.ready.then(refitSheet);
 // opened without a line (the home screen icon, a bookmark of the bare address): start on home, where your saved
-// lines and stops and the stops near you are; the default line still loads behind it
-if(!qs.get("line")) openPicker(true,true);
+// lines and stops and the stops near you are; the default line still loads behind it. Run as an installed app (full
+// screen, if it ever is), every launch from the icon starts there whatever address it was added from (not a reload, and
+// not the app's own reloads, whose address carries v).
+const navType=()=>{ try{ const e=performance.getEntriesByType("navigation")[0]; return e?e.type:"navigate"; }catch(_){ return "navigate"; } };
+const asApp=()=>{ try{ return navigator.standalone===true||matchMedia("(display-mode: standalone)").matches||matchMedia("(display-mode: fullscreen)").matches; }catch(_){ return false; } };
+if(!qs.get("line")||(asApp()&&navType()==="navigate"&&!qs.get("v"))) openPicker(true,true);
 (async()=>{
   if(REF===19094){useBuiltin();drawStops();renderTitle();render();refresh();}   // known line: draw at once, start polling
   bootFromSnapshot();

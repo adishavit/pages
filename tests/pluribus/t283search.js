@@ -187,6 +187,8 @@ const tick=ms=>new Promise(r=>setTimeout(r,ms||30));
     st.parentElement.querySelector(".swap").click(); assert.equal(st.textContent,"☆","the other direction isn't saved");
     st.parentElement.querySelector(".swap").click(); assert.equal(st.textContent,"★");
     await run(`runSearch("")`); await tick(80);
+    assert.ok(!$("savedOpts").querySelector(".sv"),"the line on the map isn't listed twice");
+    run(`REF=1002`); await run(`runSearch("")`); await tick(80);
     const row=$("savedOpts").querySelector(".sv"); assert.ok(row,"the saved line");
     assert.match(row.textContent,/^1הדסה עין כרם ← נווה יעקב★ הדסה עין כרם · (\d\d:\d\d(, )?)+$|no more today$/,row.textContent);
     row.click(); assert.equal(run("JSON.stringify(switched)"),JSON.stringify({ref:"1001",line:"1",stop:"100"}),"opens it from your stop"); }

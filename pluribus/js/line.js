@@ -190,6 +190,7 @@ let switching=false;
 let DIR_GEN=0; const genStale=g=>g!==DIR_GEN;
 async function switchDirInPlace(ref){
   if(switching){ toast("Still switching…"); return; } switching=true;
+  URL_BARE=false;   // a direction picked: the address names it from now on
   try{
     clearTimeout(lineRetryT); clearTimeout(timer); DIR_GEN++; abortStale(); probeBusy=false; loadTracedRoad.busy=false;
     const g=DIR_GEN;

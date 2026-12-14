@@ -326,7 +326,8 @@ async function renderHome(){
     p.m=here?Math.min(...st.map(s=>dist(here[0],here[1],s.lat,s.lon))):null; return p; }).filter(Boolean):[];
   const near=ix&&here?nearPlaces(ix,here).filter(p=>!saved.some(q=>placeKey(q)===placeKey(p))):[];
   searchPlaces=saved.concat(near); homeAt=here;
-  sv.innerHTML=(lines.length||saved.length)?`<h3>Saved</h3>`+lines.map(savedLineHtml).join("")+saved.map((p,i)=>stopPlaceHtml(p,i)).join(""):"";
+  const ls=lines.filter(x=>String(x.ref)!==String(REF));   // the line on the map is in the list below, its star filled
+  sv.innerHTML=(ls.length||saved.length)?`<h3>Saved</h3>`+ls.map(savedLineHtml).join("")+saved.map((p,i)=>stopPlaceHtml(p,i)).join(""):"";
   so.innerHTML=!ix?"":here?(near.length?`<h3>Near you</h3>`+near.map((p,i)=>stopPlaceHtml(p,saved.length+i)).join(""):`<div class="mut nr">No bus stop within ${NEAR_M/1000} km of you.</div>`)
     :(typeof meStart==="function"&&window.isSecureContext&&navigator.geolocation?`<button class="chip go nearOn" type="button">Show stops near me</button>`:"");
   for(const x of sv.querySelectorAll(".sv[data-nx]")) fillSavedLine(x);
@@ -404,7 +405,8 @@ function openPlace(btn){ const p=searchPlaces[+btn.dataset.place], box=btn.nextE
   $("sugg").addEventListener("click",e=>{ const b=e.target.closest(".sug"); if(!b) return; inp.value=b.dataset.q; clearTimeout(searchT); runSearch(b.dataset.q); });
   $("pick").addEventListener("click",e=>{
     const h=e.target.closest(".sgh"); if(h){ delete h.dataset.auto; openPlace(h); return; }
-    const on=e.target.closest(".nearOn"); if(on){ on.disabled=true; on.textContent="Finding you…"; meStart(false); return; }
+    const on=e.target.closest(".nearOn"); if(on){ on.disabled=true; on.textContent="Finding you…"; meStart(false);
+      setTimeout(()=>{ if(typeof ME==="undefined"||!ME) nearFail(); },20000); return; }   // no answer to the location prompt: the button comes back
     const g=e.target.closest(".go"); if(g){ showTrips(g); return; }
     const sv=e.target.closest(".svs"); if(sv){ const p=searchPlaces[+sv.dataset.sv]; if(!p) return; const v=toggleSavedStop(p);
       sv.setAttribute("aria-pressed",String(v)); sv.textContent=v?"★ Saved":"☆ Save"; toast(v?"Stop saved":"Stop removed"); return; }

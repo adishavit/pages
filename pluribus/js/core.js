@@ -1,6 +1,6 @@
 "use strict";
 window.__appParts=(window.__appParts||0)+1;   // counted by start.js, for the boot guard in index.html
-const VERSION="v293";
+const VERSION="v294";
 const PAGE_LOADED=Date.now();
 // ---------- debug log ----------
 const LOG=[];
@@ -47,7 +47,11 @@ const REFRESH_MS=60000, IDLE_REFRESH_MS=180000, TIMEOUT_MS=30000, LIMIT=500, FIR
 // @end-route-model
 log(`start ${VERSION} line=${LINE} ref=${REF} stop=${MY_STOP} relay=${LIVE_BASE}`);
 log(`UA: ${navigator.userAgent} | origin=${location.origin} | secure=${window.isSecureContext}`);
+// Opened without a line (the home-screen icon, the bare address), the address stays bare until a line is picked, so an
+// icon added from there (Safari keeps the address it was added from) opens on home again
+let URL_BARE=!qs.get("line");
 function setUrl(){const p=new URLSearchParams(location.search);if(typeof MAP_STYLE!=="undefined"&&MAP_STYLE!==DEF_STYLE())p.set("map",MAP_STYLE);else p.delete("map");p.set("line",LINE);if(REF)p.set("ref",REF);if(MY_STOP)p.set("stop",MY_STOP);else p.delete("stop");if(TO_STOP)p.set("to",TO_STOP);else p.delete("to");p.delete("relay");p.delete("v");
+  if(URL_BARE) for(const k of ["line","ref","stop","to"]) p.delete(k);
   try{history.replaceState(null,"",location.pathname+"?"+p.toString());}catch(_){}}
 
 // ---------- network ----------
