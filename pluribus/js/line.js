@@ -4,7 +4,6 @@ window.__appParts=(window.__appParts||0)+1;
 // stop: {seq,name,city,lat,lon,code,off (s from ride start),along}
 // @route-model
 let stops=[], routeOpts=[], route=null, rides=[], title={num:LINE,from:"",to:""};
-let refRideSeconds=null;   // planned duration of the trip the stop times come from (tripScale)
 // @end-route-model
 const BUILTIN_19094={from:"תל אביב יפו",to:"מבשרת ציון",stops:[
  [1,"ת. רכבת תל אביב- סבידור/רציפים A",32.083157,34.796089,20001,0],[2,"מתחם מידטאון/דרך מנחם בגין",32.080071,34.795266,21705,101],
@@ -116,7 +115,6 @@ async function loadLine(requestedRef=REF){
     if(genStale(generation)) return false;
     {
       REF=candidate.line_ref; route=candidate; routeOpts=options; rides=noneToday?[]:trips; ttDate=noneToday?today:d; LINE_FAIL=""; NO_SERVICE=noneToday;
-      refRideSeconds=rideDuration(ref);
 
       const st0=Date.parse(ok[0].arrival_time)||Date.parse(ref.start_time);   // offsets from the first stop
       stops=ok.map(r=>({seq:r.stop_sequence,name:r.gtfs_stop__name,city:r.gtfs_stop__city,lat:r.gtfs_stop__lat,lon:r.gtfs_stop__lon,code:String(r.gtfs_stop__code),pu:r.pickup_type,dof:r.drop_off_type,   // 1 = no boarding / no getting off here (timetable)

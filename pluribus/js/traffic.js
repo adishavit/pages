@@ -81,31 +81,6 @@ function planPace(a,withStops=false){ // timetable RUNNING pace (s/m) around a: 
   return Math.max(0.5*dt,dt-dw)/da;
 }
 const intermediateStops=()=>stops.slice(1,-1);
-// Stop times come from one reference trip (a mid-day one, line.js / tools/timetable/build.py). Trips at other hours are
-// planned longer or shorter (rush hour, night), and every ride lists its own start and end, so a trip's stop times are
-// the reference's scaled by its planned duration over the reference's. Matched by time of day: the replay runs a
-// recorded day against today's timetable.
-const TRIP_SCALE=[0.6,1.8], DAY_MS=86400000;
-function rideDuration(x){ const d=(Date.parse(x.end_time)-Date.parse(x.start_time))/1000; return d>0?d:null; }
-function rideGap(x,t){ const g=((Date.parse(x.start_time)-t)%DAY_MS+DAY_MS)%DAY_MS; return Math.min(g,DAY_MS-g); }
-function scaleOf(seconds){ const ref=refRideSeconds||(stops.length>1?stops[stops.length-1].off:null);
-  return ref>0&&seconds>0?Math.min(TRIP_SCALE[1],Math.max(TRIP_SCALE[0],seconds/ref)):1; }
-function tripScale(start){ // the trip that starts at `start` (ms)
-  if(!Number.isFinite(start)||!rides.length) return 1;
-  let best=null, gap=Infinity;
-  for(const x of rides){ const g=rideGap(x,start), d=rideDuration(x); if(d&&g<gap){gap=g;best=d;} }
-  return gap<=5*60000?scaleOf(best):1;
-}
-function planScaleAt(t){ // the trips on the road at time t: started in the last reference trip's length
-  const ref=stops.length>1?stops[stops.length-1].off:0;
-  if(!Number.isFinite(t)||!rides.length||!(ref>0)) return 1;
-  let sum=0, count=0, best=null, gap=Infinity;
-  for(const x of rides){ const d=rideDuration(x); if(!d) continue;
-    const g=((t-Date.parse(x.start_time))%DAY_MS+DAY_MS)%DAY_MS;   // how long ago (time of day) it started
-    if(g<=ref*1000){ sum+=d; count++; }
-    const near=Math.min(g,DAY_MS-g); if(near<gap){gap=near;best=d;} }
-  return count?scaleOf(sum/count):gap<=90*60000?scaleOf(best):1;
-}
 // Bus stops of ALL lines that lie on our route (from the route's cities); a bus standing at one is dwelling, not in traffic.
 let zoneStops=[], zoneAlong=[];
 async function loadStopZones(){
@@ -200,8 +175,8 @@ function buildProfile(now=Date.now()){
 }
 function profilePass(prev,input,now){
   const L=routeLen();
-  const C=ASM.C, n=Math.ceil(L/C), plan=new Float64Array(n), planned=new Float64Array(n), hourScale=planScaleAt(now);
-  for(let k=0;k<n;k++){ plan[k]=planPace((k+.5)*C)*hourScale; planned[k]=planPace((k+.5)*C,true)*hourScale; }   // this hour's timetable (planScaleAt)
+  const C=ASM.C, n=Math.ceil(L/C), plan=new Float64Array(n), planned=new Float64Array(n);
+  for(let k=0;k<n;k++){ plan[k]=planPace((k+.5)*C); planned[k]=planPace((k+.5)*C,true); }
   const split=prev?prev.pace:plan;        // how to split a pair's time over its cells
   const {pairs,veh,dwellPairs}=input;
   // 1) split each pair's time over cells, proportional to planned time
@@ -243,8 +218,8 @@ function profilePass(prev,input,now){
   // 19, 480, 484). So there the prior is the timetable times how much slower than it the buses drive right now: the
   // route's typical (median) ratio, so one jam does not slow the whole line, and nearby measured stretches (a queue
   // runs on past the last bus seen). No data at all leaves the timetable as it was.
-  const prior=priorPaces(plan,planned,pace,conf,C);
-  for(let k=0;k<n;k++) cell(k,prior[k]);
+  const prior=priorPaces(plan,planned,pace,conf,C), measured=conf.map(c=>c>=ASM.minConf);
+  for(let k=0;k<n;k++) if(!measured[k]) cell(k,prior[k]);   // measured cells keep their own reading
   // distinct buses behind each cell (within 200 m): a jam needs several, one bus is not traffic
   const nvS=Array.from({length:n},()=>new Set());
   for(const o of pairs){ const k0=Math.max(0,Math.floor(o.a0/C)-2), k1=Math.min(n-1,Math.floor(o.a1/C)+2); for(let k=k0;k<=k1;k++){nvS[k].add(o.v); mt[k]=Math.max(mt[k],o.t1);} }
@@ -355,12 +330,12 @@ function* routeLegs(from,to){
   const ahead=intermediateStops().map(s=>s.along)
     .filter(a=>a>from+30 && a<to).sort((a,b)=>a-b);
   const cell=prof?.C ?? 100;
-  const origin=prof ? 0 : from, hourScale=prof ? 1 : planScaleAt(Date.now());
+  const origin=prof ? 0 : from;
   let stop=0, at=from;
   for(let k=Math.floor((at-origin)/cell); at<to; k++){
     const end=Math.min(to,origin+(k+1)*cell);
     const profiled=prof && k>=0 && k<prof.n;
-    const pace=profiled?prof.pace[k]:planPace(at)*hourScale;
+    const pace=profiled?prof.pace[k]:planPace(at);
     const measured=!!profiled && prof.conf[k]>=ASM.minConf;
     while(stop<ahead.length && ahead[stop]<=end){
       const along=ahead[stop++];

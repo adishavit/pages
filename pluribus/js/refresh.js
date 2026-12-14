@@ -104,7 +104,7 @@ async function refresh(){
 function adoptSetup(su,ref){   // the line's timetable from a snapshot (start-up, direction switch)
   if(!su||!su.stops||su.stops.length<2||String(su.route&&su.route.line_ref)!==String(ref)) return false;
   REF=+ref; route=su.route; routeOpts=su.routeOpts&&su.routeOpts.length?su.routeOpts:routeOpts; title=su.title; TWINS=su.twins||[]; ttDate=su.ttDate;
-  stops=su.stops.map(x=>({...x})); rides=su.rides||[]; refRideSeconds=su.refRideSeconds||null; LINE_FAIL="";
+  stops=su.stops.map(x=>({...x})); rides=su.rides||[]; LINE_FAIL="";
   log(`line from the shared snapshot: ${stops.length} stops, ${rides.length} trips (timetable ${ttDate})`); return true; }
 // The snapshot carries the line's timetable: draw the line from it at once (Stride's timetable can take a minute:
 // 6-10 s per request on 2026-11-30); this page's own timetable lookup runs alongside and takes over when it answers.

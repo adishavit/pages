@@ -79,6 +79,7 @@ function loadDay(day,keep){   // only rows that pass keep(), parsed line by line
     let nTrips=0, nPred=0;
     const gateStats={stops:0, flips:0, paired:0, distanceError:0, timeError:0, gained:0, lost:0};
     const changedTrips=new Set();
+    const blueStats={moments:0,cells:0,strict:0,shown:0};   // coloured share of the route: 3-bus rule vs ETA rule
     const runLimit=fs.readFileSync(path.join(__dirname,"RUN"),"utf8").match(/^maxtrips=(\d+)$/m);
     const MAXT=Math.min(+(process.env.MAXTRIPS||1e9),runLimit?Number(runLimit[1]):Infinity), keys=[...trips.keys()].sort((a,b)=>+a.split("|")[1]-+b.split("|")[1]), every=Math.max(1,Math.ceil(keys.length/MAXT));
     const pick=new Set(keys.filter((_,i)=>i%every===0));
@@ -123,7 +124,9 @@ function loadDay(day,keep){   // only rows that pass keep(), parsed line by line
           probeRows=[]; prof=null; buildProfile(${T});
           const ownTimes=__q.map(x=>travelTime(__a0,x).t);
           probeRows=__probe; prof=null; const clock=Date.now; Date.now=()=>${T}; const plan=__q.map(x=>travelTime(__a0,x).t); Date.now=clock; prof=P;   // timetable pace at the replayed hour
-          return JSON.stringify({m,ownTimes,plan,cov,timeGate,fallback,p:prof.pace.map(x=>+x.toFixed(3)),q:prof.conf.map(c=>c>=ASM.minConf?1:0).join("")}); })()`));
+          const blue=typeof shownTraffic==='function'?[P.n,P.conf.filter((_,k)=>measuredTraffic(P,k)).length,P.conf.filter((_,k)=>shownTraffic(P,k)).length]:[P.n,P.conf.filter((_,k)=>measuredTraffic(P,k)).length,null];
+          return JSON.stringify({blue,m,ownTimes,plan,cov,timeGate,fallback,p:prof.pace.map(x=>+x.toFixed(3)),q:prof.conf.map(c=>c>=ASM.minConf?1:0).join("")}); })()`));
+        blueStats.cells+=res.blue[0]; blueStats.strict+=res.blue[1]; if(res.blue[2]!=null) blueStats.shown+=res.blue[2]; blueStats.moments++;
         snap.write(JSON.stringify({day,T,p:res.p,q:res.q})+"\n");   // the profile as it was at T (p = pace s/m per 100 m cell, q = 1 where measured): history for the forecast
         const hourIL=(new Date(T).getUTCHours()+2)%24;
         // when the bus sets off: the app's goTime rule (still within 300 m of the start: waits for its departure time,
@@ -167,6 +170,7 @@ function loadDay(day,keep){   // only rows that pass keep(), parsed line by line
       }
       process.stderr.write(`  ${day} trip ${nTrips}: ${nm} moments, ${np} predictions, ${((Date.now()-t0)/1000).toFixed(1)} s, probes/moment ~${w.__probe?w.__probe.length:0}\n`);
     }
+    console.log("BLUE_TEST",JSON.stringify({line:LINE,day,...blueStats}));
     console.log("COVERAGE_TEST",JSON.stringify({line:LINE,day,trips:nTrips,changedTrips:changedTrips.size,...gateStats}));
     process.stderr.write(`${day}: ${trips.size} trips seen, ${nTrips} scored, ${nPred} predictions\n`);
   }
