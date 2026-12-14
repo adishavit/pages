@@ -56,7 +56,7 @@ body.tload #strip.loop #stripIn svg polyline:not(.past){animation:spulse 1s ease
 @media (prefers-reduced-motion:reduce){.ssweep::before{animation:none;opacity:.5}.rglow{animation:none;stroke-dasharray:none;opacity:.2}body.tload #strip.loop #stripIn svg polyline{animation:none}}
 #strip::before{content:"";position:absolute;left:-16px;right:-16px;top:0;bottom:-22px}   /* larger touch area */
 .sl{position:absolute;top:52px;height:5px;border-radius:3px;margin-top:-2px}
-.sl.slow{height:6px;margin-top:-3px}.sl.jam{height:8px;margin-top:-4px}
+.sl.slow{height:6px;margin-top:-3px}.sl.jam{height:8px;margin-top:-4px}.sl.sp{height:3px;margin-top:-1px}
 .sl.past{background:var(--old)!important;opacity:.35!important;height:3px;margin-top:-1px}
 .sd{position:absolute;top:52px;width:10px;height:10px;margin:-5px 0 0 -5px;border-radius:50%;background:#fff;border:2px solid var(--acc);cursor:pointer;z-index:2}
 .sd::after{content:"";position:absolute;inset:-10px}
@@ -92,7 +92,7 @@ body.tload #strip.loop #stripIn svg polyline:not(.past){animation:spulse 1s ease
    to the track, bus tags outside the names with a pointer to the bus; positions are set inline */
 #strip.loop{height:calc(236px + var(--headroom))}
 .strk{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
-.strk polyline{fill:none;stroke-width:5}.strk .slow{stroke-width:6}.strk .jam{stroke-width:8}
+.strk polyline{fill:none;stroke-width:5}.strk .slow{stroke-width:6}.strk .jam{stroke-width:8}.strk .sp{stroke-width:3}
 .strk .past{stroke:var(--old);opacity:.35;stroke-width:3}
 .strk .chev{fill:none;stroke:#fff;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;opacity:.95}
 .strk .chev.past{stroke:#666;opacity:.8}.strk .chev.nodata{stroke:var(--acc);opacity:1}
