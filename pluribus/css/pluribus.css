@@ -151,7 +151,7 @@ body.tload #strip.loop #stripIn svg polyline:not(.past){animation:spulse 1s ease
 #sheet.peek #heroTop,#sheet.peek #heroNext,#sheet.peek #panes{display:none}
 /* names, bus tags etc. fade (not vanish) when switching between the minimal and the normal layout */
 .slab,.sdest,.sgap,.sbus{transition:opacity .25s var(--ease-out)}
-.sbus{transition:left 1s linear,opacity .25s var(--ease-out)}   /* the 1-s position steps chain into a steady glide (the rule above had dropped the left transition) */
+.sbus{transition:opacity .25s var(--ease-out)}   /* the 1-s position steps glide by a translate animation (tickStrip), not a transition on left: that laid the page out on every frame */
 #sheet.peek .slab,#sheet.peek .sdest,#sheet.peek .sgap,#sheet.peek .sbus.up{opacity:0!important;pointer-events:none}
 /* Peek: each live bus is a tiny side-view bus right above its own line (the bottom bar's ride inside the U), facing the way it travels, with a thin faint lilac tick to the line */
 .pkb{display:none}
