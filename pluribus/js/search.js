@@ -137,7 +137,7 @@ function lineGroupsHtml(list){
 function stopPlaceHtml(p,i){
   const ix=SEARCH_STOPS; if(!ix) return "";
   const nums=[...new Set(p.stops.flatMap(s=>s.ks.map(k=>ix.routes[k].num)))].sort(lineSort);
-  const shown=nums.slice(0,10).map(n=>`<span class="lnum">${esc(n)}</span>`).join("")+(nums.length>10?`<span class="mut"> +${nums.length-10}</span>`:"");
+  const shown=nums.slice(0,6).map(n=>`<span class="lnum">${esc(n)}</span>`).join("")+(nums.length>6?`<span class="mut"> +${nums.length-6}</span>`:"");   // one line on a 320 px phone
   return `<div class="sg"><button class="sgh" data-place="${i}" aria-expanded="false">`+
     `<span class="sgn"><bdi lang="he" dir="rtl">${esc(p.name)}</bdi>${p.city?`<span class="mut"> · <bdi lang="he">${esc(p.city)}</bdi></span>`:""}`+
     `${p.m!=null&&ME?`<span class="dist">${fmtDist(p.m)}</span>`:""}</span>`+
@@ -272,7 +272,7 @@ function tripsHtml(res,fromMe){
     (c?` · change at ${full(c.at.name)}${c.walk?` (${c.walk} min walk to ${full(c.from.name)})`:""} to ${esc(c.r.num)} at ${hm(c.dep)}`
       :` · ${Math.round((x.arr-x.dep)/60000)} min ride`)+`</span></button>`; }).join("")+
     `<div class="mut nt">Scheduled times. Open a trip for the live arrival.</div>`; }
-async function showTrips(btn){ const p=searchPlaces[+btn.dataset.go], box=btn.parentElement.querySelector(".trips"); if(!p||!box) return;
+async function showTrips(btn){ const p=searchPlaces[+btn.dataset.go], box=btn.closest(".sgl").querySelector(".trips"); if(!p||!box) return;
   const here=searchHere(), fromMe=!!ME; box.hidden=false; box.innerHTML=`<div class="mut">Finding trips…</div>`;
   try{ box.innerHTML=`<h3>Trips from ${fromMe?"your location":"the middle of the map"}</h3>`+tripsHtml(await tripsTo(p,here),fromMe); }
   catch(e){ log("trips: "+e.message); box.innerHTML=`<div class="mut">Trip search failed.</div>`; } }
@@ -316,7 +316,13 @@ async function runSearch(q){
 function openPlace(btn){ const p=searchPlaces[+btn.dataset.place], box=btn.nextElementSibling; if(!p) return;
   const open=box.hidden; box.hidden=!open; btn.setAttribute("aria-expanded",String(open));
   if(open&&!box.dataset.done){ box.dataset.done="1";
-    box.innerHTML=`<button class="chip go" type="button" data-go="${btn.dataset.place}">Trips to here</button><div class="trips" hidden></div><h3>Lines from this stop</h3>`+stopLinesHtml(p); fillNext(box); } }
+    box.innerHTML=`<div class="sgt"><h3>Lines here</h3><button class="chip go" type="button" data-go="${btn.dataset.place}">Trips to here</button></div><div class="trips" hidden></div>`+stopLinesHtml(p); fillNext(box); } }
+// the panel ends where the keyboard starts (iOS keeps the layout viewport and overlays the keyboard), so every result can scroll into view
+(function(){ const vv=window.visualViewport, pk=$("pick"); if(!vv) return;
+  const fit=()=>{ if(pk.hidden) return; const top=pk.getBoundingClientRect().top;
+    pk.style.maxHeight=Math.max(120,Math.floor(vv.offsetTop+vv.height-top-6))+"px"; };
+  vv.addEventListener("resize",fit); vv.addEventListener("scroll",fit);
+  new MutationObserver(fit).observe(pk,{attributes:true,attributeFilter:["hidden"]}); })();
 (function(){
   const inp=$("lineIn");
   inp.addEventListener("input",()=>{ clearTimeout(searchT); const v=inp.value; searchT=setTimeout(()=>runSearch(v),180); });

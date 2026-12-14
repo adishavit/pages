@@ -177,7 +177,7 @@ function stationAt(cx,cy,filter){ const r=$("stripIn").getBoundingClientRect(), 
   el.addEventListener("click",e=>{ const d=e.target.closest(".sd"); if(d&&e.detail===0) tapStation(d.dataset.code); });
   el.addEventListener("keydown",e=>{ const d=e.target.closest(".sd"); if(d&&(e.key==="Enter"||e.key===" ")){e.preventDefault();tapStation(d.dataset.code);} });
 })();
-function openPicker(on){ const el=$("pick"); el.hidden=!on; if(on){ pickOpts=null; searchReset(); renderLineOpts(); renderRecent(); } }
+function openPicker(on){ const el=$("pick"); el.hidden=!on; if(on){ pickOpts=null; searchReset(); renderLineOpts(); renderRecent(); try{ $("lineIn").focus({preventScroll:true}); }catch(_){} } }   // focus in the tap: the phone keyboard comes up at once
 $("lineChip").addEventListener("click",e=>{
   if(e.target.closest("#swap")){const pk=dirPick(); if(pk){toast("Switching direction…"); if(String(pk.route_short_name)===String(LINE)) switchDirInPlace(pk.line_ref); else switchTo(pk.line_ref,pk.route_short_name);} return;}
   openPicker($("pick").hidden);});

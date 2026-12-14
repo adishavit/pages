@@ -42,6 +42,14 @@ const tick=ms=>new Promise(r=>setTimeout(r,ms||30));
     ME={lat:31.77,lon:35.2};   // in Jerusalem
     openPicker(true);`);
   await tick(50);
+  // 0. compact for a small phone: the box is the panel's first row, closed by an ✕ beside it (no title row, no Find
+  // button), and it has the focus as the panel opens, so the keyboard comes up in the same tap
+  { const d=w.document, f=$("lineForm");
+    assert.equal(d.activeElement,$("lineIn"),"the search box has the focus");
+    assert.equal($("pick").firstElementChild,f,"the box is the first row");
+    assert.equal($("pickX").parentElement,f,"close sits beside the box");
+    assert.ok(![...f.querySelectorAll("button")].some(b=>/find/i.test(b.textContent)),"no Find button");
+    assert.ok(!d.querySelector("#pick .hd"),"no title row"); }
   // 1. suggestions while typing a number, from the line list (no Stride)
   await run(`runSearch("1")`);
   assert.deepEqual([...w.document.querySelectorAll("#sugg .sug")].map(b=>b.textContent),["10","12","18","100"],"line numbers that start with 1");
