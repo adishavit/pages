@@ -59,7 +59,7 @@ function saveProf(){   // the last congestion picture of this direction, shown a
   if(prof&&haveTraffic()) store("prof220:"+REF,JSON.stringify({t:Date.now(),L:Math.round(routeLen()),road:trafficRoadKey(),p:trafficProfileData()}));
 }
 function trafficProfileData(){
-  return prof&&{...prof,pace:[...prof.pace],conf:[...prof.conf],plan:[...prof.plan],nv:[...(prof.nv||[])],mt:[...(prof.mt||[])],freeFlow:[...(prof.freeFlow||[])],mapFlow:[...(prof.mapFlow||[])]};
+  return prof&&{...prof,pace:[...prof.pace],conf:[...prof.conf],plan:[...prof.plan],prior:[...(prof.prior||prof.plan)],nv:[...(prof.nv||[])],mt:[...(prof.mt||[])],freeFlow:[...(prof.freeFlow||[])],mapFlow:[...(prof.mapFlow||[])]};
 }
 // The browser diagnostics and sampled server shadow consume identical evidence.
 // Keep alternative matches at loops. A stale fix from a previous trip cannot
@@ -244,7 +244,7 @@ function renderTraffic(){
   const el=$("traffic"); if(!el) return;
   if(probeState==="disabled"||!probeAt){el.innerHTML="";return;}   // details in ⚙︎ Diagnostics
   const hot=trafficHotspots();
-  const cov=prof?Math.round(prof.conf.filter((_,k)=>measuredTraffic(prof,k)).length*prof.C/100)/10:0;
+  const cov=prof?Math.round(prof.conf.filter((_,k)=>shownTraffic(prof,k)).length*prof.C/100)/10:0;
   if(!hot.length){ el.innerHTML=cov?`<div class="mut" style="font-size:13px;padding:4px 2px">No sustained slowdown detected · ${cov} km with speed data out of ${(routeLen()/1000).toFixed(1)} km</div>`:""; return; }
   let h=`<div class="card"><h4>Traffic</h4>`;
   for(const r of hot){

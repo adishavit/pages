@@ -30,7 +30,7 @@ const angDiff=(a,b)=>{const d=Math.abs(a-b)%360;return d>180?360-d:d;};
 // finish. Same freshness rule as here: only cells measured within CARRY_MS.
 function restoreSavedProf(){   // the last congestion picture of this direction (saved by the last probe run), while fresh data is on its way
   try{ const c=JSON.parse(load("prof220:"+REF)||"null");
-    if(!prof&&c&&(!c.road||c.road===trafficRoadKey())&&Date.now()-c.p.tRef<CARRY_MS&&Math.abs(c.L-routeLen())<50){ prof=c.p; for(let k=0;k<prof.n;k++) if(Date.now()-prof.mt[k]>=CARRY_MS){prof.conf[k]=0;prof.pace[k]=prof.plan[k];prof.nv[k]=0;} log(`traffic: showing saved picture from ${hm(c.t)}`); return true; } }catch(_){}
+    if(!prof&&c&&(!c.road||c.road===trafficRoadKey())&&Date.now()-c.p.tRef<CARRY_MS&&Math.abs(c.L-routeLen())<50){ prof=c.p; for(let k=0;k<prof.n;k++) if(Date.now()-prof.mt[k]>=CARRY_MS){prof.conf[k]=0;prof.pace[k]=(prof.prior||prof.plan)[k];prof.nv[k]=0;} log(`traffic: showing saved picture from ${hm(c.t)}`); return true; } }catch(_){}
   return false; }
 // @end-route-model
 function staggerStrip(){   // loading: each piece of the loop track pulses a little later than the one before -> a wave along the line
@@ -78,11 +78,11 @@ function buildSections(){   // map boxes used only to FETCH positions
   if(probeAt&&probeState!=="disabled"){ if(probeRows.length){ try{ buildProfile(); }catch(e){ log("profile rebuild failed: "+e.message); } } if(!prof) restoreSavedProf(); probeAt=Math.min(probeAt,Date.now()-PROBE_MS-1); }
   else if(!prof) restoreSavedProf();
 }
-function planPace(a){ // timetable RUNNING pace (s/m) around a: the gap's planned time minus the expected stop at its end
+function planPace(a,withStops=false){ // timetable RUNNING pace (s/m) around a: the gap's planned time minus the expected stop at its end (withStops: the whole planned time)
   let i=0; while(i<stops.length-2&&stops[i+1].along<a) i++;
   const A=stops[i],B=stops[i+1]; if(!A||!B) return 1/10;
   const dt=B.off-A.off, da=B.along-A.along; if(!(dt>0&&da>0)) return 1/10;
-  const dw=(i+1<stops.length-1)?DWELL:0;
+  const dw=(!withStops&&i+1<stops.length-1)?DWELL:0;
   return Math.max(0.5*dt,dt-dw)/da;
 }
 const intermediateStops=()=>stops.slice(1,-1);
@@ -180,8 +180,8 @@ function buildProfile(now=Date.now()){
 }
 function profilePass(prev,input,now){
   const L=routeLen();
-  const C=ASM.C, n=Math.ceil(L/C), plan=new Float64Array(n);
-  for(let k=0;k<n;k++) plan[k]=planPace((k+.5)*C);
+  const C=ASM.C, n=Math.ceil(L/C), plan=new Float64Array(n), planned=new Float64Array(n);
+  for(let k=0;k<n;k++){ plan[k]=planPace((k+.5)*C); planned[k]=planPace((k+.5)*C,true); }
   const split=prev?prev.pace:plan;        // how to split a pair's time over its cells
   const {pairs,veh,dwellPairs}=input;
   // 1) split each pair's time over cells, proportional to planned time
@@ -197,29 +197,58 @@ function profilePass(prev,input,now){
   obs.sort((a,b)=>a.x-b.x);
   // 2) adaptive smoothing at the time of the newest data (no extrapolation: jams at bottlenecks stay put)
   const pace=new Float64Array(n), conf=new Float64Array(n), mt=new Float64Array(n);
+  const sums=Array.from({length:n},()=>[0,0,0,0,0]);   // Tf, Df, Tc, Dc, queue support per cell
   let lo=0;
   for(let k=0;k<n;k++){
-    const x=(k+.5)*C, sigma=Math.min(ASM.sigmaMax,Math.max(ASM.sigmaMin,ASM.sigmaSec/plan[k])), reach=4*sigma; let Tf=0,Df=0,Tc=0,Dc=0,queueSupport=0;
+    const x=(k+.5)*C, sigma=Math.min(ASM.sigmaMax,Math.max(ASM.sigmaMin,ASM.sigmaSec/plan[k])), reach=4*sigma, q=sums[k];
     // The search window can widen at a highway entrance. Reinclude those observations.
     while(lo>0&&obs[lo-1].x>=x-reach) lo--;
     while(lo<obs.length&&obs[lo].x<x-reach) lo++;
     for(let i=lo;i<obs.length&&obs[i].x<=x+reach;i++){const ob=obs[i],dx=ob.x-x,dt=(ob.t-now)/1000;
       const sx=Math.abs(dx)/sigma;
       const wf=Math.exp(-sx-Math.abs(dt-dx/ASM.cFree)/ASM.tau), wc=Math.exp(-sx-Math.abs(dt-dx/ASM.cCong)/ASM.tau);
-      if(ob.queued&&Math.abs(dx)<=200) queueSupport+=Math.max(wf,wc)*Math.min(C,ob.time/plan[k]);
-      Tf+=wf*ob.time;Df+=wf*ob.dist;Tc+=wc*ob.time;Dc+=wc*ob.dist;}
-    const P=ASM.prior, pf=(Tf+P*plan[k])/(Df+P), pc=(Tc+P*plan[k])/(Dc+P);   // timetable as a weak prior
+      if(ob.queued&&Math.abs(dx)<=200) q[4]+=Math.max(wf,wc)*Math.min(C,ob.time/plan[k]);
+      q[0]+=wf*ob.time;q[1]+=wf*ob.dist;q[2]+=wc*ob.time;q[3]+=wc*ob.dist;}
+  }
+  const P=ASM.prior;
+  const cell=(k,prior)=>{ const [Tf,Df,Tc,Dc,queueSupport]=sums[k];
+    const pf=(Tf+P*prior)/(Df+P), pc=(Tc+P*prior)/(Dc+P);   // the prior counts as P metres driven at its pace
     const vStar=Math.min(1/pf,1/pc), vPlan=1/plan[k];
     const w=0.5*(1+Math.tanh((0.6*vPlan-vStar)/(0.2*vPlan)));             // congested where speed < ~60% of planned
     pace[k]=Math.min(2,Math.max(1/35,w*pc+(1-w)*pf));
     const support=Math.max(Df,Dc)+queueSupport;
-    conf[k]=support/(support+P);
-  }
+    conf[k]=support/(support+P); };
+  for(let k=0;k<n;k++) cell(k,plan[k]);
+  // Where no bus was measured, the timetable alone is too fast (replay 22-26 Nov 2026: 15-24 min early 45-60 min ahead on
+  // 19, 480, 484). So there the prior is the timetable times how much slower than it the buses drive right now: the
+  // route's typical (median) ratio, so one jam does not slow the whole line, and nearby measured stretches (a queue
+  // runs on past the last bus seen). No data at all leaves the timetable as it was.
+  const prior=priorPaces(plan,planned,pace,conf,C), first=Float64Array.from(conf);
+  for(let k=0;k<n;k++) cell(k,plan[k]+(prior[k]-plan[k])*(1-first[k]));   // the better a cell is measured, the less the correction
   // distinct buses behind each cell (within 200 m): a jam needs several, one bus is not traffic
   const nvS=Array.from({length:n},()=>new Set());
   for(const o of pairs){ const k0=Math.max(0,Math.floor(o.a0/C)-2), k1=Math.min(n-1,Math.floor(o.a1/C)+2); for(let k=k0;k<=k1;k++){nvS[k].add(o.v); mt[k]=Math.max(mt[k],o.t1);} }
   const nv=Int16Array.from(nvS,x=>x.size);
-  return {C,n,pace,conf,plan,nv,mt,tRef,obs:pairs.length,veh,dwellPairs};
+  return {C,n,pace,conf,plan,prior,nv,mt,tRef,obs:pairs.length,veh,dwellPairs};
+}
+const PRIOR_REACH=800, PRIOR_LOCAL=300, PRIOR_ROUTE=1000, PRIOR_RATIO=[0.7,2];
+// ratio = measured pace / the timetable's whole pace there (a measured pace includes the stops: DWELL_MEASURED);
+// the prior adds the extra time to the running pace, and routeLegs still adds DWELL at each station.
+function priorPaces(plan,planned,pace,conf,C){
+  const n=plan.length, ev=[];
+  for(let k=0;k<n;k++){ if(!(conf[k]>=ASM.minConf)||!(planned[k]>0)) continue;
+    ev.push({k,w:Math.min(1000,conf[k]/(1-conf[k])*ASM.prior),   // metres of evidence behind the cell
+      r:Math.log(Math.min(PRIOR_RATIO[1],Math.max(PRIOR_RATIO[0],pace[k]/planned[k])))}); }
+  // the median over measured road (each 100 m cell once, however much data: a jam's cells carry the most data)
+  const by=ev.map(e=>e.r).sort((a,b)=>a-b), metres=by.length*C;
+  const route=by.length?by[by.length>>1]*metres/(metres+PRIOR_ROUTE):0;   // little measured road: closer to the timetable
+  const out=new Float64Array(n);
+  let lo=0;
+  for(let k=0;k<n;k++){ let num=PRIOR_LOCAL*route, den=PRIOR_LOCAL;
+    while(lo<ev.length&&(k-ev[lo].k)*C>4*PRIOR_REACH) lo++;
+    for(let i=lo;i<ev.length&&(ev[i].k-k)*C<=4*PRIOR_REACH;i++){ const g=ev[i].w*Math.exp(-Math.abs(ev[i].k-k)*C/PRIOR_REACH); num+=g*ev[i].r; den+=g; }
+    out[k]=Math.max(0.5*plan[k],plan[k]+(Math.exp(num/den)-1)*planned[k]); }
+  return out;
 }
 const haveTraffic=()=>!!prof&&prof.conf.some(c=>c>=ASM.minConf);
 const MIN_JAM_BUSES=3;
@@ -283,8 +312,15 @@ function mapReferencePaces(n,cell){
 function trafficReferencePace(p,k){
   return p.freeFlow?.[k]||p.mapFlow?.[k]||Math.max(FASTEST_BUS_PACE,p.plan?.[k]);
 }
-function cellLevel(k){ // 0 green, 1 orange, 2 red, null = not enough data
-  if(!measuredTraffic(prof,k)) return null;
+// Shown: any cell whose pace the ETA counts as measured (conf), so the map and the arrival times agree. Cells seen by
+// fewer than MIN_JAM_BUSES buses are drawn paler (cellSparse): one or two buses are a hint, not a confirmed jam, so
+// they stay out of the delay badges, hotspots and the learned free flow (strict).
+function shownTraffic(p,k){
+  return !!p&&p.conf[k]>=ASM.minConf&&p.pace[k]>0&&Number.isFinite(p.pace[k]);
+}
+const cellSparse=k=>!!prof?.nv&&prof.nv[k]<MIN_JAM_BUSES;
+function cellLevel(k,strict=false){ // 0 green, 1 orange, 2 red, null = not enough data
+  if(!(strict?measuredTraffic(prof,k):shownTraffic(prof,k))) return null;
   const reference=trafficReferencePace(prof,k);
   if(!Number.isFinite(reference)) return null;
   const r=reference/prof.pace[k];
@@ -351,19 +387,19 @@ function projectedAlong(along,speed,seconds){
   return haveTraffic()?advance(along,seconds):Math.min(routeLen(),along+(speed ?? 0)*seconds);
 }
 // @end-route-model
-function trafficRuns(){ // contiguous stretches with the same level
+function trafficRuns(strict=false){ // contiguous stretches with the same level (and, as drawn, the same paleness)
   const runs=[]; if(!prof) return runs; let cur=null;
-  for(let k=0;k<prof.n;k++){const lv=cellLevel(k);
-    if(cur&&cur.lv===lv) cur.k1=k; else { if(cur&&cur.lv!=null) runs.push(cur); cur={lv,k0:k,k1:k}; } }
+  for(let k=0;k<prof.n;k++){const lv=cellLevel(k,strict), sparse=lv!=null&&!strict&&cellSparse(k);
+    if(cur&&cur.lv===lv&&cur.sparse===sparse) cur.k1=k; else { if(cur&&cur.lv!=null) runs.push(cur); cur={lv,sparse,k0:k,k1:k}; } }
   if(cur&&cur.lv!=null) runs.push(cur);
   for(const r of runs){ r.a0=r.k0*prof.C; r.a1=Math.min(routeLen(),(r.k1+1)*prof.C); }
   return runs;
 }
-function trafficDelay(from,to,slowOnly=true){
+function trafficDelay(from,to,slowOnly=true,strict=true){
   const delay={seconds:0,current:0,reference:0,distance:0,learned:0,mapped:0};
   if(!prof) return delay;
   for(let k=Math.max(0,Math.floor(from/prof.C));k<prof.n&&k*prof.C<to;k++){
-    const level=cellLevel(k);
+    const level=cellLevel(k,strict);
     if(level==null||(slowOnly&&level===0)) continue;
     const length=Math.min(to,routeLen(),(k+1)*prof.C)-Math.max(from,k*prof.C);
     if(length<=0) continue;
@@ -376,7 +412,7 @@ function trafficDelay(from,to,slowOnly=true){
   delay.seconds=Math.max(0,delay.current-delay.reference);
   return delay;
 }
-function trafficHotspots(runs=trafficRuns()){
+function trafficHotspots(runs=trafficRuns(true)){
   const spots=[];
   for(const r of runs){
     if(!r.lv) continue;
