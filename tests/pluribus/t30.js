@@ -27,7 +27,7 @@ setTimeout(()=>{
   console.log("strip pulse:",d.getElementById("strip").classList.contains("pick"));
   console.log("btnDir gone:",!d.getElementById("btnDir"));
   d.getElementById("lineChip").click();
-  console.log("opts text:",[...d.querySelectorAll("#lineOpts .opt")].map(o=>o.textContent.replace(/\s+/g," ").trim()));console.log("picker open:",!d.getElementById("pick").hidden,"| opts:",d.querySelectorAll("#lineOpts .opt").length,"| recent shown:",d.getElementById("recentWrap").style.display!=="none");
+  console.log("opts text:",[...d.querySelectorAll("#lineOpts .dopt")].map(o=>o.textContent.replace(/\s+/g," ").trim()));console.log("picker open:",!d.getElementById("pick").hidden,"| opts:",d.querySelectorAll("#lineOpts .dopt").length,"| recent shown:",d.getElementById("recentWrap").style.display!=="none");
   d.getElementById("pickX").click(); console.log("picker closed:",d.getElementById("pick").hidden);
   console.log("recent stored:",w.localStorage.getItem("recentLines"));
   require("./finish")(w.eval("LOG").filter(l=>/JS error|Unhandled/.test(l)).slice(0,5));},2500);

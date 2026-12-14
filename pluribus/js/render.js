@@ -257,10 +257,8 @@ function renderRecent(){
   $("recent").innerHTML=l.map(r=>`<button class="opt" data-ref="${esc(r.ref)}" data-line="${esc(r.line)}"><b>${esc(r.line)}</b> ${routeHtml(r.from,r.to)}</button>`).join("");
 }
 let pickOpts=null, BOARD_ALL=false;
-function renderLineOpts(){
-  const el=$("lineOpts"), list=pickOpts||routeOpts; if(!list.length){el.innerHTML="";return;}
-  el.innerHTML=list.map(r=>{const p=prettyRoute(r);return `<button class="opt${r.line_ref===REF?" cur":""}" data-ref="${esc(r.line_ref)}" data-line="${esc(r.route_short_name)}">
-    <b>${esc(r.route_short_name)}</b> ${p.loop?`<bdi dir="rtl" lang="he" class="rt">↺ ${esc(p.from)}</bdi>`:routeHtml(p.from,p.to)}${p.city?` <bdi class="mut" lang="he">· ${esc(p.city)}</bdi>`:""}${r.line_ref===REF?' <span class="badge b-live">current</span>':""}<br><span class="mut" style="font-size:12px">${esc(r.agency_name)} · dir ${esc(r.route_direction)}${r.route_alternative&&r.route_alternative!=="0"?" alt "+esc(r.route_alternative):""}</span></button>`;}).join("");
+function renderLineOpts(){   // the picker's line results (js/search.js): one block per line, its directions inside
+  const el=$("lineOpts"), list=pickOpts||routeOpts; el.innerHTML=list.length?lineGroupsHtml(list):"";
   renderTitle();
 }
 let lastModel=[];

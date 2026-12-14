@@ -1,0 +1,92 @@
+// v282: one search box for lines and stops (js/search.js).
+// Lines: instant suggestions and "no such line" from tt/lines.json; one block per line (operator + number) with a
+// button per direction and other versions folded away; the line closest to the user first.
+// Stops: tt/stops.json by name (no quote marks, final letters, abbreviations, a typo), city, or the sign's code; the two
+// sides of a street as one place; opening it lists the lines that board there with the next departures; a tap opens
+// that line with that stop as the boarding stop.
+const assert=require("node:assert/strict"),{JSDOM}=require("jsdom");
+let html=require("../../tools/pluribus-page.js")();
+html=html.slice(0,html.indexOf("// ---------- start ----------"))+"</script>";
+const dom=new JSDOM(html,{url:"https://example.org/?line=484&ref=19094",runScripts:"dangerously",pretendToBeVisual:true,
+  beforeParse(w){ try{w.localStorage.setItem("mapstyle3","osmL");}catch(_){} }});
+const w=dom.window, run=c=>w.eval(c), $=id=>w.document.getElementById(id);
+const tick=ms=>new Promise(r=>setTimeout(r,ms||30));
+(async()=>{ try{
+  run(`
+    window.d0=todayIL();
+    const R=(ref,mkt,dir,alt,agency,ln,stops,n)=>({route:{line_ref:ref,route_short_name:"1",route_long_name:ln,route_mkt:mkt,route_direction:dir,route_alternative:alt,agency_name:agency},
+      stops:stops.map((s,i)=>[i+1,s[0],s[1],s[2],s[3],s[4],i*120,0,0]),tables:[Array.from({length:n},(_,k)=>[6*3600+k*1800,1800,1000+k])],days:{[d0]:0}});
+    const jlm=[["100","הדסה עין כרם","ירושלים",31.765,35.15],["101","נווה יעקב","ירושלים",31.84,35.24]];
+    const hfa=[["200","חוף הכרמל","חיפה",32.79,34.96],["201","טכניון","חיפה",32.776,35.02]];
+    window.FILES={
+      "lines.json":{lines:["1","10","12","18","100","480"]},
+      "l/1.json":{line:"1",first:d0,last:d0,routes:[
+        R(2001,"20001","1","#","אגד","חוף הכרמל-חיפה<->טכניון-חיפה-1#",hfa,30),
+        R(2002,"20001","2","#","אגד","טכניון-חיפה<->חוף הכרמל-חיפה-2#",[...hfa].reverse(),30),
+        R(1001,"10001","1","0","כפיר","הדסה עין כרם-ירושלים<->נווה יעקב-ירושלים-1",jlm,40),
+        R(1002,"10001","2","0","כפיר","נווה יעקב-ירושלים<->הדסה עין כרם-ירושלים-2",[...jlm].reverse(),40),
+        R(1003,"10001","1","4","כפיר","גבעת המבתר-ירושלים<->נווה יעקב-ירושלים-1",jlm,3)]},
+      "l/480.json":{line:"480",first:d0,last:d0,routes:[R(4801,"30480","1","#","אגד","תחנה-ירושלים<->מרכז-תל אביב יפו-1#",[["21472","קניון עזריאלי/דרך מנחם בגין","תל אביב יפו",32.0746,34.7906],["300","ת. מרכזית ירושלים","ירושלים",31.789,35.203]],50)]},
+      "stops.json":{first:d0,agencies:["אגד","כפיר"],cities:["תל אביב יפו","ירושלים"],
+        routes:[[4801,"480",0,"ת. מרכזית ירושלים","ירושלים",0],[4802,"480",0,"מרכז","תל אביב יפו",0],[1001,"1",1,"נווה יעקב","ירושלים",0],[5001,"18",0,"רידינג","תל אביב יפו",0]],
+        stops:[["21472","קניון עזריאלי/דרך מנחם בגין",0,3207460,3479060,[0,3]],["21480","קניון עזריאלי/דרך מנחם בגין",0,3207480,3479080,[1]],
+               ["20001","ת. רכבת תל אביב- סבידור/רציפים A",0,3208316,3479609,[3]],["100","הדסה עין כרם",1,3176500,3515000,[2]],
+               ["22222","עזריאלי מודיעין",1,3190000,3501000,[]]]}};
+    window.asked=[]; window.switched=null;
+    window.fetch=async url=>{ const k=String(url).replace(TT_BASE,""); asked.push(k); const v=FILES[k]; return {ok:!!v,status:v?200:404,json:async()=>JSON.parse(JSON.stringify(v))}; };
+    getPages=async(label,url)=>{ const t=await fromTimetable(url); if(t) return t; asked.push("stride:"+label); return []; };
+    switchTo=(ref,line,stop)=>{ switched={ref:String(ref),line,stop}; };
+    ME={lat:31.77,lon:35.2};   // in Jerusalem
+    openPicker(true);`);
+  await tick(50);
+  // 1. suggestions while typing a number, from the line list (no Stride)
+  await run(`runSearch("1")`);
+  assert.deepEqual([...w.document.querySelectorAll("#sugg .sug")].map(b=>b.textContent),["10","12","18","100"],"line numbers that start with 1");
+  assert.ok(!run("asked").some(a=>a.startsWith("stride")),"no Stride call: "+run("JSON.stringify(asked)"));
+  // 2. one block per line, Jerusalem's first (the user is there), two directions, the short version folded away
+  const blocks=[...w.document.querySelectorAll("#lineOpts .lg")];
+  assert.equal(blocks.length,2,"two lines numbered 1");
+  assert.match(blocks[0].textContent,/כפיר/,"the closest line first: "+blocks[0].textContent);
+  assert.match(blocks[0].querySelector(".dist").textContent,/km|m$/,"distance shown when location is on");
+  const top=[...blocks[0].children].filter(e=>e.matches(".dopt"));
+  assert.equal(top.length,2,"a button per direction");
+  assert.match(top[0].textContent,/40 trips today/,"main version = most trips");
+  assert.match(blocks[0].querySelector("details.more summary").textContent,/1 other version/);
+  assert.ok(!/dir \d|alt/.test(w.document.getElementById("lineOpts").textContent),"no dir/alt codes");
+  top[1].click(); assert.equal(run("JSON.stringify(switched)"),JSON.stringify({ref:"1002",line:"1"}),"tap opens that direction");
+  // 3. an unknown number: answered at once
+  run("asked.length=0"); await run(`runSearch("9999")`);
+  assert.equal($("searchMsg").textContent,"No line 9999 in the timetable");
+  assert.ok(!run("asked").some(a=>a.startsWith("stride")),"no Stride wait");
+  // 4. stop by name: both sides of the street as one place; the closest-matching words first
+  await run(`runSearch("עזריאלי")`);
+  let places=[...w.document.querySelectorAll("#stopOpts .sg")];
+  assert.equal(places.length,2,"Azrieli mall (both sides) and the Modiin stop");
+  assert.match(places[0].textContent,/קניון עזריאלי/);
+  assert.match(places[0].textContent,/21472, 21480/,"both codes in one place");
+  assert.deepEqual([...places[0].querySelectorAll(".lnum")].map(x=>x.textContent),["18","480"],"its line numbers");
+  // 5. typo, final letters, missing quote marks, the abbreviation ת.
+  for(const q of ["עזראלי","קניון עזריאלים","תחנת רכבת סבידור","סבידור תל אביב"]){
+    await run(`runSearch(${JSON.stringify(q)})`);
+    assert.ok(w.document.querySelectorAll("#stopOpts .sg").length>0,"found for "+q);
+  }
+  await run(`runSearch("תחנת רכבת סבידור")`);
+  assert.match($("stopOpts").textContent,/סבידור/);
+  await run(`runSearch("קניון זזזזזז")`);
+  assert.equal(w.document.querySelectorAll("#stopOpts .sg").length,0,"every word must match");
+  assert.match($("searchMsg").textContent,/Nothing found/);
+  // 6. the sign's code: the stop opens with its lines; the next departures fill in; a tap boards there
+  await run(`runSearch("21472")`);
+  const box=w.document.querySelector("#stopOpts .sgl");
+  assert.equal(box.hidden,false,"a single code match opens at once");
+  const rows=[...box.querySelectorAll(".dopt")];
+  assert.deepEqual(rows.map(r=>r.dataset.line),["18","480"],"lines by number");
+  assert.match(rows[1].textContent,/ירושלים/,"where it goes");
+  await tick(80);
+  assert.match(rows[1].querySelector(".nx").textContent,/·/,"next departures or 'no more today': "+rows[1].textContent);
+  rows[1].click(); assert.equal(run("JSON.stringify(switched)"),JSON.stringify({ref:"4801",line:"480",stop:"21472"}),"opens line 480 boarding at 21472");
+  // 7. empty box: back to this line's directions and the recent lines
+  await run(`runSearch("")`);
+  assert.equal($("stopOpts").innerHTML,""); assert.equal($("sugg").innerHTML,"");
+  console.log("Harness passed");
+}catch(e){ console.error(e); process.exitCode=1; } finally { w.close(); } })();

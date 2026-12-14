@@ -1,5 +1,5 @@
 "use strict";
-window.__appStarted=window.__appParts===10;   // the boot guard in index.html: every app file before this one started
+window.__appStarted=window.__appParts===11;   // the boot guard in index.html: every app file before this one started
 // ---------- start ----------
 setSheet(0);   // start minimal: most of the screen for the map
 // the normal (Glance) height is measured from the content, which isn't there yet at start: re-fit as it arrives,

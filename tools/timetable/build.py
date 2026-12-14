@@ -90,10 +90,65 @@ def main(src, out, first=None):
         safe = "".join(c if c.isalnum() else "_" for c in name)
         with open(os.path.join(out, "l", safe + ".json"), "w", encoding="utf-8") as f:
             json.dump({"line": name, "first": days[0].isoformat(), "last": days[-1].isoformat(), "routes": rs}, f, ensure_ascii=False, separators=(",", ":"))
+    # Search: every line number (instant suggestions, and "no such line" without asking Stride), and every stop with
+    # the routes that pick up there (stop search: name, city or the code on the stop's sign -> its lines).
+    names = sorted((n for n in lines if n.strip()), key=lambda n: (len(n), n))
+    with open(os.path.join(out, "lines.json"), "w", encoding="utf-8") as f:
+        json.dump({"first": days[0].isoformat(), "lines": names}, f, ensure_ascii=False, separators=(",", ":"))
+    write_stops(out, days, routes, by_route, ref, stops_of, stop, english_names(z))
     with open(os.path.join(out, "meta.json"), "w") as f:
         json.dump({"built": dt.datetime.now(il).isoformat(timespec="seconds"), "first": days[0].isoformat(), "last": days[-1].isoformat(),
                    "lines": len(lines), "routes": sum(map(len, lines.values()))}, f)
     print(f"{len(lines)} line numbers, {sum(map(len, lines.values()))} routes, {len(trip)} trips in {DAYS} days")
+
+def english_names(z):
+    """Hebrew text -> English, from translations.txt if the feed has one: the GTFS form (table_name, field_name,
+    language, translation, field_value) or the older Google form (trans_id = the Hebrew text, lang, translation)."""
+    en = {}
+    if "translations.txt" not in z.namelist(): return en
+    try:
+        for r in rows(z, "translations.txt"):
+            lang = (r.get("language") or r.get("lang") or "").lower()
+            if lang != "en": continue
+            if r.get("table_name") not in (None, "", "stops") or r.get("field_name") not in (None, "", "stop_name"): continue
+            he = r.get("field_value") or r.get("trans_id") or ""
+            if he and r.get("translation"): en[he] = r["translation"].strip()
+    except Exception as e:
+        print("translations.txt not read:", e)
+    return en
+
+def write_stops(out, days, routes, by_route, ref, stops_of, stop, en={}):
+    """tt/stops.json: {"routes": [[line_ref, number, agency#, last stop name, last stop city, loop]],
+    "agencies": [...], "cities": [...], "stops": [[code, name, city#, lat*1e5, lon*1e5, [route#...]]]}.
+    A route is listed at every stop it serves: as its index where passengers board, as -(index+1) where they only get
+    off (its last stop, or where the timetable says no boarding: pickup_type 1). Coordinates as integers (1e-5 degree,
+    about 1 m) to keep the file small."""
+    agencies, cities, rt, at = [], [], [], collections.defaultdict(list)
+    def idx(lst, v):
+        if v not in lst: lst.append(v)
+        return lst.index(v)
+    for rid in sorted(by_route, key=lambda r: routes[r]["line_ref"]):
+        rows_ = sorted(stops_of[ref[rid]])
+        if len(rows_) < 2: continue
+        r = routes[rid]; a, b = stop[rows_[0][1]], stop[rows_[-1][1]]
+        loop = abs(a[3] - b[3]) < 0.003 and abs(a[4] - b[4]) < 0.003   # ends where it starts (about 300 m)
+        k = len(rt); rt.append([r["line_ref"], r["route_short_name"], idx(agencies, r["agency_name"]), b[1], b[2], 1 if loop else 0])
+        for i, (seq, sid, _, pu, do) in enumerate(rows_):
+            board = i < len(rows_) - 1 and pu != 1
+            if not board and (do == 1 or i == 0): continue          # neither boards nor gets off here
+            v = k if board else -(k + 1)
+            if k not in at[sid] and -(k + 1) not in at[sid]: at[sid].append(v)
+            elif board and -(k + 1) in at[sid]: at[sid][at[sid].index(-(k + 1))] = k   # a loop: boards here too
+    out_stops = []
+    for sid, ks in at.items():
+        code, name, city, lat, lon = stop[sid]
+        row = [code, name, idx(cities, city), round(lat * 1e5), round(lon * 1e5), ks]
+        if en.get(name): row.append(en[name])                        # English name, where the Ministry gives one
+        out_stops.append(row)
+    out_stops.sort(key=lambda s: (s[0].zfill(6)))
+    with open(os.path.join(out, "stops.json"), "w", encoding="utf-8") as f:
+        json.dump({"first": days[0].isoformat(), "agencies": agencies, "cities": cities, "routes": rt, "stops": out_stops},
+                  f, ensure_ascii=False, separators=(",", ":"))
 
 if __name__ == "__main__":
     main(*sys.argv[1:])

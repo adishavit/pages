@@ -1,0 +1,201 @@
+"use strict";
+window.__appParts=(window.__appParts||0)+1;
+// ---------- search: lines and stops, in one box ----------
+// Lines: the line numbers come from tt/lines.json (instant suggestions; "no such line" without asking Stride); a line's
+// routes come from its timetable file (or Stride), shown one block per line with its directions, the closest first.
+// Stops: tt/stops.json (every stop with the routes that pick up there), searched by name, city or the code on the
+// stop's sign; Hebrew without quote marks or final letters, abbreviations (ת. = תחנה), and one or two typos.
+// Both files are made daily by tools/timetable/build.py. Without them the box falls back to the old line lookup.
+
+// --- where "near" is: the user's location if on, else the middle of the map
+function searchHere(){ if(typeof ME!=="undefined"&&ME) return [ME.lat,ME.lon];
+  if(HAVE_MAP){ try{ const c=map.getCenter(); return [c.lat,c.lng]; }catch(_){} } return null; }
+const fmtDist=m=>m<950?`${Math.max(50,Math.round(m/50)*50)} m`:m<20000?`${(m/1000).toFixed(1)} km`:`${Math.round(m/1000)} km`;
+const lineSort=(a,b)=>(parseInt(a,10)||1e9)-(parseInt(b,10)||1e9)||String(a).localeCompare(String(b));
+
+// --- the published search files: fetched once, kept by the browser's HTTP cache (not "no-store" like getJSON)
+async function fetchFile(label,url,ms){
+  const c=new AbortController(), t=setTimeout(()=>c.abort(),ms), t0=performance.now();
+  try{ const r=await fetch(url,{signal:c.signal}); log(`<- ${label} HTTP ${r.status} ${Math.round(performance.now()-t0)}ms`);
+    if(!r.ok) throw new Error("HTTP "+r.status); return await r.json(); }
+  finally{ clearTimeout(t); } }
+const SEARCH_FILES={};
+function searchFile(name,prep,ms){   // a failure is not kept: the next search asks again
+  if(!SEARCH_FILES[name]) SEARCH_FILES[name]=fetchFile(name,TT_BASE+name,ms).then(prep).catch(e=>{ log(`search file ${name}: ${e.message}`); delete SEARCH_FILES[name]; return null; });
+  return SEARCH_FILES[name]; }
+const lineList=()=>searchFile("lines.json",j=>Array.isArray(j&&j.lines)?{all:j.lines.map(String),set:new Set(j.lines.map(String))}:null,8000);
+const stopIndex=()=>searchFile("stops.json",prepStops,30000);
+
+// --- text: lower case, no niqqud, quote marks, punctuation or final letters; abbreviations spelled out as extra words
+const FINALS={"ך":"כ","ם":"מ","ן":"נ","ף":"פ","ץ":"צ"};
+function normText(s){ return String(s||"").toLowerCase().normalize("NFKD").replace(/[̀-֑ͯ-ׇ]/g,"")
+  .replace(/[ךםןףץ]/g,c=>FINALS[c]).replace(/["'`׳״]/g,"").replace(/[^\p{L}\p{N}]+/gu," ").trim(); }
+const ABBR={"ת":["תחנה","תחנת"],"תח":["תחנה","תחנת"],"רקל":["רכבת","קלה"],"ביהס":["בית","ספר"],"ביח":["בית","חולים"],"ביהח":["בית","חולים"],
+  "שד":["שדרות"],"רח":["רחוב"],"צ":["צומת"],"מ":["מסוף","מרכז"],"תמ":["תחנה","מרכזית"],"אוני":["אוניברסיטה"],"קנ":["קניון"],"ככר":["כיכר"],"כיכר":["ככר"]};
+function searchTokens(s){ const t=normText(s).split(" ").filter(Boolean), out=[...t]; for(const w of t) if(ABBR[w]) out.push(...ABBR[w]); return out; }
+// edit distance between q and the start of t (q is what was typed so far), at most `max`; Infinity if more
+function prefixEdits(q,t,max){
+  const n=q.length, m=Math.min(t.length,n+max); let prev=Array.from({length:m+1},(_,j)=>j);
+  for(let i=1;i<=n;i++){ const cur=[i]; let lo=i;
+    for(let j=1;j<=m;j++){ const v=Math.min(prev[j]+1,cur[j-1]+1,prev[j-1]+(q[i-1]===t[j-1]?0:1)); cur.push(v); if(v<lo) lo=v; }
+    if(lo>max) return Infinity; prev=cur; }
+  let best=Infinity; for(let j=Math.max(0,n-max);j<=m;j++) best=Math.min(best,prev[j]); return best; }
+// how well one typed word matches a list of words: 4 whole word, 3 start of a word, 2 inside one, 1 with a typo, 0 not at all
+function wordScore(q,toks){ let best=0;
+  for(const t of toks){ if(t===q) return 4; if(t.startsWith(q)) best=3; else if(best<2&&q.length>=3&&t.includes(q)) best=2; }
+  if(best||q.length<4) return best;
+  const max=q.length>=7?2:1; for(const t of toks) if(Math.abs(t.length-q.length)<=max+8&&prefixEdits(q,t,max)<=max) return 1;
+  return 0; }
+
+// --- the stop index
+function prepStops(j){
+  if(!j||!Array.isArray(j.stops)||!Array.isArray(j.routes)) return null;
+  const cities=j.cities||[], ctoks=cities.map(c=>searchTokens(c));
+  const routes=j.routes.map(([ref,num,ag,toName,toCity,loop])=>({ref:String(ref),num:String(num),agency:(j.agencies||[])[ag]||"",toName,toCity,loop:!!loop}));
+  const stops=j.stops.map(([code,name,ci,la,lo,all,en])=>({code:String(code),name,en:en||"",city:cities[ci]||"",lat:la/1e5,lon:lo/1e5,
+    ks:all.filter(k=>k>=0),ka:all.filter(k=>k<0).map(k=>-k-1),   // routes that board here; that only get off here
+    toks:searchTokens(name+" "+(en||"")),ctoks:ctoks[ci]||[],key:normText(name)}));
+  log(`stop index: ${stops.length} stops, ${routes.length} routes`);
+  return {routes,stops,byCode:new Map(stops.map(s=>[s.code,s]))}; }
+// Stops matching the query, best first, the two sides of a street (same name and city, within 400 m) as one place.
+function findStops(ix,q,here,limit=12){
+  const qn=normText(q); if(!qn) return [];
+  const hits=[];
+  if(/^\d+$/.test(qn)){   // digits: the code on the stop's sign
+    const s=ix.byCode.get(qn.replace(/^0+(?=\d)/,"")); if(s) hits.push({s,score:100});
+  }else{
+    const qt=qn.split(" ").filter(Boolean);
+    for(const s of ix.stops){ let sc=0;
+      for(const w of qt){ const v=Math.max(wordScore(w,s.toks),.8*wordScore(w,s.ctoks)); if(!v){ sc=-1; break; } sc+=v; }
+      if(sc<0) continue;
+      sc+=.5*Math.log2(1+s.ks.length+s.ka.length);           // busier stops first among equal matches
+      if(here) sc-=Math.min(100,dist(here[0],here[1],s.lat,s.lon)/1000)/100;   // closer first, but the words matter most: a stop is often where you are going (at most 1 point)
+      hits.push({s,score:sc}); }
+    hits.sort((a,b)=>b.score-a.score);
+  }
+  const places=[];
+  for(const h of hits){ if(places.length>=limit) break;
+    const p=places.find(p=>p.key===h.s.key&&p.city===h.s.city&&p.stops.some(o=>dist(o.lat,o.lon,h.s.lat,h.s.lon)<400));
+    if(p) p.stops.push(h.s); else places.push({key:h.s.key,name:h.s.name,en:h.s.en,city:h.s.city,stops:[h.s],score:h.score}); }
+  for(const p of places) p.m=here?Math.min(...p.stops.map(s=>dist(here[0],here[1],s.lat,s.lon))):null;
+  return places; }
+
+// --- line results: one block per line (operator + number), its directions inside, the closest line first
+function routeTrips(r){   // trips today from the timetable file; null if not known
+  const t=typeof ttRoutes!=="undefined"&&ttRoutes.get(String(r.line_ref)); if(!t) return null;
+  const k=t.days[r.date||todayIL()]; return k==null?0:(t.tables[k]||[]).length; }
+function routeDist(r,here){ const t=here&&typeof ttRoutes!=="undefined"&&ttRoutes.get(String(r.line_ref)); if(!t) return null;
+  let m=Infinity; for(const s of t.stops) m=Math.min(m,dist(here[0],here[1],s[4],s[5])); return Number.isFinite(m)?m:null; }
+function groupLines(list,here){
+  const groups=new Map();
+  for(const r of list){ const k=`${r.route_short_name}|${r.route_mkt||""}|${r.agency_name||""}`;
+    if(!groups.has(k)) groups.set(k,{num:r.route_short_name,agency:r.agency_name||"",routes:[]}); groups.get(k).routes.push(r); }
+  const out=[...groups.values()];
+  for(const g of out){
+    g.m=null; for(const r of g.routes){ const m=routeDist(r,here); if(m!=null&&(g.m==null||m<g.m)) g.m=m; }
+    g.cur=g.routes.some(r=>String(r.line_ref)===String(REF));
+    // per direction: the variant with the most trips today first (main), the others behind "more"
+    const dirs=new Map();
+    for(const r of g.routes){ const d=String(r.route_direction||""); if(!dirs.has(d)) dirs.set(d,[]); dirs.get(d).push(r); }
+    const main=a=>({"0":0,"#":0,"":0})[String(a.route_alternative||"")]===0?1:0;
+    g.dirs=[...dirs.entries()].sort((a,b)=>a[0].localeCompare(b[0])).map(([,rs])=>rs.sort((a,b)=>(routeTrips(b)||0)-(routeTrips(a)||0)||main(b)-main(a)));
+    const p=prettyRoute(g.dirs[0][0]); g.city=p.city||""; g.ends=p.city?"":[p.from,p.to].filter(Boolean).join(" – ");
+  }
+  return out.sort((a,b)=>(a.m==null)-(b.m==null)||(a.m||0)-(b.m||0)||b.cur-a.cur); }
+function dirButton(r,more){ const p=prettyRoute(r), n=routeTrips(r), cur=String(r.line_ref)===String(REF);
+  const nstops=more&&typeof ttRoutes!=="undefined"&&ttRoutes.get(String(r.line_ref));
+  const note=[n===0?"no trips today":n!=null?`${n} trip${n===1?"":"s"} today`:"", nstops?`${nstops.stops.length} stops`:""].filter(Boolean).join(" · ");
+  return `<button class="dopt${cur?" cur":""}${n===0?" none":""}" data-ref="${esc(r.line_ref)}" data-line="${esc(r.route_short_name)}">`+
+    (p.loop?`<bdi dir="rtl" lang="he" class="rt">↺ ${esc(p.from)}</bdi>`:routeHtml(p.from,p.to))+
+    (cur?' <span class="badge b-live">current</span>':"")+(note?` <span class="mut nt">${esc(note)}</span>`:"")+`</button>`; }
+function lineGroupsHtml(list){
+  const here=searchHere();
+  return groupLines(list,here).map(g=>{ const more=g.dirs.flatMap(rs=>rs.slice(1));
+    return `<div class="lg"><div class="lgh"><b class="ln">${esc(g.num)}</b> `+
+      (g.city?`<bdi lang="he">${esc(g.city)}</bdi>`:g.ends?`<bdi lang="he">${esc(g.ends)}</bdi>`:"")+
+      `<span class="mut"> · ${esc(g.agency)}</span>${g.m!=null&&ME?`<span class="dist">${fmtDist(g.m)}</span>`:""}</div>`+
+      g.dirs.map(rs=>dirButton(rs[0],false)).join("")+
+      (more.length?`<details class="more"><summary>${more.length} other version${more.length>1?"s":""}</summary>${more.map(r=>dirButton(r,true)).join("")}</details>`:"")+
+      `</div>`; }).join(""); }
+
+// --- stop results
+function stopPlaceHtml(p,i){
+  const ix=SEARCH_STOPS; if(!ix) return "";
+  const nums=[...new Set(p.stops.flatMap(s=>s.ks.map(k=>ix.routes[k].num)))].sort(lineSort);
+  const shown=nums.slice(0,10).map(n=>`<span class="lnum">${esc(n)}</span>`).join("")+(nums.length>10?`<span class="mut"> +${nums.length-10}</span>`:"");
+  return `<div class="sg"><button class="sgh" data-place="${i}" aria-expanded="false">`+
+    `<span class="sgn"><bdi lang="he" dir="rtl">${esc(p.name)}</bdi>${p.city?`<span class="mut"> · <bdi lang="he">${esc(p.city)}</bdi></span>`:""}`+
+    `${p.m!=null&&ME?`<span class="dist">${fmtDist(p.m)}</span>`:""}</span>`+
+    `<span class="sgm">${shown||'<span class="mut">no lines board here</span>'}<span class="mut code"> · stop ${p.stops.map(s=>esc(s.code)).join(", ")}</span></span></button><div class="sgl" hidden></div></div>`; }
+// a place opened: every route that boards there, by line number, with its next departures from the timetable
+function stopLinesHtml(p){
+  const ix=SEARCH_STOPS, rows=[];
+  for(const s of p.stops) for(const k of s.ks){ const r=ix.routes[k];
+    const to=r.loop?`↺ ${r.toCity||shortName(r.toName)}`:(r.toCity&&r.toCity!==s.city?r.toCity:shortName(r.toName));
+    rows.push({r,s,to}); }
+  rows.sort((a,b)=>lineSort(a.r.num,b.r.num)||a.to.localeCompare(b.to));
+  if(!rows.length) return `<div class="mut">No line boards here.</div>`;
+  return rows.map(({r,s,to})=>`<button class="dopt" data-ref="${esc(r.ref)}" data-line="${esc(r.num)}" data-stop="${esc(s.code)}">`+
+    `<b class="ln">${esc(r.num)}</b> <bdi dir="rtl" lang="he" class="rt">${esc(to)}</bdi>`+
+    `${p.stops.length>1?`<span class="mut nt"> · stop ${esc(s.code)}</span>`:""}`+
+    `<span class="mut nt nx" data-nx="${esc(r.ref)}|${esc(s.code)}"></span></button>`).join(""); }
+// next departures from a stop, from the route's timetable file (today's trips; offsets from the first stop)
+async function nextAtStop(num,ref,code,n=2){
+  const f=await ttFile(num), t=f&&ttRoutes.get(String(ref)); if(!t) return null;
+  const st=t.stops.find(x=>String(x[1])===String(code)); if(!st) return null;
+  const now=Date.now(), out=[];
+  for(const k of [-1,0]){ const d=dayIL(k), tb=t.tables[t.days[d]]; if(!tb) continue; const t0=ilMidnight(d);
+    for(const [s] of tb){ const at=t0+(s+st[6])*1000; if(at>=now-60000) out.push(at); } }
+  return out.sort((a,b)=>a-b).slice(0,n); }
+function fillNext(el){
+  for(const x of el.querySelectorAll("[data-nx]")){ const [ref,code]=x.dataset.nx.split("|"), num=x.closest(".dopt").dataset.line;
+    nextAtStop(num,ref,code).then(ts=>{ if(!ts) return; x.textContent=ts.length?` · ${ts.map(hm).join(", ")}`:" · no more today"; },()=>{}); } }
+
+// --- the box
+let SEARCH_STOPS=null, searchSeq=0, searchT=0, searchPlaces=[];
+function searchReset(){ clearTimeout(searchT); searchSeq++; $("lineIn").value=""; $("sugg").innerHTML=""; $("stopOpts").innerHTML=""; $("searchMsg").textContent=""; searchPlaces=[];
+  lineList(); stopIndex().then(ix=>{ if(ix) SEARCH_STOPS=ix; }); }   // fetch both while the user types
+async function runSearch(q){
+  const my=++searchSeq, msg=$("searchMsg"), sugg=$("sugg"), lo=$("lineOpts"), so=$("stopOpts");
+  q=q.trim(); if(!q){ pickOpts=null; sugg.innerHTML=""; so.innerHTML=""; msg.textContent=""; renderLineOpts(); $("recentWrap").style.display=""; renderRecent(); return; }
+  $("recentWrap").style.display="none";
+  const L=await lineList(); if(my!==searchSeq) return;
+  const qn=q.replace(/\s+/g,""), isLine=L?L.set.has(qn):/^\d/.test(qn);   // no list (old deploy, offline): ask as before
+  // suggestions: line numbers that start with what was typed
+  const pre=L&&/^\d/.test(qn)?L.all.filter(n=>n.startsWith(qn)&&n!==qn).sort(lineSort).slice(0,8):[];
+  sugg.innerHTML=pre.map(n=>`<button class="chip sug" type="button" data-q="${esc(n)}">${esc(n)}</button>`).join("");
+  // lines
+  pickOpts=[]; lo.innerHTML=""; msg.textContent="";
+  const lines=isLine?(async()=>{ lo.innerHTML=`<div class="mut">Searching for line ${esc(qn)}…</div>`;
+    try{ const {options,d}=await routesNear(qn); if(my!==searchSeq) return;
+      if(!options.length){ lo.innerHTML=`<div class="mut">No line ${esc(qn)} in the timetable</div>`; return; }
+      await Promise.all([...new Set(options.map(r=>r.route_short_name))].map(n=>ttFile(n)));   // stops for distances (cached)
+      if(my!==searchSeq) return;
+      pickOpts=options; renderLineOpts();
+      if(d!==todayIL()) lo.insertAdjacentHTML("afterbegin",`<div class="mut">No timetable for ${esc(qn)} today yet · directions as of ${esc(d)}</div>`);
+    }catch(e){ if(my===searchSeq){ lo.innerHTML=""; toast("Search failed"); } } })():null;
+  // stops: names (2+ letters) or a sign code
+  const wantStops=/^\d+$/.test(qn)?qn.length>=2:normText(q).length>=2;
+  if(wantStops){
+    if(!SEARCH_STOPS) so.innerHTML=`<div class="mut">Loading stops…</div>`;
+    const ix=SEARCH_STOPS||await stopIndex(); if(my!==searchSeq) return;
+    if(ix){ SEARCH_STOPS=ix; searchPlaces=findStops(ix,q,searchHere());
+      so.innerHTML=searchPlaces.length?`<h3>Stops</h3>`+searchPlaces.map(stopPlaceHtml).join(""):"";
+      if(searchPlaces.length===1&&/^\d+$/.test(qn)&&!isLine) openPlace(so.querySelector(".sgh")); }
+    else so.innerHTML="";
+  }else so.innerHTML="";
+  await lines; if(my!==searchSeq) return;
+  if(!isLine&&!searchPlaces.length) msg.textContent=/^\d+$/.test(qn)?`No line ${qn} in the timetable`:SEARCH_STOPS?`Nothing found for “${q}”`:"";
+}
+function openPlace(btn){ const p=searchPlaces[+btn.dataset.place], box=btn.nextElementSibling; if(!p) return;
+  const open=box.hidden; box.hidden=!open; btn.setAttribute("aria-expanded",String(open));
+  if(open&&!box.dataset.done){ box.dataset.done="1"; box.innerHTML=stopLinesHtml(p); fillNext(box); } }
+(function(){
+  const inp=$("lineIn");
+  inp.addEventListener("input",()=>{ clearTimeout(searchT); const v=inp.value; searchT=setTimeout(()=>runSearch(v),180); });
+  $("lineForm").addEventListener("submit",e=>{ e.preventDefault(); clearTimeout(searchT); inp.blur(); runSearch(inp.value); });
+  $("sugg").addEventListener("click",e=>{ const b=e.target.closest(".sug"); if(!b) return; inp.value=b.dataset.q; clearTimeout(searchT); runSearch(b.dataset.q); });
+  $("pick").addEventListener("click",e=>{
+    const h=e.target.closest(".sgh"); if(h){ openPlace(h); return; }
+    const b=e.target.closest(".dopt[data-ref]"); if(b) switchTo(b.dataset.ref,b.dataset.line,b.dataset.stop); });
+})();

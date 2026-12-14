@@ -18,7 +18,7 @@ const w=dom.window, run=c=>w.eval(c);
   await new Promise(r=>setTimeout(r,20));
   assert.match(run(`$("lineOpts").textContent`),/Searching/,"says it is searching while the answer is slow");
   run(`release()`); await new Promise(r=>setTimeout(r,50));
-  const txt=run(`$("lineOpts").textContent`), n=run(`$("lineOpts").querySelectorAll(".opt").length`);
+  const txt=run(`$("lineOpts").textContent`), n=run(`$("lineOpts").querySelectorAll(".dopt").length`);
   assert.equal(n,2,"both directions shown from yesterday's timetable: "+txt);
   assert.match(txt,/timetable/i,"says today's timetable is not published yet");
   assert.equal(run("JSON.stringify(asked)"),JSON.stringify([run("todayIL()"),run("dayIL(-1)")]),"today, then yesterday: "+run("JSON.stringify(asked)"));
@@ -26,11 +26,11 @@ const w=dom.window, run=c=>w.eval(c);
   run(`asked.length=0; delete routes[dayIL(-1)]; routes[dayIL(-7)]=[mkRoute(dayIL(-7),7020)]; getPages=async(l,url)=>{ const d=url.match(/date_from=([0-9-]+)/)[1]; asked.push(d); return routes[d]||[]; };
     $("lineForm").dispatchEvent(new Event("submit",{cancelable:true}));`);
   await new Promise(r=>setTimeout(r,50));
-  assert.equal(run(`$("lineOpts").querySelectorAll(".opt").length`),1,"found a week back");
+  assert.equal(run(`$("lineOpts").querySelectorAll(".dopt").length`),1,"found a week back");
   // a line that does not exist at all still says so
   run(`asked.length=0; routes={}; $("lineIn").value="9999"; $("lineForm").dispatchEvent(new Event("submit",{cancelable:true}));`);
   await new Promise(r=>setTimeout(r,50));
-  assert.equal(run(`$("lineOpts").querySelectorAll(".opt").length`),0);
+  assert.equal(run(`$("lineOpts").querySelectorAll(".dopt").length`),0);
   assert.match(run(`$("lineOpts").textContent`),/No line 9999/);
   // loading the line in daytime with today's timetable still missing: yesterday's directions, the same weekday's
   // trips shifted to today (not yesterday's, which are all in the past)

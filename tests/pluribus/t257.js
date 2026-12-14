@@ -16,7 +16,7 @@ const w=dom.window, run=c=>w.eval(c);
   // Find: one timetable file, no Stride
   run(`openPicker(true); $("lineIn").value="480"; $("lineForm").dispatchEvent(new Event("submit",{cancelable:true}));`);
   await new Promise(r=>setTimeout(r,50));
-  assert.equal(run(`$("lineOpts").querySelectorAll(".opt").length`),2,run(`$("lineOpts").textContent`));
+  assert.equal(run(`$("lineOpts").querySelectorAll(".dopt").length`),2,run(`$("lineOpts").textContent`));
   assert.equal(run("calls.length"),1,"one request: "+run("JSON.stringify(calls)"));
   assert.match(run("calls[0]"),/\/pages\/pluribus\/tt\/l\/480\.json$/,"next to the page");
   // loading the line: directions, trips and stops from the same file
@@ -44,7 +44,7 @@ const w=dom.window, run=c=>w.eval(c);
   run(`failTT=false; calls.length=0; $("lineForm").dispatchEvent(new Event("submit",{cancelable:true}));`);
   await new Promise(r=>setTimeout(r,50));
   assert.ok(run("calls.some(u=>u.includes('/tt/l/72.json'))"),"asked for the file again: "+run("JSON.stringify(calls)"));
-  assert.equal(run(`$("lineOpts").querySelectorAll(".opt").length`),1,"and used it");
+  assert.equal(run(`$("lineOpts").querySelectorAll(".dopt").length`),1,"and used it");
   assert.ok(!run("calls.some(u=>u.includes('gtfs_routes'))"),"not Stride");
   // a day the file does not cover (it starts on the day it was built): Stride, e.g. yesterday's directions
   run(`calls.length=0; window.FILE2={line:"55",first:todayIL(),last:todayIL(),routes:[]};

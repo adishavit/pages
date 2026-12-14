@@ -288,7 +288,23 @@ details#diag{margin-top:16px;border-top:1px solid var(--line);padding-top:10px}
 .bm.sel{outline:3px solid #ffcf33;outline-offset:1px}
 .sbus{cursor:pointer}
 #pick .hd{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;font-size:15px}
-#pick input{width:150px}
+#pick form{display:flex;gap:8px}#pick input{flex:1;min-width:0;font:inherit;font-size:16px;padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--fg)}
+/* search results: line blocks (number, place, operator; a button per direction) and stop places (tap for the lines there) */
+#sugg{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 0}#sugg:empty{display:none}#sugg .sug{box-shadow:none;border:1px solid var(--line);background:var(--card);min-width:44px;min-height:36px;font-weight:600}
+#searchMsg{font-size:14px;margin:8px 2px 0}#searchMsg:empty{display:none}
+#pick h3{font-size:13px;color:var(--mut);margin:14px 2px 2px}
+.lg,.sg{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px 10px;margin:8px 0}
+.lgh{display:flex;align-items:baseline;gap:6px;font-size:14px;margin-bottom:4px}
+.ln,.lnum{display:inline-block;min-width:28px;text-align:center;font-weight:700;color:#fff;background:var(--acc);border-radius:6px;padding:1px 6px;font-size:14px}
+.lnum{min-width:0;font-size:12px;padding:0 5px;margin:2px 3px 0 0;font-weight:600}
+.dist{margin-left:auto;font-size:12px;color:var(--mut);white-space:nowrap;padding-left:8px}
+.dopt{display:flex;align-items:center;flex-wrap:wrap;gap:4px;width:100%;min-height:44px;text-align:left;font:inherit;font-size:15px;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:6px 0 0;cursor:pointer}
+.dopt.cur{border-color:var(--acc)}.dopt.none{opacity:.6}.dopt .nt{font-size:12px}
+.more summary{font-size:13px;color:var(--mut);padding:8px 2px 0;cursor:pointer}
+.sgh{display:block;width:100%;min-height:44px;text-align:left;font:inherit;color:var(--fg);background:none;border:0;padding:0;cursor:pointer}
+.sgn{display:flex;align-items:baseline;font-size:15px;font-weight:600}.sgn .mut{font-weight:400}
+.sgm{display:block;font-size:12px;margin-top:2px}.sgm .code{white-space:nowrap}
+.sgl .dopt{font-size:14px}
 /* dark: chips keep a hairline (a shadow barely shows); handle and bus/live colours lifted for contrast */
 @media (prefers-color-scheme:dark){.chip{border:1px solid var(--line)}#grab i{background:#3a3d42}:root{--live:#9fa8ff;--str:#7c8cf0;--sig:#66bb6a}}
 #trackingMode,#trackingBands{font:inherit;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:9px;max-width:100%}

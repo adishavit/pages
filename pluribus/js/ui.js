@@ -177,7 +177,7 @@ function stationAt(cx,cy,filter){ const r=$("stripIn").getBoundingClientRect(), 
   el.addEventListener("click",e=>{ const d=e.target.closest(".sd"); if(d&&e.detail===0) tapStation(d.dataset.code); });
   el.addEventListener("keydown",e=>{ const d=e.target.closest(".sd"); if(d&&(e.key==="Enter"||e.key===" ")){e.preventDefault();tapStation(d.dataset.code);} });
 })();
-function openPicker(on){ const el=$("pick"); el.hidden=!on; if(on){pickOpts=null; renderLineOpts(); renderRecent();} }
+function openPicker(on){ const el=$("pick"); el.hidden=!on; if(on){ pickOpts=null; searchReset(); renderLineOpts(); renderRecent(); } }
 $("lineChip").addEventListener("click",e=>{
   if(e.target.closest("#swap")){const pk=dirPick(); if(pk){toast("Switching direction…"); if(String(pk.route_short_name)===String(LINE)) switchDirInPlace(pk.line_ref); else switchTo(pk.line_ref,pk.route_short_name);} return;}
   openPicker($("pick").hidden);});
@@ -190,15 +190,7 @@ $("btnFit").addEventListener("click",()=>{ browseMap(); fitRoute(); });
 (function(){const sel=$("mapStyle"); sel.innerHTML=Object.entries(STYLES).map(([k,v])=>`<option value="${k}">${esc(v.name)}</option>`).join(""); sel.value=MAP_STYLE;
   sel.addEventListener("change",()=>setMapStyle(sel.value));})();
 $("accReset").addEventListener("click",()=>{acc={};store(accKey(),null);renderAccuracy();toast("Accuracy stats reset");});
-$("lineOpts").addEventListener("click",e=>{const b=e.target.closest(".opt");if(b)switchTo(b.dataset.ref,b.dataset.line);});
-let findSeq=0;
-$("lineForm").addEventListener("submit",async e=>{e.preventDefault();const n=$("lineIn").value.trim();if(!n)return;
-  const el=$("lineOpts"), my=++findSeq; pickOpts=null; el.textContent="Searching…";   // Stride can take 15-30 s
-  try{const {options,d}=await routesNear(n); if(my!==findSeq) return;
-    if(!options.length){el.textContent=`No line ${n} in the timetable`;return;}
-    pickOpts=options; renderLineOpts();
-    if(d!==todayIL()) el.insertAdjacentHTML("afterbegin",`<div class="mut">No timetable for ${esc(n)} today yet · directions as of ${esc(d)}</div>`);
-  }catch(err){ if(my===findSeq){el.textContent="";toast("Search failed");} }});
+// line & stop search: js/search.js
 $("copyLog").addEventListener("click",()=>{const txt=$("ver").textContent+"\n"+LOG.join("\n");
   const sel=()=>{const r=document.createRange();r.selectNodeContents($("dbg"));const w=getSelection();w.removeAllRanges();w.addRange(r);toast("Selected: use Copy");};
   try{navigator.clipboard.writeText(txt).then(()=>toast("Log copied"),sel);}catch(_){sel();}});
