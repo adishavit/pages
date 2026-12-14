@@ -78,6 +78,14 @@ const tick=ms=>new Promise(r=>setTimeout(r,ms||30));
   await run(`runSearch("קניון זזזזזז")`);
   assert.equal(w.document.querySelectorAll("#stopOpts .sg").length,0,"every word must match");
   assert.match($("searchMsg").textContent,/Nothing found/);
+  // 5b. the words first: "הר הרצל" finds Mount Herzl before Herzliya's busy station, which only starts with both words
+  run(`window.HX=prepStops({first:d0,cities:["הרצליה","ירושלים"],routes:Array.from({length:600},(_,k)=>[k,"1",0,"x","",0]),
+    stops:[["17034","הרצליה",0,3216000,3481000,Array.from({length:600},(_,k)=>-k-1)],["547","שדרות הרצל/הר הרצל",1,3177000,3518000,[0,1,2]]]})`);
+  assert.equal(run(`findStops(HX,"הר הרצל",[32.16,34.81])[0].name`),"שדרות הרצל/הר הרצל","whole words beat a busy partial match, even far away");
+  // 5c. two versions of a line from the same stop to the same place are one row, with both versions' departures
+  assert.equal(run(`(()=>{ const keep=SEARCH_STOPS; SEARCH_STOPS=prepStops({first:d0,cities:["ירושלים"],routes:[[1,"28",0,"עין כרם","ירושלים",0],[2,"28",0,"עין כרם","ירושלים",0],[3,"33",0,"גילה","ירושלים",0]],
+    stops:[["547","שדרות הרצל/הר הרצל",0,3177000,3518000,[0,1,2]]]}); const d=document.createElement("div"); d.innerHTML=stopLinesHtml({stops:SEARCH_STOPS.stops});
+    SEARCH_STOPS=keep; return [...d.querySelectorAll(".dopt")].map(b=>b.dataset.line+":"+b.querySelector(".nx").dataset.nx).join(" "); })()`),"28:1,2|547 33:3|547");
   // 6. the sign's code: the stop opens with its lines; the next departures fill in; a tap boards there
   await run(`runSearch("21472")`);
   const box=w.document.querySelector("#stopOpts .sgl");

@@ -68,8 +68,10 @@ function findStops(ix,q,here,limit=12){
     for(const s of ix.stops){ let sc=0;
       for(const w of qt){ const v=Math.max(wordScore(w,s.toks),.8*wordScore(w,s.ctoks)); if(!v){ sc=-1; break; } sc+=v; }
       if(sc<0) continue;
-      sc+=.5*Math.log2(1+s.ks.length+s.ka.length);           // busier stops first among equal matches
-      if(here) sc-=Math.min(100,dist(here[0],here[1],s.lat,s.lon)/1000)/100;   // closer first, but the words matter most: a stop is often where you are going (at most 1 point)
+      // how well the words match comes first (a whole word beats the start of one); among equal matches, busier
+      // stops, then closer ones: a stop is often where you are going, not where you are (at most 3 + 1 points)
+      sc=sc*4+Math.min(3,.5*Math.log2(1+s.ks.length+s.ka.length));
+      if(here) sc-=Math.min(100,dist(here[0],here[1],s.lat,s.lon)/1000)/100;
       hits.push({s,score:sc}); }
     hits.sort((a,b)=>b.score-a.score);
   }
@@ -129,16 +131,17 @@ function stopPlaceHtml(p,i){
     `<span class="sgm">${shown||'<span class="mut">no lines board here</span>'}<span class="mut code"> · stop ${p.stops.map(s=>esc(s.code)).join(", ")}</span></span></button><div class="sgl" hidden></div></div>`; }
 // a place opened: every route that boards there, by line number, with its next departures from the timetable
 function stopLinesHtml(p){
-  const ix=SEARCH_STOPS, rows=[];
+  const ix=SEARCH_STOPS;
+  const by=new Map();   // versions of a line from the same stop to the same place are one row
   for(const s of p.stops) for(const k of s.ks){ const r=ix.routes[k];
     const to=r.loop?`↺ ${r.toCity||shortName(r.toName)}`:(r.toCity&&r.toCity!==s.city?r.toCity:shortName(r.toName));
-    rows.push({r,s,to}); }
-  rows.sort((a,b)=>lineSort(a.r.num,b.r.num)||a.to.localeCompare(b.to));
+    const key=r.num+"|"+s.code+"|"+to; if(by.has(key)) by.get(key).refs.push(r.ref); else by.set(key,{r,s,to,refs:[r.ref]}); }
+  const rows=[...by.values()].sort((a,b)=>lineSort(a.r.num,b.r.num)||a.to.localeCompare(b.to));
   if(!rows.length) return `<div class="mut">No line boards here.</div>`;
-  return rows.map(({r,s,to})=>`<button class="dopt" data-ref="${esc(r.ref)}" data-line="${esc(r.num)}" data-stop="${esc(s.code)}">`+
+  return rows.map(({r,s,to,refs})=>`<button class="dopt" data-ref="${esc(r.ref)}" data-line="${esc(r.num)}" data-stop="${esc(s.code)}">`+
     `<b class="ln">${esc(r.num)}</b> <bdi dir="rtl" lang="he" class="rt">${esc(to)}</bdi>`+
     `${p.stops.length>1?`<span class="mut nt"> · stop ${esc(s.code)}</span>`:""}`+
-    `<span class="mut nt nx" data-nx="${esc(r.ref)}|${esc(s.code)}"></span></button>`).join(""); }
+    `<span class="mut nt nx" data-nx="${esc(refs.join(","))}|${esc(s.code)}"></span></button>`).join(""); }
 // next departures from a stop, from the route's timetable file (today's trips; offsets from the first stop)
 async function nextAtStop(num,ref,code,n=2){
   const f=await ttFile(num), t=f&&ttRoutes.get(String(ref)); if(!t) return null;
@@ -148,8 +151,10 @@ async function nextAtStop(num,ref,code,n=2){
     for(const [s] of tb){ const at=t0+(s+st[6])*1000; if(at>=now-60000) out.push(at); } }
   return out.sort((a,b)=>a-b).slice(0,n); }
 function fillNext(el){
-  for(const x of el.querySelectorAll("[data-nx]")){ const [ref,code]=x.dataset.nx.split("|"), num=x.closest(".dopt").dataset.line;
-    nextAtStop(num,ref,code).then(ts=>{ if(!ts) return; x.textContent=ts.length?` · ${ts.map(hm).join(", ")}`:" · no more today"; },()=>{}); } }
+  for(const x of el.querySelectorAll("[data-nx]")){ const [refs,code]=x.dataset.nx.split("|"), btn=x.closest(".dopt"), num=btn.dataset.line;
+    Promise.all(refs.split(",").map(ref=>nextAtStop(num,ref,code).then(ts=>(ts||[]).map(t=>({t,ref})),()=>[]))).then(all=>{
+      const ts=all.flat().sort((a,b)=>a.t-b.t).slice(0,2); x.textContent=ts.length?` · ${ts.map(a=>hm(a.t)).join(", ")}`:" · no more today";
+      if(ts.length) btn.dataset.ref=ts[0].ref; }); } }   // a tap opens the version that comes next
 
 // --- trips to a stop: direct lines from stops within a walk of the user (or the map's middle) to the chosen place,
 // by when they arrive there (walk to the stop, the next departure in the timetable, the ride). Times are scheduled;
@@ -220,7 +225,11 @@ async function changeTrips(p,here,near,now){
         const [seq2,off2]=R[k2], b=at(seq2,y.s.i); if(b<0) continue; const j=destAfter(k2,b); if(j<0) continue;
         const xw=y.s.i===n?0:walkMin(y.m), est=walkMin(o.m)+(off[q]-off[oq])+xw+XFER_MIN+(off2[j]-off2[b]);
         const key=k+","+k2; if(!best.has(key)||est<best.get(key).est) best.set(key,{est,k,k2,o,xa:ix.stops[n],y,xw,d:ix.stops[seq2[j]]}); } } }
-  const pairs=[...best.values()].sort((a,b)=>a.est-b.est).slice(0,CHANGE_PAIRS), until=now+TRIP_HOURS*3600000, out=[];
+  // the best few pairs, with no more than 3 sharing a second ride, so that different ways there get timed
+  const per=new Map(), pairs=[];
+  for(const c of [...best.values()].sort((a,b)=>a.est-b.est)){ if(pairs.length>=CHANGE_PAIRS) break;
+    const n=per.get(c.k2)||0; if(n<3){ per.set(c.k2,n+1); pairs.push(c); } }
+  const until=now+TRIP_HOURS*3600000, out=[];
   await Promise.all(pairs.map(async c=>{ const r=ix.routes[c.k], r2=ix.routes[c.k2];
     const [f1,f2]=await Promise.all([ttFile(r.num),ttFile(r2.num)]); const t1=f1&&ttRoutes.get(r.ref), t2=f2&&ttRoutes.get(r2.ref); if(!t1||!t2) return;
     const idx=(t,code,from=0)=>{ for(let q=from;q<t.stops.length;q++) if(String(t.stops[q][1])===code) return q; return -1; };
@@ -229,8 +238,11 @@ async function changeTrips(p,here,near,now){
     const a=nextRun(t1,oi,xi,now+walkMin(c.o.m)*60000,until); if(!a) return;
     const b=nextRun(t2,bi,di,a.arr+(c.xw+XFER_MIN)*60000,until); if(!b) return;
     out.push({r,o:c.o,dep:a.dep,arr:b.arr,dest:t1.stops[xi],to:p,change:{r:r2,at:c.xa,from:c.y.s,walk:c.xw,arr1:a.arr,dep:b.dep}}); }));
-  out.sort((a,b)=>a.arr-b.arr);
-  const seen=new Set(); return out.filter(x=>{ const k=x.r.num+">"+x.change.r.num; if(seen.has(k)) return false; seen.add(k); return true; }); }
+  // several first rides can make the same second one: keep the one that leaves last (the least waiting), then the
+  // shortest walk; and one trip for each pair of line numbers
+  out.sort((a,b)=>a.arr-b.arr||b.dep-a.dep||a.change.walk-b.change.walk);
+  const seen=new Set(); return out.filter(x=>{ const k1=x.change.r.ref+"@"+x.change.dep, k2=x.r.num+">"+x.change.r.num;
+    if(seen.has(k1)||seen.has(k2)) return false; seen.add(k1); seen.add(k2); return true; }); }
 function tripsHtml(res,fromMe){
   if(!res) return `<div class="mut">Trip search needs the stop list.</div>`;
   if(res.walk!=null) return `<div class="mut">It's about a ${res.walk} min walk from ${fromMe?"you":"the middle of the map"}.</div>`;
