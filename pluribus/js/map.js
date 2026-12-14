@@ -161,30 +161,31 @@ function tickEst(jump){
   for(const[,e]of busMarkers){ if(e.along==null) continue;
     const predicted=tracking.position(e.b);
     if(predicted!=null){ glideOnRoad(e,predicted); continue; }
-    const leavingBayes=e.shownAlong!=null;
-    if(leavingBayes) cancelAnimationFrame(e.raf);
-    e.shownAlong=null;
+    const leavingBayes=e.glide!=null;
     let p=e.fix;
     if(!e.stale){ const a=estAlongNow(e); if(a-e.along>50) p=pointAt(a); }   // moved on since the report: on the road at the estimate; else at the report itself
-    if(p) jump&&!leavingBayes?e.m.setLatLng(p):animate(e,p,1000,!leavingBayes);   // 1-s steps at constant speed
+    if(p) jump&&!leavingBayes?placeMarker(e,p):animate(e,p,1000,!leavingBayes);   // 1-s steps at constant speed
   }
   tracking.draw();
   scheduleMapLabelLayout();
 }
+// Glide along the road to the tracker's median. Each glide starts where the previous one is by the clock (whereNow):
+// the icon then stays at most one second behind its band even when the browser skips or withholds animation frames.
 function glideOnRoad(e,target){
-  const key=trafficRoadKey();
-  const current=e.m.getLatLng();
-  const from=e.roadKey===key&&e.shownAlong!=null?e.shownAlong:
-    snapHint(current.lat,current.lng,e.along,null,false).along;
+  const key=trafficRoadKey(), start=performance.now();
+  let from;
+  if(e.roadKey===key&&e.glide) from=e.glide.at(start);
+  else{ const [lat,lng]=whereNow(e,start); from=snapHint(lat,lng,e.along,null,false).along; }
   e.roadKey=key;
   cancelAnimationFrame(e.raf);
-  const start=performance.now(), correction=Math.abs(target-from)>60;
+  const correction=Math.abs(target-from)>60, still=target===from;
+  const at=now=>{ const t=REDUCE.matches||still?1:Math.min(1,Math.max(0,(now-start)/1000)); return from+(target-from)*(correction?t*t*(3-2*t):t); };
+  e.glide={at};
+  e.mv={at:now=>{ if(trafficRoadKey()!==key){ const ll=e.m.getLatLng(); return [ll.lat,ll.lng]; } return pointAt(at(now)); }};
   function step(now){
-    const t=REDUCE.matches||target===from?1:Math.min(1,Math.max(0,(now-start)/1000));
-    const u=correction?t*t*(3-2*t):t;
-    e.shownAlong=from+(target-from)*u;
-    glideTo(e,pointAt(e.shownAlong),t>=1);
-    if(t<1) e.raf=requestAnimationFrame(step);
+    const last=REDUCE.matches||still||now>=start+1000;
+    glideTo(e,pointAt(at(now)),last);
+    if(!last) e.raf=requestAnimationFrame(step);
     else scheduleMapLabelLayout();
   }
   step(start);

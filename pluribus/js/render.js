@@ -12,14 +12,21 @@ function busIcon(b,est){
 }
 const REDUCE=window.matchMedia?matchMedia("(prefers-reduced-motion: reduce)"):{matches:false};   // phone setting: no gliding, rolling or pulsing
 function animate(entry,to,D=1200,linear=false){   // linear: the 1-s steps of the estimated position must chain at constant speed (eased steps stop and start every second)
-  const from=entry.m.getLatLng(); if(from.lat===to[0]&&from.lng===to[1]) return;
-  if(REDUCE.matches){ cancelAnimationFrame(entry.raf); entry.m.setLatLng(to); return; }
-  const t0=performance.now();
-  const step=now=>{const k=Math.min(1,(now-t0)/D),e=linear?k:k<.5?2*k*k:1-Math.pow(-2*k+2,2)/2;
-    glideTo(entry,[from.lat+(to[0]-from.lat)*e,from.lng+(to[1]-from.lng)*e],k>=1);
-    if(k<1) entry.raf=requestAnimationFrame(step); else scheduleMapLabelLayout();};   // labels: once per step, not per frame
-  cancelAnimationFrame(entry.raf); entry.raf=requestAnimationFrame(step);
+  const t0=performance.now(), from=whereNow(entry,t0);
+  cancelAnimationFrame(entry.raf); entry.glide=null;
+  const ease=k=>linear?k:k<.5?2*k*k:1-Math.pow(-2*k+2,2)/2;
+  const at=now=>{ const k=REDUCE.matches?1:Math.min(1,Math.max(0,(now-t0)/D)), e=ease(k); return [from[0]+(to[0]-from[0])*e,from[1]+(to[1]-from[1])*e]; };
+  entry.mv={at};
+  const step=now=>{ const last=REDUCE.matches||now>=t0+D||(from[0]===to[0]&&from[1]===to[1]);
+    glideTo(entry,at(now),last);
+    if(!last) entry.raf=requestAnimationFrame(step); else scheduleMapLabelLayout(); };   // labels: once per step, not per frame
+  step(t0);   // the first frame now: the marker is where its last move is by the clock, also when the browser gives no frames
 }
+// Where a bus marker is by the clock: its current move evaluated at `now`, not the last frame drawn. Browsers skip
+// animation frames in a busy or throttled tab; a move started from the drawn position would then begin from wherever the
+// marker stopped, and with no frames at all the marker would stay there while its band and the line strip moved on.
+function whereNow(entry,now){ if(entry.mv) return entry.mv.at(now); const ll=entry.m.getLatLng(); return [ll.lat,ll.lng]; }
+function placeMarker(entry,ll){ cancelAnimationFrame(entry.raf); entry.mv=entry.glide=null; entry.m.setLatLng(ll); }
 function delayBadgeCore(hotspot,runs){
   let core=hotspot, mostDelay=-1;
   for(const run of runs){
