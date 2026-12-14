@@ -218,8 +218,8 @@ function profilePass(prev,input,now){
   // 19, 480, 484). So there the prior is the timetable times how much slower than it the buses drive right now: the
   // route's typical (median) ratio, so one jam does not slow the whole line, and nearby measured stretches (a queue
   // runs on past the last bus seen). No data at all leaves the timetable as it was.
-  const prior=priorPaces(plan,planned,pace,conf,C), measured=conf.map(c=>c>=ASM.minConf);
-  for(let k=0;k<n;k++) if(!measured[k]) cell(k,prior[k]);   // measured cells keep their own reading
+  const prior=priorPaces(plan,planned,pace,conf,C), first=Float64Array.from(conf);
+  for(let k=0;k<n;k++) cell(k,plan[k]+(prior[k]-plan[k])*(1-first[k]));   // the better a cell is measured, the less the correction
   // distinct buses behind each cell (within 200 m): a jam needs several, one bus is not traffic
   const nvS=Array.from({length:n},()=>new Set());
   for(const o of pairs){ const k0=Math.max(0,Math.floor(o.a0/C)-2), k1=Math.min(n-1,Math.floor(o.a1/C)+2); for(let k=k0;k<=k1;k++){nvS[k].add(o.v); mt[k]=Math.max(mt[k],o.t1);} }
