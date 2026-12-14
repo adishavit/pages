@@ -52,9 +52,13 @@ const w=dom.window, run=c=>w.eval(c);
   assert.ok(run("nextAt-Date.now()")<=3000,"first stage seen at start-up: refresh stopped asking");
   run("clearTimeout(timer)"); await run("refresh()");
   const again=run("nextAt-Date.now()");
-  assert.ok(again>3000&&again<=10000,"same first stage: keeps asking, a little slower ("+again+")");
+  assert.ok(again>2000&&again<=5000,"same first stage: keeps asking, a little slower ("+again+")");
+  // v282: buses without traffic keep asking past the first minute (947 on 14 Dec: no traffic 35 s after opening, and
+  // the old 1-minute cut-off left it waiting for the minute poll), then the normal poll after 3 minutes
   run("clearTimeout(timer); refresh.sameSince=Date.now()-61000"); await run("refresh()");
-  assert.ok(run("nextAt-Date.now()")>10000,"first stage unchanged for a minute: normal polling");
+  assert.ok(run("nextAt-Date.now()")<=5000,"traffic still on its way after a minute: keeps asking");
+  run("clearTimeout(timer); refresh.sameSince=Date.now()-181000"); await run("refresh()");
+  assert.ok(run("nextAt-Date.now()")>10000,"first stage unchanged for 3 minutes: normal polling");
   run("clearTimeout(timer)");
 
   // A recently produced snapshot can still be missing the bus approaching the selected stop.
