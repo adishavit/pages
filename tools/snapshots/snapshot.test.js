@@ -223,6 +223,26 @@ test("collect reports its timing: areas read, pages, the longest wait for a slot
   const again=await store.collect("x",boxes,{from:t-1800000,to:t});
   assert.equal(again.timing.read,0,"reused within a minute: nothing read");
 });
+test("a slow area does not hold up a line's congestion: answered areas make the picture, the late one is read again",async()=>{
+  const {createTrafficStore}=require("./traffic");
+  let t=1800000000000, hang=true, reads=0;
+  const slow=[31.9,34,31.95,34.05], quick=[31,34,31.05,34.05];
+  const store=createTrafficStore(async url=>{ reads++;
+    const q=new URL(url).searchParams, south=Number(q.get("lat__greater_or_equal"));
+    if(south===slow[0]&&hang){ await new Promise(r=>setTimeout(r,300)); }
+    return Response.json([{id:south===slow[0]?2:1,lat:south+0.01,lon:34.01}]);
+  },()=>t,null,50);
+  const window={from:t-1800000,to:t};
+  const first=await store.collect("947",[quick,slow],window);
+  assert.equal(first.failed,1); assert.equal(first.timing.late,1);
+  assert.deepEqual(first.rows.map(r=>r.id),[1]);           // published without the slow area
+  await new Promise(r=>setTimeout(r,350));                 // the slow read finishes in the background
+  const before=reads; hang=false;
+  const second=await store.collect("947",[quick,slow],window);
+  assert.equal(second.failed,0);
+  assert.deepEqual(second.rows.map(r=>r.id),[1,2]);
+  assert.equal(reads,before,"both areas reused from the first refresh");
+});
 test("positions come from the raw minute feed, ~1 min old, not Stride's (10-13 min behind on weekdays)",async()=>{
   const zlib=require("node:zlib"), {createRawFeed}=require("./rawfeed");
   let now=Date.parse("2026-12-03T10:00:40Z"); const asked=[];

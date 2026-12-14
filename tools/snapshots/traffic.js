@@ -1,5 +1,10 @@
 // Share observations. Road matching, heading and congestion remain route-specific.
 const PAGE_SIZE=1000, WINDOW_MS=300000, REUSE_MS=60000, MAX_READS=8;
+// A line's congestion waits at most WAIT_MS for its area reads: the areas read by then make the picture, the rest finish
+// in the background (kept for the next refresh) and count as failed, so the next refresh asks for them again. 947 on
+// 14 Dec 2026 had no traffic 35 s after opening; a later refresh of the same 26 areas took 3 s. A page that hangs is
+// given up after PAGE_TIMEOUT_MS (it held a read slot for 30 s before).
+const WAIT_MS=10000, PAGE_TIMEOUT_MS=15000;
 const area=([south,west,north,east])=>(north-south)*(east-west);
 const contains=(a,b)=>a[0]<=b[0] && a[1]<=b[1] && a[2]>=b[2] && a[3]>=b[3];
 const inside=(p,b)=>p.lat>=b[0] && p.lon>=b[1] && p.lat<=b[2] && p.lon<=b[3];
@@ -35,7 +40,7 @@ async function readArea(box,window,upstream){
   const rows=[]; let pages=0, bytes=0;
   for(let offset=0;;offset+=PAGE_SIZE){
     params.set("offset",offset);
-    const response=await upstream("https://open-bus-stride-api.hasadna.org.il/siri_vehicle_locations/list?"+params,{signal:AbortSignal.timeout(30000)});
+    const response=await upstream("https://open-bus-stride-api.hasadna.org.il/siri_vehicle_locations/list?"+params,{signal:AbortSignal.timeout(PAGE_TIMEOUT_MS)});
     if(!response.ok) throw Error("Traffic query HTTP "+response.status);
     const body=await response.text(), page=JSON.parse(body);
     if(!Array.isArray(page) || page.length>PAGE_SIZE) throw Error("Invalid traffic page");
@@ -51,7 +56,7 @@ async function readArea(box,window,upstream){
   return {rows,pages,bytes};
 }
 
-function createTrafficStore(upstream=fetch,clock=Date.now,storage){
+function createTrafficStore(upstream=fetch,clock=Date.now,storage,waitMs=WAIT_MS){
   const routes=new Map(storage?.get("active-routes",clock()) || []), cache=new Map(), waiting=[]; let seq=0;   // seq: which collect began a read (the rest are reused)
   let running=0;
   // Area reads at once, for all routes of this Worker. 3 made a new line's congestion wait 40-90 s: 16 areas of line 601
@@ -95,17 +100,22 @@ function createTrafficStore(upstream=fetch,clock=Date.now,storage){
     routes.set(route,{boxes:boxes.map(b=>Array.from(b,n=>Number(n.toFixed(5)))),used:now});
     storage?.put("active-routes",[...routes],now+2*WINDOW_MS);
     const plan=planAreas([...routes].map(([key,v])=>[key,v.boxes])).filter(g=>g.routes.has(route));
-    const mine=++seq, reads=plan.map(g=>read(g.box,window)), fresh=reads.map(p=>p.born===mine), results=await Promise.allSettled(reads);
-    const rows=new Map(); let failed=0;
+    const mine=++seq, reads=plan.map(g=>read(g.box,window)), fresh=reads.map(p=>p.born===mine);
+    let timer; const late=new Promise(resolve=>{ timer=setTimeout(resolve,waitMs); });
+    const results=await Promise.all(reads.map(p=>Promise.race([
+      p.then(value=>({status:"fulfilled",value}),reason=>({status:"rejected",reason})),
+      late.then(()=>({status:"rejected",late:true}))])));
+    clearTimeout(timer);
+    const rows=new Map(); let failed=0, pending=0;
     results.forEach((result,i)=>{
-      if(result.status==="rejected"){failed++;return;}
+      if(result.status==="rejected"){failed++; if(result.late) pending++; return;}
       const boxes=plan[i].members.filter(m=>m.route===route).map(m=>m.box);
       for(const row of result.value.rows) if(boxes.some(b=>inside(row,b))) rows.set(row.id,row);
     });
     // timing, published in the snapshot: why a line's congestion was slow (waiting for a read slot, or Stride itself)
     const ok=results.map((r,i)=>r.status==="fulfilled"&&fresh[i]?r.value:null).filter(Boolean);
     const timing={ms:clock()-now,areas:plan.length,read:ok.length,pages:ok.reduce((n,d)=>n+d.pages,0),
-      maxWaitMs:Math.max(0,...ok.map(d=>d.waitMs||0)),maxReadMs:Math.max(0,...ok.map(d=>d.readMs||0)),busy:running,queued:waiting.length};
+      maxWaitMs:Math.max(0,...ok.map(d=>d.waitMs||0)),maxReadMs:Math.max(0,...ok.map(d=>d.readMs||0)),late:pending,busy:running,queued:waiting.length};
     return {rows:[...rows.values()].sort((a,b)=>a.id-b.id),failed,areas:plan.length,timing};
   }};
 }

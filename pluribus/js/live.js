@@ -33,12 +33,15 @@ async function produceStep(publish=()=>{},positions=null){   // positions: a rea
     strideGet("stride-history",t0-HISTORY_MIN*60000,t0-FIRST_WINDOW_MIN*60000+60000)
       .then(r=>{ if(genStale(g)) return; historyOk=true; log(`history: ${r.length} rows, ${merge(r)} new`); render(); })
       .catch(e=>log("history fetch failed: "+e.message)).finally(()=>{ if(!genStale(g)) historyBusy=false; }); }
-  if(probeState!=="disabled"&&sections.length&&(!probeAt||probeWindow(now).from!==probeWindow(probeAt).from)){
+  // traffic: once per 5-min window, and again at the next step while some areas did not answer (the Worker gives up
+  // waiting for slow areas after a few seconds; they arrive in the background for the next step)
+  if(probeState!=="disabled"&&sections.length&&(!probeAt||probeWindow(now).from!==probeWindow(probeAt).from||trafficRead?.failed>0)){
     try{
       const obs=await readTraffic(sections,probeWindow(now));
       if(genStale(g)) return false;
       if(obs.ignoredBoxes){ probeState="disabled"; probeRows=[]; prof=null;
         probeInfo=`Stride ignored the map-box filter (${obs.ignoredBoxes} positions outside) — traffic features off`; log(probeInfo); }
+      else if(prof&&obs.areas&&obs.failed>=obs.areas){ trafficRead=obs; log("traffic: no area answered, keeping the last picture"); }   // asked again at the next step
       else{ probeAt=now; probeRows=obs.rows; trafficRead=obs; }
     }catch(e){ log("traffic failed: "+e.message); }
   }

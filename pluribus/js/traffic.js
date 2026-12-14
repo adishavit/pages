@@ -24,10 +24,15 @@ const ASM={C:100, sigmaSec:25, sigmaMin:150, sigmaMax:600, tau:300, cFree:60/3.6
 function routeBearing(a){const p=pointAt(a),q=pointAt(Math.min(routeLen(),a+40));return brgOf({lat:p[0],lon:p[1]},{lat:q[0],lon:q[1]});}
 const angDiff=(a,b)=>{const d=Math.abs(a-b)%360;return d>180?360-d:d;};
 // @end-route-model
+// @route-model
+// The snapshot Worker runs this too: a line it starts afresh (unused for 10 min, or after a deploy) shows the last
+// picture it saved (kept 24 h in its storage) with its first buses, instead of an all-blue route until its traffic reads
+// finish. Same freshness rule as here: only cells measured within CARRY_MS.
 function restoreSavedProf(){   // the last congestion picture of this direction (saved by the last probe run), while fresh data is on its way
   try{ const c=JSON.parse(load("prof220:"+REF)||"null");
     if(!prof&&c&&(!c.road||c.road===trafficRoadKey())&&Date.now()-c.p.tRef<CARRY_MS&&Math.abs(c.L-routeLen())<50){ prof=c.p; for(let k=0;k<prof.n;k++) if(Date.now()-prof.mt[k]>=CARRY_MS){prof.conf[k]=0;prof.pace[k]=prof.plan[k];prof.nv[k]=0;} log(`traffic: showing saved picture from ${hm(c.t)}`); return true; } }catch(_){}
   return false; }
+// @end-route-model
 function staggerStrip(){   // loading: each piece of the loop track pulses a little later than the one before -> a wave along the line
   if(!document.body.classList.contains("tload")) return;
   document.querySelectorAll("#stripIn svg polyline").forEach((e,i)=>{ e.style.animationDelay=(-1+i*.06)%1+"s"; }); }

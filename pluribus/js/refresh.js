@@ -56,17 +56,23 @@ async function refresh(){
       try{ snap=await readPollSnapshot(REF);
         if(genStale(g)) return;
         // the Worker is still reading Stride for this line (a line nobody had open: ~25 s for 484 on 3 Dec): show the
-        // live feed's buses meanwhile (seconds old, under a second to read)
-        if(snap.stage==="route"){ drawSnapshotRoad(snap); soon=3000; await supplementSnapshotLive(); return; }
-        if(snap.stage==="stale"){   // the Worker is refreshing an older picture (Stride slow): ask again in 3 s
+        // live feed's buses meanwhile (seconds old, under a second to read). Its buses usually follow within 1-3 s
+        // (484 on 14 Dec: buses ready on the Worker 1.2 s after the road, shown 3.9 s later with a 3 s retry): ask
+        // again after 1 s, slowing to 3 s.
+        if(snap.stage==="route"){ drawSnapshotRoad(snap); refresh.routeN=(refresh.routeN||0)+1; soon=Math.min(3000,500+refresh.routeN*500); await supplementSnapshotLive(); return; }
+        refresh.routeN=0;
+        if(snap.stage==="stale"){   // the Worker is refreshing an older picture (Stride slow): ask again in 2 s
           if(!refresh.staleSince) refresh.staleSince=Date.now();
-          if(Date.now()-refresh.staleSince<60000){ soon=3000; log("snapshot: refreshing ("+snap.id+")"); return; }
+          if(Date.now()-refresh.staleSince<60000){ soon=2000; log("snapshot: refreshing ("+snap.id+")"); return; }
           throw Error("stale for over a minute"); }
         refresh.staleSince=0;
         // the full picture (traffic) follows the first stage within seconds to a minute: keep asking (3 s, slowing to
-        // 10 s) for up to a minute of the same first stage, then the normal poll
+        // 10 s) for up to a minute of the same first stage, then the normal poll. While only the buses are there (the
+        // traffic still on its way), ask every 2 s, slowing to 5 s, for up to 3 minutes: the old minute cut-off left a
+        // slow traffic stage waiting up to a minute more (947 on 14 Dec: no traffic 35 s after opening).
         if(refresh.lastId!==snap.id){ refresh.lastId=snap.id; refresh.sameSince=Date.now(); refresh.sameN=0; } else refresh.sameN++;
-        const seen=Date.now()-refresh.sameSince>60000;
+        const waitingTraffic=snap.stage==="buses"&&Date.now()-refresh.sameSince<180000;
+        const seen=!waitingTraffic&&Date.now()-refresh.sameSince>60000;
         applySnapshot(snap);
         // A newly generated snapshot can contain old GPS data (Stride minutes behind): add the live feed's positions
         if(Date.now()-(snap.newestObservation??0)>STALE_MIN*60000){
@@ -82,7 +88,8 @@ async function refresh(){
           const delay=snap.refreshAt-Date.now();
           soon=delay>0?Math.min(60000,Math.max(2000,delay+Math.random()*1200)):seen?30000:5000;
         }
-        if(!seen&&(snap.stage==="buses"||Date.now()-snap.asOf>60000)) soon=Math.min(10000,3000+refresh.sameN*2000);
+        if(waitingTraffic) soon=Math.min(5000,2000+refresh.sameN*500);
+        else if(!seen&&Date.now()-snap.asOf>60000) soon=Math.min(10000,3000+refresh.sameN*2000);
       }catch(e){ if(genStale(g)||refreshQueued) return; snap=null; snapRetryAt=Date.now()+60000; log("snapshot Worker unavailable ("+e.message+"): producing here"); }
     }
     if(!snap){

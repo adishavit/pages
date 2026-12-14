@@ -7,7 +7,7 @@ function createModel(LINE,ref,upstream=fetch,traffic=createTrafficStore(upstream
   const sharedRoute=null, snapshotBase="", MY_STOP="", SEL_BUS=null;
   const DIR_GEN=0, switching=false, genStale=()=>false;
   const noop=()=>{}, log=noop, render=noop, renderTitle=noop, renderLineOpts=noop;
-  const step=noop, scheduleLineRetry=noop, refresh=noop, restoreSavedProf=()=>false;
+  const step=noop, scheduleLineRetry=noop, refresh=noop;
   const drawStops=()=>layoutRoute();
   const memory=new Map(), KEEP_MS=86400000, kvKey=k=>"kv/"+LINE+"/"+ref+"/"+k;
   const store=(k,v,ttl=KEEP_MS)=>{ memory.set(k,v); try{ kv?.put(kvKey(k),v,Date.now()+ttl); }catch(_){} return true; };
