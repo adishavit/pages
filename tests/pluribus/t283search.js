@@ -1,4 +1,4 @@
-// v282: one search box for lines and stops (js/search.js).
+// v283: one search box for lines and stops (js/search.js).
 // Lines: instant suggestions and "no such line" from tt/lines.json; one block per line (operator + number) with a
 // button per direction and other versions folded away; the line closest to the user first.
 // Stops: tt/stops.json by name (no quote marks, final letters, abbreviations, a typo), city, or the sign's code; the two

@@ -95,7 +95,10 @@ def main(src, out, first=None):
     names = sorted((n for n in lines if n.strip()), key=lambda n: (len(n), n))
     with open(os.path.join(out, "lines.json"), "w", encoding="utf-8") as f:
         json.dump({"first": days[0].isoformat(), "lines": names}, f, ensure_ascii=False, separators=(",", ":"))
-    write_stops(out, days, routes, by_route, ref, stops_of, stop, english_names(z))
+    try:   # the search files; the timetables above stand without them
+        write_stops(out, days, routes, by_route, ref, stops_of, stop, english_names(z))
+    except Exception as e:
+        print("search files not written:", repr(e), file=sys.stderr)
     with open(os.path.join(out, "meta.json"), "w") as f:
         json.dump({"built": dt.datetime.now(il).isoformat(timespec="seconds"), "first": days[0].isoformat(), "last": days[-1].isoformat(),
                    "lines": len(lines), "routes": sum(map(len, lines.values()))}, f)
