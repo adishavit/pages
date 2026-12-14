@@ -96,6 +96,16 @@ const tick=ms=>new Promise(r=>setTimeout(r,ms||30));
   assert.equal(run(`(()=>{ const keep=SEARCH_STOPS; SEARCH_STOPS=prepStops({first:d0,cities:["ירושלים"],routes:[[1,"28",0,"עין כרם","ירושלים",0],[2,"28",0,"עין כרם","ירושלים",0],[3,"33",0,"גילה","ירושלים",0]],
     stops:[["547","שדרות הרצל/הר הרצל",0,3177000,3518000,[0,1,2]]]}); const d=document.createElement("div"); d.innerHTML=stopLinesHtml({stops:SEARCH_STOPS.stops});
     SEARCH_STOPS=keep; return [...d.querySelectorAll(".dopt")].map(b=>b.dataset.line+":"+b.querySelector(".nx").dataset.nx).join(" "); })()`),"28:1,2|547 33:3|547");
+  // 5d. the other direction of a line at that stop shares its row, behind a swap button
+  assert.equal(run(`(()=>{ const keep=SEARCH_STOPS; SEARCH_STOPS=prepStops({first:d0,cities:["ירושלים"],routes:[[1,"28",0,"עין כרם","ירושלים",0],[2,"28",0,"גבעת שאול","ירושלים",0]],
+    stops:[["547","שדרות הרצל/הר הרצל",0,3177000,3518000,[0]],["1222","שדרות הרצל/הר הרצל",0,3177010,3518010,[1]]]});
+    const d=document.createElement("div"); d.innerHTML=stopLinesHtml({stops:SEARCH_STOPS.stops}); SEARCH_STOPS=keep;
+    const l=d.querySelectorAll(".l1"), r=[...l[0].querySelectorAll(".lrow")];
+    return [l.length,r.length,r.filter(b=>b.hidden).length,!!l[0].querySelector(".swap")].join(); })()`),"1,2,1,true","one row, two directions, one shown, a swap");
+  // 5e. the words as a phrase come first: Mount Herzl before Herzl Blvd at Mount Shomron
+  run(`window.HY=prepStops({first:d0,cities:["אשדוד","ירושלים"],routes:[[1,"1",0,"x","",0]],
+    stops:[["19370","שדרות הרצל/הר שומרון",0,3180000,3465000,[0]],["6185","הר הרצל",1,3177000,3518000,[0]]]})`);
+  assert.equal(run(`findStops(HY,"הר הרצל",[31.8,34.65])[0].name`),"הר הרצל");
   // 6. the sign's code: the stop opens with its lines; the next departures fill in; a tap boards there
   await run(`runSearch("21472")`);
   const box=w.document.querySelector("#stopOpts .sgl");
@@ -104,7 +114,7 @@ const tick=ms=>new Promise(r=>setTimeout(r,ms||30));
   assert.deepEqual(rows.map(r=>r.dataset.line),["18","480"],"lines by number");
   assert.match(rows[1].textContent,/ירושלים/,"where it goes");
   await tick(80);
-  assert.match(rows[1].querySelector(".nx").textContent,/·/,"next departures or 'no more today': "+rows[1].textContent);
+  assert.match(rows[1].querySelector(".nx").textContent,/^(\d\d:\d\d(, \d\d:\d\d)?|no more today)$/,"next departures or 'no more today': "+rows[1].textContent);
   rows[1].click(); assert.equal(run("JSON.stringify(switched)"),JSON.stringify({ref:"4801",line:"480",stop:"21472"}),"opens line 480 boarding at 21472");
   // 7. trips to a stop: from the user's location, direct lines from stops within a walk, by arrival time
   run(`ME={lat:32.0750,lon:34.7910}`);   // by Azrieli mall

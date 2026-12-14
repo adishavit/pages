@@ -68,6 +68,7 @@ function findStops(ix,q,here,limit=12){
     for(const s of ix.stops){ let sc=0;
       for(const w of qt){ const v=Math.max(wordScore(w,s.toks),.8*wordScore(w,s.ctoks)); if(!v){ sc=-1; break; } sc+=v; }
       if(sc<0) continue;
+      if(qt.length>1&&s.key.includes(qn)) sc+=1;   // the words together, in that order ("הר הרצל" as a phrase)
       // how well the words match comes first (a whole word beats the start of one); among equal matches, busier
       // stops, then closer ones: a stop is often where you are going, not where you are (at most 3 + 1 points)
       sc=sc*4+Math.min(3,.5*Math.log2(1+s.ks.length+s.ka.length));
@@ -116,10 +117,10 @@ function routeFrac(r,here){ const t=here&&typeof ttRoutes!=="undefined"&&ttRoute
 // One row per line: its number, the direction shown, and a button that swaps to the other direction. The direction
 // shown first is the one you are on, else the one that has more of its route ahead of you (where you'd ride it).
 function lineRow(g,r,hidden){ const p=prettyRoute(r), n=routeTrips(r), cur=String(r.line_ref)===String(REF);
-  const meta=[g.agency, n===0?"no trips today":n!=null?`${n} trip${n===1?"":"s"} today`:"", g.m!=null&&ME?fmtDist(g.m):""].filter(Boolean).join(" · ");
+  const meta=[g.agency?`<bdi lang="he">${esc(g.agency)}</bdi>`:"", n===0?"no trips today":n!=null?`${n} trip${n===1?"":"s"} today`:"", g.m!=null&&ME?fmtDist(g.m):""].filter(Boolean).join(" · ");
   return `<button class="dopt lrow${cur?" cur":""}${n===0?" none":""}"${hidden?" hidden":""} data-ref="${esc(r.line_ref)}" data-line="${esc(r.route_short_name)}">`+
     `<b class="ln">${esc(g.num)}</b><span class="lt">`+(p.loop?`<bdi dir="rtl" lang="he" class="rt">↺ ${esc(p.from)}</bdi>`:routeHtml(p.from,p.to))+
-    `<span class="mut nt">${cur?'<span class="badge b-live">current</span> ':""}${esc(meta)}</span></span></button>`; }
+    `<span class="mut nt">${cur?'<span class="badge b-live">current</span> ':""}${meta}</span></span></button>`; }
 function lineGroupsHtml(list){
   const here=searchHere();
   return groupLines(list,here).map(g=>{ const more=g.dirs.flatMap(rs=>rs.slice(1)), mains=g.dirs.map(rs=>rs[0]);
@@ -150,10 +151,13 @@ function stopLinesHtml(p){
     const key=r.num+"|"+s.code+"|"+to; if(by.has(key)) by.get(key).refs.push(r.ref); else by.set(key,{r,s,to,refs:[r.ref]}); }
   const rows=[...by.values()].sort((a,b)=>lineSort(a.r.num,b.r.num)||a.to.localeCompare(b.to));
   if(!rows.length) return `<div class="mut">No line boards here.</div>`;
-  return rows.map(({r,s,to,refs})=>`<button class="dopt" data-ref="${esc(r.ref)}" data-line="${esc(r.num)}" data-stop="${esc(s.code)}">`+
-    `<b class="ln">${esc(r.num)}</b> <bdi dir="rtl" lang="he" class="rt">${esc(to)}</bdi>`+
-    `${p.stops.length>1?`<span class="mut nt"> · stop ${esc(s.code)}</span>`:""}`+
-    `<span class="mut nt nx" data-nx="${esc(refs.join(","))}|${esc(s.code)}"></span></button>`).join(""); }
+  const nums=new Map(); for(const x of rows){ if(!nums.has(x.r.num)) nums.set(x.r.num,[]); nums.get(x.r.num).push(x); }
+  // one row per line number; where it goes in each direction (often from the other side of the street) swaps in place
+  return [...nums.values()].map(xs=>`<div class="l1 sl">`+xs.map(({r,s,to,refs},i)=>
+    `<button class="dopt lrow"${i?" hidden":""} data-ref="${esc(r.ref)}" data-line="${esc(r.num)}" data-stop="${esc(s.code)}">`+
+    `<b class="ln">${esc(r.num)}</b><span class="lt"><bdi dir="rtl" lang="he" class="rt">${esc(to)}</bdi>`+
+    `<span class="mut nt">${p.stops.length>1?`stop ${esc(s.code)}`:""}<span class="nx" data-nx="${esc(refs.join(","))}|${esc(s.code)}"></span></span></span></button>`).join("")+
+    (xs.length>1?`<button class="swap" type="button" aria-label="Other direction" title="Other direction">⇄</button>`:"")+`</div>`).join(""); }
 // next departures from a stop, from the route's timetable file (today's trips; offsets from the first stop)
 async function nextAtStop(num,ref,code,n=2){
   const f=await ttFile(num), t=f&&ttRoutes.get(String(ref)); if(!t) return null;
@@ -165,7 +169,8 @@ async function nextAtStop(num,ref,code,n=2){
 function fillNext(el){
   for(const x of el.querySelectorAll("[data-nx]")){ const [refs,code]=x.dataset.nx.split("|"), btn=x.closest(".dopt"), num=btn.dataset.line;
     Promise.all(refs.split(",").map(ref=>nextAtStop(num,ref,code).then(ts=>(ts||[]).map(t=>({t,ref})),()=>[]))).then(all=>{
-      const ts=all.flat().sort((a,b)=>a.t-b.t).slice(0,2); x.textContent=ts.length?` · ${ts.map(a=>hm(a.t)).join(", ")}`:" · no more today";
+      const ts=all.flat().sort((a,b)=>a.t-b.t).slice(0,2); const sep=x.previousSibling&&x.previousSibling.textContent.trim()?" · ":"";
+      x.textContent=sep+(ts.length?ts.map(a=>hm(a.t)).join(", "):"no more today");
       if(ts.length) btn.dataset.ref=ts[0].ref; }); } }   // a tap opens the version that comes next
 
 // --- trips to a stop: direct lines from stops within a walk of the user (or the map's middle) to the chosen place,
