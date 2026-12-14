@@ -7,6 +7,9 @@ setSheet(0);   // start minimal: most of the screen for the map
 let sheetTouched=false; addEventListener("pointerdown",e=>{ if(e.target.closest&&e.target.closest("#grab,#hero")) sheetTouched=true; },true);
 const refitSheet=()=>{ if(!sheetTouched&&sheetIdx===1) setSheet(1); };
 if(document.fonts&&document.fonts.ready) document.fonts.ready.then(refitSheet);
+// label widths were measured with the fallback font. Here, not in refresh.js: with the fonts already loaded this runs at
+// once, and from refresh.js that was before ui.js had defined tracking ("tracking is not defined" at start)
+if(document.fonts&&document.fonts.ready) document.fonts.ready.then(()=>{ labWc.clear(); if(lastModel) render(); });
 // opened without a line (the home screen icon, a bookmark of the bare address): start on home, where your saved
 // lines and stops and the stops near you are; the default line still loads behind it. Run as an installed app (full
 // screen, if it ever is), every launch from the icon starts there whatever address it was added from (not a reload, and

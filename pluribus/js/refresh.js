@@ -128,7 +128,6 @@ async function bootFromSnapshot(){
     if(!okCount&&!inFlight) refresh();
   }catch(e){ log("snapshot at start: "+e.message); }
 }
-if(document.fonts&&document.fonts.ready) document.fonts.ready.then(()=>{ labWc.clear(); if(lastModel) render(); });   // label widths were measured with the fallback font
 setInterval(()=>{ // ticking clocks + countdown
   if(document.hidden) return;
   // Recover an overdue timer even if the browser missed the resume event.
