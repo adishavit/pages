@@ -16,7 +16,7 @@
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous" onerror="this.onerror=null;this.href='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css'">
 <link rel="preload" as="font" type="font/woff2" href="fonts/inter-latin-800.woff2" crossorigin>
 <link rel="preload" as="font" type="font/woff2" href="fonts/inter-latin-600.woff2" crossorigin>
-<link rel="stylesheet" href="css/pluribus.css?v=v289">
+<link rel="stylesheet" href="css/pluribus.css?v=v290">
 </head>
 <body>
 <div id="map"></div>
@@ -26,7 +26,7 @@
   <button id="btnMe" class="chip icon" title="My location" aria-label="Show my location"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="2" fill="currentColor" stroke="none"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3"/></svg></button>
 </div>
 <div id="pick" class="set" role="dialog" aria-label="Search" hidden>
-  <form id="lineForm" role="search"><input id="lineIn" type="search" enterkeyhint="search" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Line, stop, or stop code" aria-label="Search for a line, a stop, or a stop code"><button id="pickX" type="button" class="pkx" aria-label="Close search">✕</button></form>
+  <form id="lineForm" role="search"><input id="lineIn" type="search" enterkeyhint="search" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Line, stop, or stop code" aria-label="Search for a line, a stop, or a stop code"><button id="pickX" type="button" class="pkx" aria-label="Close search">Cancel</button></form>
   <div id="sugg" aria-label="Line numbers"></div>
   <div id="searchMsg" class="mut" role="status"></div>
   <div id="lineOpts"></div>
@@ -93,17 +93,17 @@ setTimeout(function(){ if(window.__appStarted) return; var d=document.createElem
 </script>
 <script>if(!window.L)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"><\/script>')</script>
 <!-- The app, as classic scripts sharing one global scope, in this order. ?v= is the app VERSION (js/core.js): bump all together. -->
-<script src="js/core.js?v=v289"></script>
-<script src="js/line.js?v=v289"></script>
-<script src="js/map.js?v=v289"></script>
-<script src="js/state.js?v=v289"></script>
-<script src="js/traffic.js?v=v289"></script>
-<script src="js/live.js?v=v289"></script>
-<script src="js/render.js?v=v289"></script>
-<script src="js/strip.js?v=v289"></script>
-<script src="js/refresh.js?v=v289"></script>
-<script src="js/ui.js?v=v289"></script>
-<script src="js/search.js?v=v289"></script>
-<script src="js/start.js?v=v289"></script>
+<script src="js/core.js?v=v290"></script>
+<script src="js/line.js?v=v290"></script>
+<script src="js/map.js?v=v290"></script>
+<script src="js/state.js?v=v290"></script>
+<script src="js/traffic.js?v=v290"></script>
+<script src="js/live.js?v=v290"></script>
+<script src="js/render.js?v=v290"></script>
+<script src="js/strip.js?v=v290"></script>
+<script src="js/refresh.js?v=v290"></script>
+<script src="js/ui.js?v=v290"></script>
+<script src="js/search.js?v=v290"></script>
+<script src="js/start.js?v=v290"></script>
 </body>
 </html>

@@ -42,7 +42,7 @@ const tick=ms=>new Promise(r=>setTimeout(r,ms||30));
     ME={lat:31.77,lon:35.2};   // in Jerusalem
     openPicker(true);`);
   await tick(50);
-  // 0. compact for a small phone: the box is the panel's first row, closed by an ✕ beside it (no title row, no Find
+  // 0. compact for a small phone: the box is the panel's first row, closed by Cancel beside it (no title row, no Find
   // button), and it has the focus as the panel opens, so the keyboard comes up in the same tap
   { const d=w.document, f=$("lineForm");
     assert.equal(d.activeElement,$("lineIn"),"the search box has the focus");

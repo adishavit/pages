@@ -289,7 +289,7 @@ details#diag{margin-top:16px;border-top:1px solid var(--line);padding-top:10px}
 .sbus{cursor:pointer}
 #pick form{display:flex;gap:6px;align-items:center}#pick input{flex:1;min-width:0;font:inherit;font-size:16px;padding:7px 10px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--fg)}
 /* search results: line blocks (number, place, operator; a button per direction) and stop places (tap for the lines there) */
-.pkx{flex:none;width:40px;height:38px;border:0;border-radius:10px;background:none;color:var(--mut);font-size:18px;cursor:pointer}
+.pkx{flex:none;min-width:44px;height:38px;border:0;border-radius:10px;background:none;color:var(--acc);font:inherit;font-size:15px;padding:0 4px;cursor:pointer}
 #sugg{display:flex;gap:6px;margin:6px 0 0;overflow-x:auto;scrollbar-width:none}#sugg:empty{display:none}#sugg .sug{flex:none;box-shadow:none;border:1px solid var(--line);background:var(--card);min-width:44px;min-height:34px;font-weight:600}
 #searchMsg{font-size:14px;margin:6px 2px 0}#searchMsg:empty{display:none}
 #pick h3{font-size:12px;line-height:16px;color:var(--mut);margin:8px 2px 0}
@@ -308,7 +308,7 @@ details#diag{margin-top:16px;border-top:1px solid var(--line);padding-top:10px}
 .lrow .lt{display:flex;flex-direction:column;min-width:0;line-height:1.25}.lrow .lt .rt,.lrow .lt .nt{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .l1>.swap{grid-column:2;grid-row:1;width:44px;height:40px;border:0;border-radius:10px;background:none;color:var(--acc);font-size:18px;cursor:pointer}
 .l1>.more{grid-column:1/3;padding:0 2px 4px}
-.more summary{font-size:13px;color:var(--mut);padding:4px 2px;cursor:pointer}
+.more summary{font-size:12px;line-height:16px;color:var(--mut);padding:0 2px 4px;cursor:pointer}#pick .l1>.more>summary{padding-left:42px;margin-top:-4px}
 .sgh{display:block;width:100%;min-height:44px;text-align:left;font:inherit;color:var(--fg);background:none;border:0;padding:4px 2px;cursor:pointer;line-height:1.25}
 .sgn{display:flex;align-items:baseline;font-size:15px;font-weight:600;white-space:nowrap;min-width:0}.sgn>bdi{overflow:hidden;text-overflow:ellipsis;min-width:0}.sgn .mut,.sgn .dist{font-weight:400;flex:none}
 .sgm{display:block;font-size:12px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.sgm .lnum{margin-top:0}
