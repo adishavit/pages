@@ -151,6 +151,46 @@ function fillNext(el){
   for(const x of el.querySelectorAll("[data-nx]")){ const [ref,code]=x.dataset.nx.split("|"), num=x.closest(".dopt").dataset.line;
     nextAtStop(num,ref,code).then(ts=>{ if(!ts) return; x.textContent=ts.length?` · ${ts.map(hm).join(", ")}`:" · no more today"; },()=>{}); } }
 
+// --- trips to a stop: direct lines from stops within a walk of the user (or the map's middle) to the chosen place,
+// by when they arrive there (walk to the stop, the next departure in the timetable, the ride). Times are scheduled;
+// opening one shows that line with both stops set, and its live arrival there.
+const WALK_M=800, WALK_MPS=1.2, WALK_DETOUR=1.3, TRIP_HOURS=3;
+const walkMin=m=>Math.max(1,Math.round(m*WALK_DETOUR/WALK_MPS/60));
+async function tripsTo(p,here,now=Date.now()){
+  const ix=SEARCH_STOPS; if(!ix||!here) return null;
+  const dLat=WALK_M/111000, dLon=WALK_M/(111000*Math.cos(here[0]*Math.PI/180));
+  const near=ix.stops.filter(s=>Math.abs(s.lat-here[0])<dLat&&Math.abs(s.lon-here[1])<dLon).map(s=>({s,m:dist(here[0],here[1],s.lat,s.lon)})).filter(x=>x.m<=WALK_M);
+  const dest=new Set(p.stops.map(s=>s.code)), destK=new Set(p.stops.flatMap(s=>s.ks.concat(s.ka)));
+  if(near.some(x=>dest.has(x.s.code))) return {walk:walkMin(Math.min(...near.filter(x=>dest.has(x.s.code)).map(x=>x.m))),trips:[]};
+  const cand=new Map();   // route index -> origin stops near here that board it
+  for(const x of near) for(const k of x.s.ks) if(destK.has(k)){ if(!cand.has(k)) cand.set(k,[]); cand.get(k).push(x); }
+  const trips=[];
+  await Promise.all([...cand].map(async([k,origins])=>{ const r=ix.routes[k];
+    const f=await ttFile(r.num), t=f&&ttRoutes.get(String(r.ref)); if(!t) return;
+    const at=code=>t.stops.findIndex(x=>String(x[1])===String(code));
+    const di=t.stops.findIndex(x=>dest.has(String(x[1]))); if(di<0) return;
+    let best=null;
+    for(const o of origins){ const oi=at(o.s.code); if(oi<0||oi>=di) continue;   // the bus has to get to the origin first
+      const ready=now+walkMin(o.m)*60000, off0=t.stops[oi][6], off1=t.stops[di][6];
+      for(const k2 of [-1,0]){ const d=dayIL(k2), tb=t.tables[t.days[d]]; if(!tb) continue; const t0=ilMidnight(d);
+        for(const [s0] of tb){ const dep=t0+(s0+off0)*1000; if(dep<ready||dep>now+TRIP_HOURS*3600000) continue;
+          const arr=t0+(s0+off1)*1000; if(!best||arr<best.arr) best={r,o,dep,arr,dest:t.stops[di],to:p}; } } }
+    if(best) trips.push(best); }));
+  trips.sort((a,b)=>a.arr-b.arr);
+  return {trips:trips.slice(0,6),walk:null}; }
+function tripsHtml(res,fromMe){
+  if(!res) return `<div class="mut">Trip search needs the stop list.</div>`;
+  if(res.walk!=null) return `<div class="mut">It's about a ${res.walk} min walk from ${fromMe?"you":"the middle of the map"}.</div>`;
+  if(!res.trips.length) return `<div class="mut">No direct line from within ${WALK_M} m of ${fromMe?"you":"the middle of the map"} in the next ${TRIP_HOURS} hours.</div>`;
+  return res.trips.map(x=>`<button class="dopt trip" data-ref="${esc(x.r.ref)}" data-line="${esc(x.r.num)}" data-stop="${esc(x.o.s.code)}" data-to="${esc(x.dest[1])}">`+
+    `<b class="ln">${esc(x.r.num)}</b> <span>arrive <b>${hm(x.arr)}</b></span>`+
+    `<span class="mut nt"> · walk ${walkMin(x.o.m)} min to <bdi dir="rtl" lang="he">${esc(shortName(x.o.s.name))}</bdi>, leaves ${hm(x.dep)} · ${Math.round((x.arr-x.dep)/60000)} min ride</span></button>`).join("")+
+    `<div class="mut nt">Scheduled times. Open a trip for the live arrival.</div>`; }
+async function showTrips(btn){ const p=searchPlaces[+btn.dataset.go], box=btn.parentElement.querySelector(".trips"); if(!p||!box) return;
+  const here=searchHere(), fromMe=!!ME; box.hidden=false; box.innerHTML=`<div class="mut">Finding trips…</div>`;
+  try{ box.innerHTML=`<h3>Trips from ${fromMe?"your location":"the middle of the map"}</h3>`+tripsHtml(await tripsTo(p,here),fromMe); }
+  catch(e){ log("trips: "+e.message); box.innerHTML=`<div class="mut">Trip search failed.</div>`; } }
+
 // --- the box
 let SEARCH_STOPS=null, searchSeq=0, searchT=0, searchPlaces=[];
 function searchReset(){ clearTimeout(searchT); searchSeq++; $("lineIn").value=""; $("sugg").innerHTML=""; $("stopOpts").innerHTML=""; $("searchMsg").textContent=""; searchPlaces=[];
@@ -189,7 +229,8 @@ async function runSearch(q){
 }
 function openPlace(btn){ const p=searchPlaces[+btn.dataset.place], box=btn.nextElementSibling; if(!p) return;
   const open=box.hidden; box.hidden=!open; btn.setAttribute("aria-expanded",String(open));
-  if(open&&!box.dataset.done){ box.dataset.done="1"; box.innerHTML=stopLinesHtml(p); fillNext(box); } }
+  if(open&&!box.dataset.done){ box.dataset.done="1";
+    box.innerHTML=`<button class="chip go" type="button" data-go="${btn.dataset.place}">Trips to here</button><div class="trips" hidden></div><h3>Lines from this stop</h3>`+stopLinesHtml(p); fillNext(box); } }
 (function(){
   const inp=$("lineIn");
   inp.addEventListener("input",()=>{ clearTimeout(searchT); const v=inp.value; searchT=setTimeout(()=>runSearch(v),180); });
@@ -197,5 +238,6 @@ function openPlace(btn){ const p=searchPlaces[+btn.dataset.place], box=btn.nextE
   $("sugg").addEventListener("click",e=>{ const b=e.target.closest(".sug"); if(!b) return; inp.value=b.dataset.q; clearTimeout(searchT); runSearch(b.dataset.q); });
   $("pick").addEventListener("click",e=>{
     const h=e.target.closest(".sgh"); if(h){ openPlace(h); return; }
-    const b=e.target.closest(".dopt[data-ref]"); if(b) switchTo(b.dataset.ref,b.dataset.line,b.dataset.stop); });
+    const g=e.target.closest(".go"); if(g){ showTrips(g); return; }
+    const b=e.target.closest(".dopt[data-ref]"); if(b) switchTo(b.dataset.ref,b.dataset.line,b.dataset.stop,b.dataset.to); });
 })();

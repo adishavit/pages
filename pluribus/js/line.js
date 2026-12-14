@@ -220,9 +220,9 @@ async function switchDirInPlace(ref){
 function rememberMap(preserve=false){
   try{ if(HAVE_MAP){ const c=map.getCenter(); sessionStorage.setItem("mapView",JSON.stringify({lat:c.lat,lng:c.lng,z:map.getZoom(),preserve,selected:preserve?SEL_BUS:null})); } }catch(_){}
 }
-function switchTo(ref,line,stop){   // keep the map where it is across the reload; the new line then glides into view
+function switchTo(ref,line,stop,to){   // keep the map where it is across the reload; the new line then glides into view
   rememberMap();
-  const p=new URLSearchParams();p.set("line",line||LINE);p.set("ref",ref);if(stop)p.set("stop",stop);   // stop: picked in a stop search
+  const p=new URLSearchParams();p.set("line",line||LINE);p.set("ref",ref);if(stop)p.set("stop",stop);if(to)p.set("to",to);   // boarding / getting-off stop: picked in a search
   p.set("v",Date.now().toString(36));   // unique URL: the browser may hold an older copy of the page under the plain one (seen: switching direction loaded an old version)
   location.search=p.toString(); }
 

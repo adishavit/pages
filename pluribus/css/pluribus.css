@@ -305,6 +305,8 @@ details#diag{margin-top:16px;border-top:1px solid var(--line);padding-top:10px}
 .sgn{display:flex;align-items:baseline;font-size:15px;font-weight:600}.sgn .mut{font-weight:400}
 .sgm{display:block;font-size:12px;margin-top:2px}.sgm .code{white-space:nowrap}
 .sgl .dopt{font-size:14px}
+.sgl .go{margin:8px 0 2px;box-shadow:none;border:1px solid var(--acc);color:var(--acc);background:var(--bg);font-weight:600;min-height:40px}
+.trip b{font-weight:700}
 /* dark: chips keep a hairline (a shadow barely shows); handle and bus/live colours lifted for contrast */
 @media (prefers-color-scheme:dark){.chip{border:1px solid var(--line)}#grab i{background:#3a3d42}:root{--live:#9fa8ff;--str:#7c8cf0;--sig:#66bb6a}}
 #trackingMode,#trackingBands{font:inherit;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:9px;max-width:100%}

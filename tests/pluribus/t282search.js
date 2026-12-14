@@ -31,11 +31,11 @@ const tick=ms=>new Promise(r=>setTimeout(r,ms||30));
         routes:[[4801,"480",0,"ת. מרכזית ירושלים","ירושלים",0],[4802,"480",0,"מרכז","תל אביב יפו",0],[1001,"1",1,"נווה יעקב","ירושלים",0],[5001,"18",0,"רידינג","תל אביב יפו",0]],
         stops:[["21472","קניון עזריאלי/דרך מנחם בגין",0,3207460,3479060,[0,3]],["21480","קניון עזריאלי/דרך מנחם בגין",0,3207480,3479080,[1]],
                ["20001","ת. רכבת תל אביב- סבידור/רציפים A",0,3208316,3479609,[3]],["100","הדסה עין כרם",1,3176500,3515000,[2]],
-               ["22222","עזריאלי מודיעין",1,3190000,3501000,[]]]}};
+               ["22222","עזריאלי מודיעין",1,3190000,3501000,[]],["300","ת. מרכזית ירושלים",1,3178900,3520300,[-1]]]}};
     window.asked=[]; window.switched=null;
     window.fetch=async url=>{ const k=String(url).replace(TT_BASE,""); asked.push(k); const v=FILES[k]; return {ok:!!v,status:v?200:404,json:async()=>JSON.parse(JSON.stringify(v))}; };
     getPages=async(label,url)=>{ const t=await fromTimetable(url); if(t) return t; asked.push("stride:"+label); return []; };
-    switchTo=(ref,line,stop)=>{ switched={ref:String(ref),line,stop}; };
+    switchTo=(ref,line,stop,to)=>{ switched={ref:String(ref),line,stop,to}; };
     ME={lat:31.77,lon:35.2};   // in Jerusalem
     openPicker(true);`);
   await tick(50);
@@ -85,7 +85,22 @@ const tick=ms=>new Promise(r=>setTimeout(r,ms||30));
   await tick(80);
   assert.match(rows[1].querySelector(".nx").textContent,/·/,"next departures or 'no more today': "+rows[1].textContent);
   rows[1].click(); assert.equal(run("JSON.stringify(switched)"),JSON.stringify({ref:"4801",line:"480",stop:"21472"}),"opens line 480 boarding at 21472");
-  // 7. empty box: back to this line's directions and the recent lines
+  // 7. trips to a stop: from the user's location, direct lines from stops within a walk, by arrival time
+  run(`ME={lat:32.0750,lon:34.7910}`);   // by Azrieli mall
+  await run(`runSearch("מרכזית ירושלים")`);
+  const pl=w.document.querySelector("#stopOpts .sgh"); pl.click();
+  assert.match(pl.nextElementSibling.textContent,/no line|No line boards/i,"nothing boards at a last stop");
+  pl.nextElementSibling.querySelector(".go").click(); await tick(80);
+  const trips=[...pl.nextElementSibling.querySelectorAll(".trips .dopt")];
+  assert.equal(trips.length,1,"line 480 from Azrieli: "+pl.nextElementSibling.textContent);
+  assert.match(trips[0].textContent,/arrive \d\d:\d\d.*walk \d+ min to .*leaves \d\d:\d\d · 2 min ride/,trips[0].textContent);
+  trips[0].click();
+  assert.equal(run("JSON.stringify(switched)"),JSON.stringify({ref:"4801",line:"480",stop:"21472",to:"300"}),"opens 480 from Azrieli to the central station");
+  // standing next to it: just walk
+  run(`ME={lat:31.7891,lon:35.2031}`); await run(`runSearch("מרכזית ירושלים")`);
+  const pl2=w.document.querySelector("#stopOpts .sgh"); pl2.click(); pl2.nextElementSibling.querySelector(".go").click(); await tick(50);
+  assert.match(pl2.nextElementSibling.textContent,/about a 1 min walk/);
+  // 8. empty box: back to this line's directions and the recent lines
   await run(`runSearch("")`);
   assert.equal($("stopOpts").innerHTML,""); assert.equal($("sugg").innerHTML,"");
   console.log("Harness passed");
