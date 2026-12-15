@@ -5,7 +5,7 @@ window.__appParts=(window.__appParts||0)+1;
 // the visible screen height (innerHeight can be inflated by the map's oversized drawing layer).
 const vh=()=>Math.round((window.visualViewport&&visualViewport.height)||innerHeight);
 function glanceH(){ const sh=$("sheet"), h=$("hero"); if(!h) return 300; return Math.round(h.getBoundingClientRect().bottom-sh.getBoundingClientRect().top+(sh.classList.contains("peek")?60:4)); }
-const SNAP=()=>{ const H=vh(), g=Math.min(glanceH(),H*.5); return [112+Math.round(parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--sab"))||0), g, Math.max(g+120,Math.round(H*.55)), H-70]; };
+const SNAP=()=>{ const H=vh(), g=Math.min(glanceH(),H*.5); return [132+Math.round(parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--sab"))||0), g, Math.max(g+120,Math.round(H*.55)), H-70]; };
 let sheetIdx=1;
 function setSheet(i){ sheetIdx=Math.max(0,Math.min(3,i)); const sh=$("sheet");
   // measure the target layout with transitions off: mid-transition (strip still at its minimal height) the normal
@@ -38,7 +38,8 @@ const FONTS=[$("heroMin"),$("heroTxt"),$("heroAt")];
     FONTS.forEach((el,i)=>el.style.fontSize=(M.fP[i]+(M.fN[i]-M.fP[i])*e).toFixed(2)+"px");   // headline text grows/shrinks with the drag, not in one jump
     $("heroSig").style.marginTop=(M.mP+(M.mN-M.mP)*e).toFixed(2)+"px";
     sh.style.setProperty("--labA",Math.max(0,Math.min(1,(t-.45)/.55)).toFixed(3)); };   // names fade in over the upper half
-  const down=e=>{y0=e.clientY;h0=sh.getBoundingClientRect().height;moved=false;M=measure();
+  const down=e=>{ if(e.target.closest&&e.target.closest("button")) return;   // the Details button in the hero
+    y0=e.clientY;h0=sh.getBoundingClientRect().height;moved=false;M=measure();
     sh.classList.add("drag");e.target.setPointerCapture&&e.target.setPointerCapture(e.pointerId);};
   const move=e=>{if(y0==null)return;const dy=y0-e.clientY;if(Math.abs(dy)>4)moved=true; if(!moved) return;   // ignore finger tremble
     const nh=Math.max(90,Math.min(vh()-60,h0+dy)), lo=M.snaps[0], hi=M.snaps[1];
@@ -54,6 +55,10 @@ if(new URLSearchParams(location.search).has("debug")){ $("diag").hidden=false; $
 $("diag").addEventListener("toggle",()=>{ if($("diag").open) $("dbg").textContent=LOG.join("\n"); });
 $("moreBtn").addEventListener("click",()=>{ BOARD_ALL=!BOARD_ALL; renderBoard(lastModel); });
 $("board").addEventListener("click",e=>{ const r=e.target.closest(".brow[data-ref]"); if(r) selectBus(r.dataset.ref); });
+// Details (selected bus): its stop-by-stop times open above "Next at your stop", the panel raised to show them
+$("hero").addEventListener("click",e=>{ if(!e.target.closest("#detBtn")) return;
+  DETAILS=!DETAILS; renderHero(lastModel); renderBusDetails(lastModel);
+  if(DETAILS){ if(sheetIdx<2) setSheet(2); $("panes").scrollTop=0; } });
 $("diagram").addEventListener("click",e=>{const r=e.target.closest(".srow");if(r)tapStation(r.dataset.code);});
 let lensFT=50, lensFRaf=0, lensFPrev=0;
 function setLensTarget(f,jump){ lensFT=f;
@@ -306,13 +311,12 @@ const tracking=(()=>{
     return {src:"bayes",t:Math.max(now,at(e[o+1])),lo:at(e[o]),hi:at(e[o+2]),reached:e[o+3],withinFive:e[o+4]};
   }
   const percent=x=>x>=.995?"≥99%":x<.005?"<1%":Math.round(x*100)+"%";
-  function detail(p,full=false){
+  // the Bayesian 80% range as one plain phrase ("" for other methods): shown after "in N min" under the headline
+  function range(p){
     if(p?.src!=="bayes") return "";
-    const range="80% range "+hm(p.lo)+"–"+hm(p.hi);
-    const reached=p.reached>=.05?" · "+percent(p.reached)+" already reached":"";
-    const soon=full?"<br>"+percent(p.withinFive)+" by "+hm(Date.now()+300000):"";
-    return '<div class="forecastRange">'+range+reached+soon+'</div>';
+    return "80% range "+hm(p.lo)+"–"+hm(p.hi)+(p.reached>=.05?" · "+percent(p.reached)+" already reached":"");
   }
+  function detail(p){ const r=range(p); return r?'<div class="forecastRange">'+r+'</div>':""; }
   function redraw(){
     if(!paint) paint=setTimeout(()=>{
       paint=0;
@@ -321,7 +325,7 @@ const tracking=(()=>{
       // Use a fresh array to invalidate the per-render departure memo.
       const model=lastModel=lastModel.slice();
       showStatus(model);
-      renderMap(model,true); renderBoard(model); renderHero(model); renderStrip(model); renderBusCard(model);
+      renderMap(model,true); renderBoard(model); renderHero(model); renderStrip(model); renderBusDetails(model);
     },120);
   }
   function stop(){
@@ -638,7 +642,7 @@ const tracking=(()=>{
     failed=false;controls();render();
   });
   controls();
-  return {sync,position,prediction,detail,draw,key:b=>result(b)&&bands.value!=="off"?key:"",showFix:b=>enabled()?fixes.checked&&(bands.value==="all"||b.ref===SEL_BUS):b.ref===SEL_BUS};
+  return {sync,position,prediction,detail,range,draw,key:b=>result(b)&&bands.value!=="off"?key:"",showFix:b=>enabled()?fixes.checked&&(bands.value==="all"||b.ref===SEL_BUS):b.ref===SEL_BUS};
 })();
 
 $("inspectBus").onclick=()=>{
@@ -699,7 +703,7 @@ function meWatchOn(){
     const first=!ME, now=Date.now();
     meHeardAt=now;
     ME={lat,lon,acc,t:Math.min(now,Number.isFinite(p.timestamp)&&p.timestamp>0?p.timestamp:now)};
-    meWasOld=meIsOld(); renderStrip(lastModel||[]); if(typeof nearUpdate==="function") nearUpdate();
+    meWasOld=meIsOld(); if(typeof rideCheck==="function"&&rideCheck()) render(); else renderStrip(lastModel||[]); if(typeof nearUpdate==="function") nearUpdate();
     if(HAVE_MAP){
       if(!meDot){
         meAccuracy=L.circle(pos,{radius:acc,color:"#1a73e8",weight:1,fillOpacity:.1}).addTo(meLayer);

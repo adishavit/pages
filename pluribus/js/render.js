@@ -166,7 +166,7 @@ function renderBoard(model){
   const dkey=t=>new Date(t).toLocaleDateString("sv",{timeZone:TZ}); let lastDay=dkey(now);
   for(const x of p){
     if(dkey(x.t)!==lastDay){ lastDay=dkey(x.t); h+=`<div class="nowln day"><span>${new Date(x.t).toLocaleDateString("en-GB",{timeZone:TZ,weekday:"long",day:"numeric",month:"short"})}</span></div>`; }
-    const b=x.ref?bym.get(x.ref):null, m=Math.max(0,Math.round((x.t-now)/60000));
+    const b=x.ref?bym.get(x.ref):null, m=minsTo(x.t);
     const st=b&&b.start!=null?b.start:x.ref?startOf(x.ref):x.t-(s.off||0)*1000;
     const badge=x.stale&&b?`<span class="badge b-old">last seen ${hm(tms(b.r))}</span>`:x.src==="tt"?`<span class="badge b-old">scheduled</span>`:b?(b.live?`<span class="badge b-live">live</span>`:`<span class="badge b-str">recent</span>`):`<span class="badge b-str">expected</span>`;
     const away=b?stopsAway(b,s):null;
@@ -179,36 +179,53 @@ function renderBoard(model){
 // freshness pill: how old is the position behind the main prediction
 let HERO_SRC=null;   // what drives the headline: {ref} for a live bus, {tt:1} for the timetable, null for a message
 function renderFresh(){
-  // waves next to the minutes: 2 arcs ≤2 min since the bus last reported, 1 arc ≤3 min, grey dot ≤5 min (+ "N min old");
-  // clock when the headline is a timetable time. Cut-offs from the feed's own cadence: buses report ~every 60 s and the
-  // app fetches every 60 s, so 2 min covers ~78% of normal operation (measured on 22–26 Nov raw feed).
+  // waves next to the time: 2 arcs ≤2 min since the bus last reported, 1 arc ≤3 min, grey dot older (the age itself is
+  // in the evidence line: "GPS 4 min ago"); clock when the headline is a timetable time. Cut-offs from the feed's own
+  // cadence: buses report ~every 60 s and the app fetches every 60 s, so 2 min covers ~78% of normal operation
+  // (measured on 22–26 Nov raw feed).
   const el=$("heroAge"), sig=$("heroSig"), mn=$("heroMin"); if(!el||!sig) return;
   let cls="off", txt="", old=false;
   const b=HERO_SRC&&HERO_SRC.ref&&lastModel.find(x=>x.ref===HERO_SRC.ref);
   if(refreshErr){ cls="grey"; txt="Offline · retrying"; old=true; }
   else if(b&&!b.stale){ const a=Math.max(0,(Date.now()-tms(b.r))/1000);
-    if(a<=120) cls="s2"; else if(a<=180) cls="s1"; else { cls="grey"; txt=`${Math.round(a/60)} min old`; old=true; } }
-  else if(b){ cls="grey"; txt=fmtAge(Math.max(0,Date.now()-tms(b.r))/1000)+" old"; old=true; }
+    if(a<=120) cls="s2"; else if(a<=180) cls="s1"; else { cls="grey"; old=true; } }
+  else if(b){ cls="grey"; old=true; }
   else if(HERO_SRC?.tt) cls="clk";
   sig.setAttribute("class",cls); el.textContent=txt; mn.classList.toggle("old",old);
 }
+// The evidence behind a bus's time, one quiet line: which bus, how old its GPS position is, the traffic delay measured
+// between it and the stop (vs. the road's usual speed), and the method. No "on time" here: that compares with the
+// timetable, a different yardstick, and read as a contradiction beside the traffic delay.
+function evidenceHtml(b,target,p){
+  const parts=[`<b>${esc(title.num)}${b.start!=null?" "+hm(b.start):""}</b>`];
+  if(b.stale) parts.push(`last seen ${hm(tms(b.r))}`);
+  else{ const a=Math.floor(Math.max(0,Date.now()-tms(b.r))/60000); parts.push(`GPS ${a<1?"<1":a} min ago`); }
+  const d=!b.stale&&target&&target.along>b.along?trafficDelay(busNowAlong(b),target.along):null, lab=d?trafficDelayLabel(d):"";
+  if(lab) parts.push(`<span title="measured traffic between the bus and ${esc(shortName(target.name))}, vs ${esc(delayBaseline(d))}">${lab} traffic</span>`);
+  if(p&&METHODS[p.src]) parts.push(METHODS[p.src]);
+  return parts.join(" · ");
+}
 function renderHero(model){
-  // headline: "● 3 min to <stop>"; quiet line: live status · time · next buses; then a recently-passed note and the
-  // getting-off stop. The coloured dot matches the stop on the strip (yellow = boarding, blue = getting off).
+  // headline: "● <stop> 17:12" (the clock time at the stop, large; the coloured dot matches the stop on the strip:
+  // yellow = boarding, blue = getting off), at the right the time at my getting-off stop; under it "in 2 min · 80%
+  // range"; then one evidence line (bus · GPS age · traffic · method); then the next buses or a Details button. The
+  // headline and the "in" line stay when the panel is lowered.
   const s=myStop(), ts=toStop(), dot=$("heroDot"), sn=x=>`<span class="rtl">${esc(shortName(x.name))}</span>`;
-  const set=(min,txt,line,next,d,src=null,atv="")=>{ HERO_SRC=src; $("heroAt").innerHTML=atv; { const mn=$("heroMin"), prev=mn.textContent; mn.textContent=min; if(prev!==String(min)&&prev!=="–"&&!REDUCE.matches&&mn.animate) mn.animate([{transform:"translateY(40%)",opacity:0},{transform:"none",opacity:1}],{duration:320,easing:"cubic-bezier(.2,.8,.2,1)"}); } const tx=$("heroTxt"); tx.innerHTML=txt.html; tx.classList.toggle("msg",!!txt.msg);
+  const set=(min,txt,line,next,d,src=null,atv="",when="")=>{ HERO_SRC=src; $("heroAt").innerHTML=atv; $("heroWhen").innerHTML=when; { const mn=$("heroMin"), prev=mn.textContent; mn.textContent=min; if(prev!==String(min)&&prev!=="–"&&!REDUCE.matches&&mn.animate) mn.animate([{transform:"translateY(40%)",opacity:0},{transform:"none",opacity:1}],{duration:320,easing:"cubic-bezier(.2,.8,.2,1)"}); } const tx=$("heroTxt"); tx.innerHTML=txt.html; tx.classList.toggle("msg",!!txt.msg);
     $("heroStop").innerHTML=line||""; $("heroNext").innerHTML=next||""; dot.className=d==null?"off":d; renderFresh(); };
   const at=(x,t)=>`<i></i><b title="At ${esc(shortName(x.name))}">~${hm(t)}</b>`;   // right of the headline; the blue dot = the getting-off stop
+  const when=p=>{ const r=tracking.range(p); return `<b>${esc(inTxt(p.t))}</b>${r?` <span class="mut">· ${esc(r)}</span>`:""}`; };
   const sb=SEL_BUS&&model.find(b=>b.ref===SEL_BUS);
   if(sb&&(s||ts)){   // a bus is selected: every number is about it; "--" once it has passed
     const bus=`<b>${esc(title.num)}${sb.start!=null?" "+hm(sb.start):""}</b>`;
-    const aF=selAt(sb,s), aT=selAt(sb,ts);
+    const det=`<button type="button" class="chip" id="detBtn" aria-expanded="${DETAILS}">${DETAILS?"Hide details":"Details"}</button>`;
     // A missing prediction is not a pass. Never substitute another departure.
-    const boarding=s&&aF!=="passed", target=boarding?s:ts, prediction=boarding?aF:aT;
-    if(!target||prediction==="passed") return set("--",{html:`${bus} passed ${sn(ts||s)}`,msg:1},"","","off");
-    const dest=boarding&&aT&&aT!=="passed"?at(ts,aT.t):"", dotState=boarding?"on":"to";
-    if(!prediction) return set("–",{html:"ETA unavailable",msg:1},bus+" · to "+sn(target),"",dotState,{ref:sb.ref},dest);
-    return set(waitTxt(prediction.t),{html:"to "+sn(target)},`${bus} · ${hm(prediction.t)} · ${METHODS[prediction.src]}`,tracking.detail(prediction),dotState,{ref:sb.ref},dest);
+    const target=busTarget(sb);
+    if(!target) return set("--",{html:`${bus} passed ${sn(ts||s)}`,msg:1},"",det,"off");
+    const prediction=selAt(sb,target), boarding=target===s;
+    const aT=boarding&&ts&&ts.along>s.along?selAt(sb,ts):null, dest=aT&&aT!=="passed"?at(ts,aT.t):"", dotState=boarding?"on":"to";
+    if(!prediction||prediction==="passed") return set("–",{html:"ETA unavailable",msg:1},evidenceHtml(sb,target,null),det,dotState,{ref:sb.ref},dest);
+    return set(hm(prediction.t),{html:sn(target)},evidenceHtml(sb,target,prediction),det,dotState,{ref:sb.ref},dest,when(prediction));
   }
   if(!s&&LINE_FAIL&&!stops.length) return set("–",{html:"Timetable unavailable. Retrying…",msg:1},"","","off");
   if(!s&&NO_SERVICE) return set("–",{html:`No ${esc(title.num)} service today.`,msg:1},"",`<div>${nextServiceText()}</div>`,"off");
@@ -218,8 +235,9 @@ function renderHero(model){
     return set("–",{html:LINE_FAIL&&!rides.length?`Timetable unavailable. Retrying…`:loading?`Loading…`:NO_SERVICE?`No ${esc(title.num)} service today.`:`No more ${esc(title.num)} buses today at ${sn(s)}.`,msg:1},"",
       loading?"":`<div>${nextServiceText()}</div>`,"off"); }
   const nb0=p[0].ref&&model.find(b=>b.ref===p[0].ref);
-  const line=[hm(p[0].t)+" · "+METHODS[p[0].src]+(p[0].stale&&nb0?` · last seen ${hm(tms(nb0.r))}`:"")+altTxt(nb0,s,p[0]),
-              p.slice(1,3).length?"then "+p.slice(1,3).map(x=>hm(x.t)).join(", "):""].filter(Boolean).join(" · ");
+  const dep=p[0].src==="tt"&&Number.isFinite(s.off)?p[0].t-s.off*1000:null;
+  const line=nb0?evidenceHtml(nb0,s,p[0]):`<b>${esc(title.num)}${dep!=null?" "+hm(dep):""}</b> · ${p[0].src==="tt"?"Timetable, no live position yet":esc(METHODS[p[0].src]||"")}`;
+  const then=p.slice(1,3).length?`<div>Then ${p.slice(1,3).map(x=>hm(x.t)).join(", ")}</div>`:"";
   // a bus that passed my stop in the last 10 minutes
   const ps=passedMyStop(), g=[...ps].reverse().find(x=>!x.before), gb=ps[ps.length-1], ago=g?Math.round((Date.now()-g.t)/60000):null;
   const missed=g&&ago<=10?`${ago<=5?"Just missed one":"One"} · passed ${ago<=1?"a minute":ago+" min"} ago`
@@ -230,7 +248,7 @@ function renderHero(model){
     if(nb&&!nb.stale){ ta=bestPred(nb,ts); }
     if(ta==null&&Number.isFinite(ts.off)&&Number.isFinite(s.off)) ta=p[0].t+(ts.off-s.off)*1000;
     if(ta!=null) arr=at(ts,ta); }
-  set(waitTxt(p[0].t),{html:`to ${sn(s)}`},line,tracking.detail(p[0])+(missed?`<div class="missed">${missed}</div>`:""),"on",p[0].src==="tt"||!p[0].ref?{tt:1}:{ref:p[0].ref},arr);
+  set(hm(p[0].t),{html:sn(s)},line,then+(missed?`<div class="missed">${missed}</div>`:""),"on",p[0].src==="tt"||!p[0].ref?{tt:1}:{ref:p[0].ref},arr,when(p[0]));
 }
 // route as one right-to-left Hebrew phrase: origin ← destination (destination emphasised, no English in between)
 // one weight for both names: <b> inside the 600-weight chip became 900, which Segoe UI lacks for Hebrew, so a fallback font was used
@@ -281,7 +299,7 @@ function render(){
   updateLoading();
   const model=buildModel(); lastModel=model;
   tracking.sync(model);
-  renderMap(model); renderDiagram(model); renderBoard(model); renderHero(model); renderTitle(); renderTraffic(); renderAccuracy(); renderStrip(model); renderFresh(); renderBusCard(model);
+  renderMap(model); renderDiagram(model); renderBoard(model); renderHero(model); renderTitle(); renderTraffic(); renderAccuracy(); renderStrip(model); renderFresh(); renderBusDetails(model);
   $("strip").classList.toggle("pick",!myStop()&&stops.length>0); $("lineHint").style.display=myStop()?"none":"";
   $("probeInfo").textContent=(probeInfo||"not run yet")+(probeAt?` · last run ${hm(probeAt)}`:"");
   const st=$("status");

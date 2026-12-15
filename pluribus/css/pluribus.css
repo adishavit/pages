@@ -116,10 +116,11 @@ body.tload #strip.loop #stripIn svg polyline:not(.past){animation:spulse 1s ease
 #strip.loop .sbus.lo::before,#strip.loop .sbus.lo.r2::before{top:calc(-2px - var(--ph,10px));clip-path:polygon(50% 0,100% 100%,0 100%)}
 
 #hero{padding:4px 16px 8px;touch-action:none;display:flex;flex-direction:column}
-#heroMain{order:0}#heroTop{order:1}#heroNext{order:2}
+#heroMain{order:0}#heroWhen{order:1}#heroTop{order:2}#heroNext{order:3}
 #heroTop{font-size:13px;color:var(--mut);margin:4px 0 0 24px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}   /* one quiet line: live status · time · next buses */
 
 #heroMain{display:flex;align-items:baseline;gap:10px;margin-top:2px;min-width:0}
+#heroDot{order:0}#heroTxt{order:1}#heroMin{order:2}#heroSig{order:3}#heroTxt.msg{order:4}#heroAt{order:5}
 #heroDot{width:14px;height:14px;border-radius:50%;background:#ffcf33;box-shadow:0 0 0 2.5px #222;flex:none;align-self:center}
 #heroDot.to{background:#64b5f6;box-shadow:0 0 0 2.5px #0d47a1}#heroDot.off{display:none}
 #heroMin{font-size:40px;font-weight:800;line-height:1;letter-spacing:-1px;font-variant-numeric:tabular-nums;white-space:nowrap;flex:none}
@@ -133,9 +134,12 @@ body.tload #strip.loop #stripIn svg polyline:not(.past){animation:spulse 1s ease
 @keyframes sigw{0%,100%{opacity:.25}40%{opacity:1}}@media (prefers-reduced-motion:reduce){#heroSig path{animation:none!important}}
 #heroAt{margin-left:auto;flex:none;align-self:center;display:flex;align-items:center;gap:6px;font-size:16px}#heroAt:empty{display:none}
 #heroAt i{width:11px;height:11px;border-radius:50%;background:#64b5f6;box-shadow:0 0 0 2px #0d47a1;flex:none}
-#heroTxt{font-size:19px;font-weight:600;min-width:0;flex:0 1 auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#heroTxt{font-size:22px;font-weight:700;min-width:0;flex:0 1 auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #heroTxt.msg{font-size:14px;font-weight:400;white-space:normal;color:var(--mut)}
+#heroWhen{font-size:15px;margin:2px 0 0 24px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#heroWhen:empty{display:none}   /* "in 2 min · 80% range": stays when the panel is lowered */
+#heroWhen b{font-weight:700}
 #heroNext{font-size:14px;margin-top:6px;min-height:1.4em}
+#heroNext #detBtn{margin-left:24px;font-size:13px;padding:4px 12px}
 #heroNext>div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #heroNext .missed{color:#b45309;margin-left:24px;font-size:13px}
 #heroAge:not(:empty)+#heroStop:not(:empty)::before{content:" · "}
@@ -169,7 +173,7 @@ body.tload #strip.loop #stripIn svg polyline:not(.past){animation:spulse 1s ease
 #sheet.glide .slab,#sheet.glide .sdest,#sheet.glide .sgap,#sheet.glide .sbus{opacity:var(--labA,1)!important;transition:none}
 #sheet.peek .sfix{transform:scale(1.6)}
 #heroMin,#heroTxt,#heroAt{transition:font-size .25s var(--ease-out)}#sheet.glide #heroMin,#sheet.glide #heroTxt,#sheet.glide #heroAt{transition:none}
-#sheet.peek #heroMin{font-size:26px}#sheet.peek #heroSig{margin-top:-6px}#sheet.peek #heroAt{font-size:14px}#sheet.peek #heroTxt{font-size:16px}
+#sheet.peek #heroMin{font-size:26px}#sheet.peek #heroSig{margin-top:-6px}#sheet.peek #heroAt{font-size:14px}#sheet.peek #heroTxt{font-size:17px}#sheet.peek #heroWhen{font-size:13px;margin-top:0}
 #sheet.peek #hero{padding-bottom:4px}
 
 #status{font-size:12px;color:var(--mut);padding:2px 4px 6px}
@@ -282,11 +286,10 @@ details#diag{margin-top:16px;border-top:1px solid var(--line);padding-top:10px}
 /* line picker */
 #pick{position:absolute;z-index:1004;top:calc(4px + env(safe-area-inset-top));left:4px;right:4px;max-height:calc(100% - 8px - env(safe-area-inset-top));overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:12px;box-shadow:0 6px 24px rgba(0,0,0,.25);padding:6px 8px 8px}
 #pick[hidden]{display:none}
-#busCard{position:absolute;z-index:1004;top:calc(60px + env(safe-area-inset-top));left:8px;right:8px;max-height:45vh;overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:14px;box-shadow:0 6px 24px rgba(0,0,0,.25);padding:8px 12px 10px;font-size:13px}
-#busCard[hidden]{display:none}
 .leaflet-tooltip.bustip{text-align:center;line-height:1.35}
-#busCard .hd{display:flex;justify-content:space-between;align-items:center;font-size:15px}
-#busCard table{width:100%;border-collapse:collapse;margin-top:6px}#busCard td{padding:3px 0;border-top:1px solid var(--line)}
+#s-bus table{width:100%;border-collapse:collapse;font-size:14px;margin-bottom:6px}#s-bus td{padding:5px 0;border-top:1px solid var(--line);vertical-align:top}
+#s-bus td.tr{text-align:right;white-space:nowrap}#s-bus td .mut{font-size:12px}#s-bus tr.mine td:first-child,#s-bus tr.dest td:first-child{font-weight:700}
+#s-bus tr.sep td{font-size:12px;color:var(--mut);padding-top:10px}
 .bm.sel{outline:3px solid #ffcf33;outline-offset:1px}
 .sbus{cursor:pointer}
 #pick form{display:flex;gap:6px;align-items:center}#pick input{flex:1;min-width:0;font:inherit;font-size:16px;padding:7px 10px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--fg)}

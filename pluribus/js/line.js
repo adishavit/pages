@@ -205,7 +205,7 @@ async function switchDirInPlace(ref){
     if(!got){ toast("Direction unavailable. Keeping current direction."); return; }
     if(got==="snap"&&String(REF)!==String(ref)) adoptSetup(sw.setup,ref);
     TWINS=got==="snap"?(sw.setup.twins||[]):[]; sharedRoute=null;
-    MY_STOP=load("mystop:"+LINE+":"+REF)||""; TO_STOP=load("tostop:"+LINE+":"+REF)||""; SEL_BUS=null; CARD_OPEN=false;
+    MY_STOP=load("mystop:"+LINE+":"+REF)||""; TO_STOP=load("tostop:"+LINE+":"+REF)||""; SEL_BUS=null; DETAILS=false;
     for(const m of [vehicles,rideStart,vehTrip,identityTime,liveEta]) m.clear(); newestMs=null; strideNewestMs=null; liveTurn=0; liveRetryAt=0;
     predLog.clear(); passed.clear(); tomorrow=null; lastModel=[]; produceBg=null; historyOk=false; historyBusy=false; trafficRead=null; loadAcc();
     prof=null; sectionSig=""; probeRows=[]; probeAt=0; zoneStops=[]; zoneAlong=[];

@@ -94,7 +94,7 @@ function snapshotOf(stage){
 // @end-route-model
 
 // ---------- prediction accuracy (learned on this device) ----------
-const METHODS={bayes:"Bayesian",ETA:"Ministry ETA",traffic:"Bus-traffic model",est:"Position estimate",sched:"Timetable + delay",tt:"Timetable"};
+const METHODS={dep:"Departure time",bayes:"Bayesian",ETA:"Ministry ETA",traffic:"Bus-traffic model",est:"Position estimate",sched:"Timetable + delay",tt:"Timetable"};
 const accKey=()=>"accPass2:"+REF;   // per direction (REF changes on an in-place direction switch)
 let acc={}; function loadAcc(){ try{acc=JSON.parse(load(accKey()))||{};}catch(_){acc={};} } loadAcc();
 const predLog=new Map(), passed=new Set();
@@ -168,10 +168,17 @@ function selAt(sb,s){ if(!sb||!s) return null;
   // reported position beyond it can advance the selected trip to its destination.
   if(passedStop(sb,s)) return "passed";
   return rankedPrediction(sb,s); }
+// Minutes until t, counted as the phone's clock counts them: the minute that hm(t) shows minus the current minute. A
+// countdown then always agrees with the clock time beside it and with the phone's own clock ("17:12 · in 2 min" all
+// through 17:10). Every countdown on screen (headline, labels, strip, board) uses it.
+function minsTo(t){ return Math.max(0,Math.floor(t/60000)-Math.floor(Date.now()/60000)); }
 // waiting time until t: "now" / "N min" / "1 h 25 min" / the clock time once it's 2 h or more away
-function waitTxt(t,short){ const m=Math.max(0,Math.round((t-Date.now())/60000));
+function waitTxt(t,short){ const m=minsTo(t);
   if(m===0) return "now"; if(m<60) return short?m+"′":m+" min";
   if(m<120) return short?`1h${String(m-60).padStart(2,"0")}`:(m===60?"1 h":`1 h ${m-60} min`); return hm(t); }
+// the countdown under a clock time: "now" / "in 2 min" / "in 1 h 5 min" / "in 3 h"
+function inTxt(t){ const m=minsTo(t); if(m===0) return "now"; if(m<60) return `in ${m} min`;
+  const h=Math.floor(m/60), r=m%60; return `in ${h} h${r?` ${r} min`:""}`; }
 // @route-model
 function recordPredictions(model){
   for(const b of model){ if(b.stale) continue;
@@ -338,28 +345,31 @@ function delayHtml(b){
   return d>0?`<span class="d-late">+${d} min late</span>`:`<span class="d-early">${-d} min early</span>`;
 }
 const depLabel=b=>b.start!=null?hm(b.start):"";
-// bus tag text (the line number is the whole screen, so it's left out): big = minutes to the bus's next station
-// (our estimate); small = its departure time. Before it leaves the first station: big = departure time, small "dep".
+// bus tag text (the line number is the whole screen, so it's left out): big = minutes until the bus reaches the stop
+// the countdown is about (busTarget: my boarding stop, or my getting-off stop while I ride it), small = that clock time.
+// The same numbers as the headline. No such stop (passed it, or none picked): its departure time, no countdown.
+// Before it leaves the first station: big = departure time, small "dep".
 function busTag(b){
   const now=Date.now(), a=busNowAlong(b);
   if(b.start!=null&&now<b.start&&a<300) return {big:hm(b.start),small:"dep"};
-  const s=nextStopAfter(b.along), dep=depLabel(b);
-  if(!s||b.stale) return {big:dep||"?",small:b.stale?"old":""};
-  const t=selAt(b,s), m=t&&t!=="passed"?Math.round((t.t-now)/60000):null;
-  return {big:m==null?(dep||"?"):m<1?"<1′":m+"′",small:m==null?"":dep};
+  const dep=depLabel(b);
+  if(b.stale) return {big:dep||"?",small:"old"};
+  const s=busTarget(b), t=s&&selAt(b,s), ok=t&&t!=="passed";
+  return ok?{big:waitTxt(t.t,true).replace(/^now$/,"<1′"),small:minsTo(t.t)<120?hm(t.t):""}:{big:dep||"?",small:""};
 }
 const busTagHtml=(b,est)=>{ const g=busTag(b); return `${esc(g.big)}<small>${est?"est.":esc(g.small)}</small>`; };
 const busName=b=>`${esc(title.num)}${b.start!=null?` <span class="mut" style="font-weight:400">· ${hm(b.start)} dep.</span>`:""}`;
-// map tooltip of a bus: time to my stop (the next stop when none is picked or the bus passed it); same estimate as the strip
+// map tooltip of a bus: time to the stop its label counts down to (else its next stop, with no time)
 function busTipHtml(b){
   const now=Date.now(), a=busNowAlong(b);
   if(b.start!=null&&now<b.start&&a<300) return `Departs ${hm(b.start)}`;
-  const mine=MY_STOP&&stops.find(x=>x.code===MY_STOP), s=mine&&!passedStop(b,mine)?mine:nextStopAfter(b.along);
+  const s=busTarget(b)||nextStopAfter(b.along);
   if(!s) return "At the end of the line";
-  const t=selAt(b,s), name=`<span class="rtl">${esc(s.name)}</span>`;
+  const name=`<span class="rtl">${esc(s.name)}</span>`;
+  if(s!==busTarget(b)) return name;
+  const t=selAt(b,s);
   if(!t||t==="passed") return name;
-  const m=Math.round((t.t-now)/60000);
-  return `<b>${m<1?"&lt;1":m} min</b> · ${hm(t.t)}<br>${name}`;
+  return `<b>${hm(t.t)}</b> · ${inTxt(t.t)}<br>${name}`;
 }
 function stopAtAlong(a){let s=stops[0];for(const x of stops) if(x.along<=a+30) s=x; return s;}
 function nextStopAfter(a){return stops.find(x=>x.along>a+30)||null;}

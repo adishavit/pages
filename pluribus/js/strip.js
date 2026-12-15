@@ -212,37 +212,60 @@ function busNowAlong(b){
   return a; }
 // @end-route-model
 // selected bus (tap a bus tag on the strip or a bus on the map); null = automatic
-// Tapping a bus selects it and opens its panel; tapping the selected bus again unselects it. ✕ hides the panel but
-// keeps the selection.
-let SEL_BUS=window.MAP_CARRY?.selected??null, CARD_OPEN=false;
-function selectBus(ref){ openPicker(false);
-  if(ref==null){ SEL_BUS=null; CARD_OPEN=false; toast("Unselected"); render(); return; }
+// Tapping a bus selects it: the headline at the bottom switches to that bus (no card opens); tapping the selected bus
+// again unselects it. Its stop-by-stop times are behind the Details button under the headline.
+let SEL_BUS=window.MAP_CARRY?.selected??null, DETAILS=false;
+function selectBus(ref){ openPicker(false); RIDE=null;
+  if(ref==null){ SEL_BUS=null; DETAILS=false; toast("Unselected"); render(); return; }
   ref=String(ref);
-  if(ref===SEL_BUS){ SEL_BUS=null; CARD_OPEN=false; toast("Unselected"); render(); return; }
-  SEL_BUS=ref; CARD_OPEN=true;
+  if(ref===SEL_BUS){ SEL_BUS=null; DETAILS=false; toast("Unselected"); render(); return; }
+  SEL_BUS=ref; DETAILS=false;
   const b=lastModel.find(x=>x.ref===SEL_BUS);
   toast(`Selected ${title.num}${b&&b.start!=null?" "+hm(b.start):""}`);
   if(b&&HAVE_MAP){ browseMap(); map.panTo(pointAt(busNowAlong(b)),{animate:true}); }
   render(); }
-function renderBusCard(model){ const el=$("busCard"); if(!el) return;
+// Riding: the selected bus, once my location has moved with it (RIDE) or once it has
+// passed my boarding stop. The headline is then my arrival at my getting-off stop (else the end of the line). Any change
+// of selection ends it (the location trail is kept, so riding on is found again at the next fix).
+let RIDE=null; const meTrail=[];
+function riding(b){ if(!b||b.ref!==SEL_BUS) return false;
+  if(RIDE===b.ref) return "gps";
+  const s=myStop(); return s&&passedStop(b,s)?"passed":false; }
+// Called on each location fix: moving with the selected bus = 400 m or more forward along the route within the last
+// 3 minutes (faster than walking) and now within 400 m (or the GPS accuracy) of the bus. True when riding starts.
+function rideCheck(){
+  if(!ME||meIsOld()) return false;
+  const a=meAlong(); if(a==null) return false;
+  if(!meTrail.length||meTrail[meTrail.length-1].t<ME.t) meTrail.push({t:ME.t,a});
+  while(meTrail.length&&ME.t-meTrail[0].t>180000) meTrail.shift();
+  const sb=SEL_BUS&&lastModel.find(b=>b.ref===SEL_BUS);
+  if(!sb||sb.stale||RIDE===SEL_BUS) return false;
+  const moved=a-Math.min(...meTrail.map(x=>x.a)), near=Math.abs(a-busNowAlong(sb))<=Math.max(400,ME.acc||0);
+  if(moved<400||!near) return false;
+  RIDE=SEL_BUS; log(`riding: location moved ${Math.round(moved)} m with bus ${SEL_BUS}`); return true; }
+// The stop a bus's countdown is about, one choice for its map and strip label, its map tooltip, the headline and the
+// line diagram: my boarding stop until the bus passes it (with none picked: my getting-off stop); for the selected bus
+// while I ride it, my getting-off stop (if I picked none: the end of the line, but only when my location shows I'm on
+// it). null: no countdown for this bus (it passed my stop, or I picked no stop).
+function busTarget(b){
+  const s=myStop(), ts=toStop(), ride=riding(b);
+  if(ride){ const d=ts||(ride==="gps"?stops[stops.length-1]:null); return d&&!passedStop(b,d)?d:null; }
+  if(s) return passedStop(b,s)?null:s;
+  return ts&&!passedStop(b,ts)?ts:null;
+}
+// Details of the selected bus: my stops first (boarding, getting off), then its next stops; one time per stop, the same
+// prediction as the headline and the labels (no second source beside it).
+function renderBusDetails(model){ const el=$("s-bus"); if(!el) return;
   const b=SEL_BUS?model.find(x=>x.ref===SEL_BUS):null;
-  if(!b){ el.hidden=true; if(SEL_BUS&&model.length){ SEL_BUS=null; CARD_OPEN=false; } return; }
-  if(!CARD_OPEN){ el.hidden=true; return; }
-  const now=Date.now(), a=busNowAlong(b), age=Math.round((now-tms(b.r))/60000);
-  const target=[myStop(),toStop()].find(s=>s&&!passedStop(b,s));
-  const delay=b.stale?null:trafficDelay(a,target?.along??routeLen());
-  const badge=delay?trafficDelayLabel(delay):"";
-  const next=stops.filter(s=>s.along>b.along+30).slice(0,6).map(s=>{
-    const prediction=rankedPrediction(b,s);
-    const operator=b.etas.find(e=>e.code===s.code)?.eta;
-    return {s,range:tracking.detail(prediction,true),t:prediction?.t,other:prediction&&operator&&Math.abs(prediction.t-operator)>=60000?operator:null};
-  });
-  el.innerHTML=`<div class="hd"><b>${esc(title.num)}${b.start!=null?` · departed ${hm(b.start)}`:""}</b><button class="chip icon" id="busX" aria-label="Hide">✕</button></div>
-    <div class="mut">${b.stale?"no recent update":b.live?"live":"recent"} · position ${age<1?"under 1":age} min old ${delayHtml(b)}</div>
-    ${tracking.key(b)}
-    ${badge?`<div class="mut"><b>${badge} in traffic</b> ${target?`to <span class="rtl">${esc(shortName(target.name))}</span>`:"ahead"} · vs ${delayBaseline(delay)}</div>`:""}
-    ${next.length?`<table>${next.map(x=>`<tr><td><span class="rtl">${esc(x.s.name)}</span>${x.s.code===MY_STOP?" ⭐":x.s.code===TO_STOP?" 🏁":""}</td><td style="text-align:right;white-space:nowrap">${x.t?`<b>${hm(x.t)}</b> <span class="mut">${Math.max(0,Math.round((x.t-now)/60000))} min${x.other?` · op. ${hm(x.other)}`:""}</span>${x.range}`:"–"}</td></tr>`).join("")}</table>`:`<div class="mut">At the end of the line.</div>`}`;
-  el.hidden=false; $("busX").onclick=()=>{ CARD_OPEN=false; el.hidden=true; }; 
+  if(!b){ el.hidden=true; if(SEL_BUS&&model.length){ SEL_BUS=null; DETAILS=false; } return; }
+  if(!DETAILS){ el.hidden=true; return; }
+  const mine=[myStop(),toStop()].filter(s=>s&&!passedStop(b,s)), next=stops.filter(s=>s.along>b.along+30&&!mine.includes(s)).slice(0,6);
+  const row=s=>{ const p=selAt(b,s), t=p&&p!=="passed"?p.t:null, r=t?tracking.range(p):"";
+    const tag=s.code===MY_STOP?" <span class=\"mut\">· your stop</span>":s.code===TO_STOP?" <span class=\"mut\">· get off</span>":"";
+    return `<tr${s.code===MY_STOP?' class="mine"':s.code===TO_STOP?' class="dest"':""}><td><span class="rtl">${esc(s.name)}</span>${tag}</td><td class="tr">${t?`<b>${hm(t)}</b> <span class="mut">${esc(inTxt(t))}</span>${r?`<div class="mut">${esc(r)}</div>`:""}`:"–"}</td></tr>`; };
+  $("busHd").innerHTML=`${esc(title.num)}${b.start!=null?" "+hm(b.start):""} · stop by stop`;
+  $("busStops").innerHTML=mine.length||next.length?`<table>${mine.map(row).join("")}${mine.length&&next.length?`<tr class="sep"><td colspan="2">Next stops</td></tr>`:""}${next.map(row).join("")}</table>`:`<div class="mut">At the end of the line.</div>`;
+  el.hidden=false;
 }
 function focusBus(model){ // the selected bus; else the bus coming to my stop (else the leading active bus)
   if(SEL_BUS){ const sb=model.find(b=>b.ref===SEL_BUS); if(sb) return sb; }
@@ -283,7 +306,7 @@ function renderStrip(model){
   // remaining travel time of the followed bus to my getting-off stop (our estimate), between the bus and that stop
   { const t=toStop();
     if(t&&fb&&!fb.stale&&busA<t.along-30){ const eta=bestPred(fb,t);
-      if(eta!=null){ const m=Math.max(0,Math.round((eta-Date.now())/60000));
+      if(eta!=null){ const m=minsTo(eta);
         const gx=(stripX(Math.max(0,passedA))+SX(stops.indexOf(t)))/2;
         h+=`<span class="sgap" style="left:${gx}%" title="time left for this bus to reach your getting-off stop">~${m} min left</span>`; } } }
   // stations, all named (angled); my stop with its ETA
@@ -366,7 +389,7 @@ function renderLoopStrip(model){
   // remaining travel time of the followed bus to my getting-off stop, inside the track between the bus and the stop
   { const t=toStop();
     if(t&&fb&&!fb.stale&&busA<t.along-30){ const eta=bestPred(fb,t);
-      if(eta!=null){ const m=Math.max(0,Math.round((eta-now)/60000)), q=loopXY((PL(Math.max(0,passedA))+PL(t.along))/2);
+      if(eta!=null){ const m=minsTo(eta), q=loopXY((PL(Math.max(0,passedA))+PL(t.along))/2);
         const gx=Math.max(G.xa+24,Math.min(G.xb-24,q.x));
         h+=`<span class="sgap" style="left:${pc(gx)}%;top:${G.yT+G.r-6}px" title="time left for this bus to reach your getting-off stop">~${m} min left</span>`; } } }
   const p=myStop()?myStopPredictions(model):[], my=myStop(), selB=SEL_BUS&&model.find(b=>b.ref===SEL_BUS), selF=selB?selAt(selB,my):null;

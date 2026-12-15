@@ -57,7 +57,7 @@ try{
   }
   assert.match(run("tracking.key(b)"),/50%.*95%/);
   run("renderHero(lastModel)");
-  assert.match(w.document.getElementById("heroNext").textContent,/80% range/);
+  assert.match(w.document.getElementById("heroWhen").textContent,/80% range/);
   change("trackingBands","off");change("trackingFixes",false);
   assert.equal(run("tracking.key(b)"),"");
   assert.equal(run("tracking.showFix(b)"),false);

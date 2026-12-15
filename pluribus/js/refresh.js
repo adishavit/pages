@@ -135,7 +135,7 @@ setInterval(()=>{ // ticking clocks + countdown
   renderFresh();
   $("ver").textContent=`${VERSION} · opened ${fmtAge((Date.now()-PAGE_LOADED)/1000)} ago · ok ${okCount}/fail ${failCount}${inFlight?" · fetching…":nextAt?` · next in ${Math.max(0,Math.round((nextAt-Date.now())/1000))}s`:""} · relay ${LIVE_BASE.replace(/^https?:\/\//,"")}`;
 },1000);
-setInterval(()=>{ if(!document.hidden){ const m=lastModel.length?buildModel():lastModel; renderHero(m); renderBoard(m); renderBusCard(m); if(!lensK) renderStrip(m);} },15000);
+setInterval(()=>{ if(!document.hidden){ const m=lastModel.length?buildModel():lastModel; renderHero(m); renderBoard(m); renderBusDetails(m); if(!lensK) renderStrip(m);} },15000);
 // iOS may suspend timers mid-request. Respect real elapsed time and serialize
 // one catch-up poll behind any unfinished work so two writers never race.
 function resumePolling(force=false){
