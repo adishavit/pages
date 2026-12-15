@@ -62,11 +62,83 @@ scroll position and manual map exploration as reports arrive. Respect reduced mo
 - Test a missed bus, two plausible vehicles, a stale feed, a changed destination,
   a later faster service and reopening mid-ride. Check comprehension and corrections.
 
+### Built so far (v283–v297, 2026-12-14)
+
+- **Search (v283–v290).** Line numbers, stops by name, city or sign code, and trips to
+  a stop, direct or with one change. One row per line with a ⇄ direction switch.
+  Same-number lines are grouped by operator, with city or end points, trips today and
+  distance, closest first.
+- **Home (v293–v294).** An empty search box is home: saved lines and saved stops with
+  next departures, up to 4 stops within 1 km, recent lines. A saved line keeps its
+  direction and, if saved from the map, the boarding stop, but no destination. Saved
+  items live in that browser only. An icon added from the bare address opens home.
+
+### Lessons from an outside review (2026-12-15)
+
+Source: a Moovit teardown Adi shared, based on Moovit's Hebrew and English docs, its
+Israeli route pages and Israeli store reviews. Not verified by us. Reviews show
+failure modes, not how often they happen.
+
+- **Save the ride, not the line.** Direction, boarding stop and destination together,
+  reopened in one tap: 484 toward Mevaseret, from Carlebach, to Harel.
+- **Evidence beside each ETA.** For example "6 min · GPS 24 s ago", "Scheduled 18:42 ·
+  no bus seen", "Last seen 7 min ago near Hemed". GPS freshness and ETA accuracy are
+  different questions, and one colour (Moovit's green to black) merges them. Show a
+  range such as 5–8 min only once replay shows what it covers. Known confusion: the bus
+  tag shows minutes to the bus's next stop beside the trip's departure time, and
+  "22:36" next to "<1′" was read as a 17-minute-old report (2026-12-14).
+- **Keep the chosen bus.** If it goes silent, deviates or is overtaken, keep it visible
+  with its last position and time, show the new next arrival separately and say what
+  changed. Never switch silently.
+- **Same-number lines.** Dan's 19 (Tel Aviv–Rishon LeZion) and Egged's Jerusalem 19
+  (five patterns) must be told apart in the result itself. Grouping by operator with
+  city or ends is built. Open: a recognisable stop in the result, and whether each
+  pattern reaches my destination when one is set. Location may rank, but distant
+  lines stay findable for return trips.
+- **Bus on the ordered stop list.** "Three stops upstream" reads faster on a list than
+  on a map. Pluribus's strip does this; keep it first while waiting.
+- **Starting a ride.** It should not require knowing which marker is yours. Transit's
+  GO detects boarding even when the rider picked the wrong departure.
+- **Failure modes from reviews.** A "live" bus that never comes (cancellation, signal
+  loss and a revised prediction look alike at the curb). Something covering the answer
+  at the moment of need. A location default that is hard to override. Tracking that
+  stops near the destination.
+- **Test.** At Carlebach: has my 484 passed, is it still coming, or do we genuinely not
+  know? Answer fast and honestly on a bad-data day.
+
+### Open feedback (Adi, 2026-12-15)
+
+- **Bus selection is awful.** The card that opens is surprising and unexpected. Which
+  card and what to change are not settled yet.
+- **Riders' own GPS as evidence.** Pluribus never uses the rider's GPS, or other
+  riders', to validate and improve predictions. Today it only scores itself against
+  the government feed. Not designed. Own phone: log where the bus actually was at each
+  stop during a ride and score predictions on the phone. Other riders: needs consent,
+  privacy rules, a server store and a way to tell who is really aboard. Web GPS works
+  only while the app is open.
+
 ### Lock Screen options on iPhone
 
-**Parked, 2026-12-09.** Keep Pluribus web-only. No native app, TestFlight,
-App Store or Live Activities work planned. The options below are for reference.
-Web Push remains a separate idea.
+**Parked, 2026-12-09. Reconfirmed by Adi 2026-12-15: Pluribus stays web-only.**
+No native app, TestFlight, App Store or Live Activities. The outside review above
+recommended Live Activities as the defining feature; declined. The persistent card
+below is kept as a record only. Web Push remains a separate, unplanned idea.
+
+What Web Push would take, checked in the code at v297:
+- The `pluribus-snapshots` Worker computes a line's positions, operator ETAs,
+  congestion and classic predictions, but only on demand: while someone reads the
+  line, and not after 180 s without a read (tools/snapshots/README.md). Alerts with
+  the phone locked need the server to keep a tracked trip alive with no reader and
+  detect events itself.
+- The Bayesian model runs only in the browser (bayes.js in a Web Worker). Server
+  alerts would use classic predictions unless it is ported.
+- Nothing stores subscriptions or sends pushes, and there is no service worker. The
+  manifest has `display: browser`, while iOS sends Web Push only to a web app added
+  to the Home Screen.
+
+Web-only limit: iOS stops a web page's location when the phone locks or the page goes
+to the background. Ride detection and get-off alerts from the rider's own GPS work
+only with Pluribus open on screen. Shared bus observations have no such limit.
 
 Offer tracking explicitly for one trip. Tapping should reopen that trip. End tracking
 on cancellation, arrival or expiry. Keep habitual journeys and passenger GPS local.
@@ -195,10 +267,12 @@ Findings:
   comparable day (Sun–Thu ↔ Sun–Thu; Fri/Sat ↔ a week earlier), shifted, labelled in the status line.
 
 ## Other open items
-- HTTPS for videocortex.io (unblocks 📍 and alerts; main security gap).
+- HTTPS for videocortex.io (unblocks 📍 and alerts; main security gap). Since v294 the
+  Home Screen address is adishavit.github.io/pages/pluribus/; whether it is served over
+  HTTPS end to end was not rechecked on 2026-12-15.
 - Relay v7 is written (tools/curlbus-relay-worker.js) but needs a manual paste into Cloudflare.
 - Perf: cache the timetable and stop lookups per day (7 requests per load); a single relay call for all traffic probes.
-- #14 saved line+stop pairs; Hebrew wording on the board; #5 ETA ranges once Diagnostics has ~30 samples per column.
+- #14 saved line+stop pairs (partly done in v293, see Save the ride); Hebrew wording on the board; #5 ETA ranges once Diagnostics has ~30 samples per column.
 
 ## Deferred: rename to "Pluribus" + own repo (decided 2026-11-27)
 - New repo `adishavit/pluribus` with GitHub Pages → served at `videocortex.io/pluribus/` (project repos inherit the
