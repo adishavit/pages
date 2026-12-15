@@ -195,12 +195,20 @@ if(HAVE_MAP){
   // While zooming, Leaflet stretches the whole SVG layer (CSS scale), which thickens lines until it redraws.
   // Keep the stroke width constant by dividing it by the current stretch at every zoom step.
   // (vector-effect:non-scaling-stroke doesn't counteract a transform on the outer <svg>, notably in Safari.)
+  // The stretched layer keeps the coordinates of the zoom it was last drawn at (its "frame") until the gesture ends.
+  // A line added or redrawn mid-gesture (a new snapshot redraws the traffic colours) must use that frame too,
+  // or it is stretched a second time and sits on the wrong streets until zoomend (RoadStroke reads renderer.frame).
   const KeepWidthSVG=L.SVG.extend({ _updateTransform(center,zoom){
     L.SVG.prototype._updateTransform.call(this,center,zoom);
-    const sc=this._map.getZoomScale(zoom,this._zoom);
+    const sc=this.stretch=this._map.getZoomScale(zoom,this._zoom);
     for(const id in this._layers){ const l=this._layers[id]; l.setEnvelopeScale?.(sc); if(l._path&&l.options.weight) l._path.style.strokeWidth=sc===1?"":(l.options.weight/sc)+"px"; } },
-    _update(){ L.SVG.prototype._update.call(this);   // redrawn at the new zoom: back to the normal width
-      for(const id in this._layers){ const l=this._layers[id]; l.setEnvelopeScale?.(1); if(l._path) l._path.style.strokeWidth=""; } } });
+    _update(){ const skipped=this._map._animatingZoom&&this._bounds;   // Leaflet's own _update does nothing then
+      L.SVG.prototype._update.call(this);   // redrawn at the new zoom: back to the normal width
+      if(!skipped){ this.frame={zoom:this._map.getZoom(),origin:this._map.getPixelOrigin()}; this.stretch=1; }
+      for(const id in this._layers){ const l=this._layers[id]; l.setEnvelopeScale?.(1); if(l._path) l._path.style.strokeWidth=""; } },
+    _onZoomEnd(){ this.frame=null; L.SVG.prototype._onZoomEnd.call(this); },   // every line moves to the new zoom; _update follows
+    _addPath(l){ L.SVG.prototype._addPath.call(this,l); const sc=this.frame&&this.stretch||1;
+      if(sc!==1){ l.setEnvelopeScale?.(sc); if(l._path&&l.options.weight) l._path.style.strokeWidth=(l.options.weight/sc)+"px"; } } });
   map=L.map("map",{zoomControl:false,attributionControl:false,zoomSnap:.25,zoomDelta:.5,wheelPxPerZoomLevel:90,renderer:new KeepWidthSVG({padding:1})});
   { let snap=.25;
     oneFingerZoom(map.getContainer(),{zoom:()=>map.getZoom(),pointAt:t=>map.mouseEventToContainerPoint(t),
@@ -452,10 +460,18 @@ const RoadStroke=HAVE_MAP?L.Polyline.extend({
     this.spans=spans;
     return this.setLatLngs(spans.map(([a,b])=>roadSection(a,b)));
   },
+  // Project in the renderer's frame: mid-gesture that is the zoom the stretched layer was drawn at, otherwise
+  // the map's own zoom (the same as Leaflet's latLngToLayerPoint).
   _project(){
-    L.Polyline.prototype._project.call(this);
-    this.zoom=this._map.getZoom();this.origin=this._map.getPixelOrigin();
-    this.full=this._rings;this.scale=1;
+    const map=this._map,f=this._renderer?.frame,bounds=new L.Bounds(),rings=[];
+    this.zoom=f?f.zoom:map.getZoom();this.origin=f?f.origin:map.getPixelOrigin();
+    const walk=lls=>{ if(!lls.length) return;
+      if(lls[0] instanceof L.LatLng) rings.push(lls.map(ll=>{ const p=map.project(ll,this.zoom)._round()._subtract(this.origin); bounds.extend(p); return p; }));
+      else lls.forEach(walk); };
+    walk(this._latlngs);
+    this._rings=rings;
+    if(this._bounds.isValid()&&bounds.isValid()){ this._rawPxBounds=bounds; this._updateBounds(); }
+    this.full=this._rings;this.scale=f&&this._renderer.stretch||1;
     this.cut();
   },
   setEnvelopeScale(scale){
