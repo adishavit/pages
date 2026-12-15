@@ -211,8 +211,9 @@ function renderHero(model){
   // range"; then one evidence line (bus · GPS age · traffic · method); then the next buses or a Details button. The
   // headline and the "in" line stay when the panel is lowered.
   const s=myStop(), ts=toStop(), dot=$("heroDot"), sn=x=>`<span class="rtl">${esc(shortName(x.name))}</span>`;
+  // heroNext is rewritten only when it changes: it holds the Details button, and a redraw between press and release would swallow the tap
   const set=(min,txt,line,next,d,src=null,atv="",when="")=>{ HERO_SRC=src; $("heroAt").innerHTML=atv; $("heroWhen").innerHTML=when; { const mn=$("heroMin"), prev=mn.textContent; mn.textContent=min; if(prev!==String(min)&&prev!=="–"&&!REDUCE.matches&&mn.animate) mn.animate([{transform:"translateY(40%)",opacity:0},{transform:"none",opacity:1}],{duration:320,easing:"cubic-bezier(.2,.8,.2,1)"}); } const tx=$("heroTxt"); tx.innerHTML=txt.html; tx.classList.toggle("msg",!!txt.msg);
-    $("heroStop").innerHTML=line||""; $("heroNext").innerHTML=next||""; dot.className=d==null?"off":d; renderFresh(); };
+    $("heroStop").innerHTML=line||""; { const hn=$("heroNext"), nv=next||""; if(hn._h!==nv){ hn._h=nv; hn.innerHTML=nv; } } dot.className=d==null?"off":d; renderFresh(); };
   const at=(x,t)=>`<i></i><b title="At ${esc(shortName(x.name))}">~${hm(t)}</b>`;   // right of the headline; the blue dot = the getting-off stop
   const when=p=>{ const r=tracking.range(p); return `<b>${esc(inTxt(p.t))}</b>${r?` <span class="mut">· ${esc(r)}</span>`:""}`; };
   const sb=SEL_BUS&&model.find(b=>b.ref===SEL_BUS);

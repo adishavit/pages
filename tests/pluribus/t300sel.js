@@ -48,6 +48,7 @@ try{
   assert.equal(txt("heroMin"),"17:12"); assert.equal(txt("heroTxt"),"Karlebach");
   assert.ok(w.document.getElementById("s-bus").hidden,"details stay closed until asked for");
   assert.equal(txt("heroNext"),"Details");
+  { const b0=w.document.getElementById("detBtn"); run("render()"); assert.equal(w.document.getElementById("detBtn"),b0,"a redraw keeps the same Details button, so a tap during it still lands"); }
 
   // 5. Details: my stops first (boarding, getting off), then the bus's next stops; one time per stop
   w.document.getElementById("detBtn").click();
