@@ -7,11 +7,11 @@ const html = require("../../tools/pluribus-page.js")();
 const dom = new JSDOM(html, {url:"https://example.org", runScripts:"outside-only"});
 const w = dom.window;
 let watches = 0, cleared, fix, fail, center, zoom = 16;
-const layer = {addTo(){ return this; }, setLatLng(){ return this; }, setRadius(){ return this; }};
+const layer = {addTo(){ return this; }, setLatLng(){ return this; }, setRadius(){ return this; }, setStyle(){ return this; }};
 const handlers = {};
 Object.assign(w, {
   isSecureContext:true, HAVE_MAP:true, ME:null, stops:[], lastModel:[],
-  $:id=>w.document.getElementById(id), renderStrip(){}, myStop(){}, toast(){},
+  $:id=>w.document.getElementById(id), renderStrip(){}, myStop(){}, toast(){}, meIsOld:()=>false, log(){},
   lensMapTgt:null, lensMapSaved:null, meLayer:{clearLayers(){}},
   L:{circle:()=>layer, marker:()=>layer, divIcon(){}},
   map:{

@@ -252,6 +252,8 @@ details#diag{margin-top:16px;border-top:1px solid var(--line);padding-top:10px}
 @keyframes mepulse{0%{transform:translate(-50%,-50%) scale(1);opacity:.45}100%{transform:translate(-50%,-50%) scale(3.2);opacity:0}}
 @media (prefers-reduced-motion:reduce){.medot::after,.smedot::after{animation:none;opacity:0}}
 .medot{width:16px;height:16px;border-radius:50%;background:#1a73e8;border:3px solid #fff;box-shadow:0 0 4px #000}
+/* the phone's last fix is old (no update for 30 s): gray, no pulse, so an old position never looks current */
+.medot.old,.smedot.old{background:#9aa0a6}.medot.old::after,.smedot.old::after{animation:none;opacity:0}
 /* banners & toast */
 #updBtn{background:#1565c0;color:#fff;border:0;border-radius:999px;padding:6px 14px;margin-left:8px;font-weight:600;font-size:13px}
 #toast{position:absolute;z-index:1003;left:50%;bottom:calc(var(--h,310px) + 12px);transform:translateX(-50%);background:#222;color:#fff;border-radius:999px;padding:8px 14px;font-size:13px;opacity:0;transition:opacity .3s var(--ease-out);pointer-events:none;white-space:nowrap}

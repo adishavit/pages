@@ -672,13 +672,34 @@ function meStop(){
   if(HAVE_MAP) meLayer.clearLayers();
   meSave(false); syncLocationButton(); renderStrip(lastModel||[]);
 }
+// iOS Safari can stop calling a location watch after the page was in the background or the screen was locked, with no
+// error: the dot then stays where it was while the rider moves on. So the watch starts again whenever the page comes
+// back into view, and whenever no fix has come for ME_QUIET_MS; and a fix older than 30 s is drawn gray (meIsOld, strip.js).
+const ME_QUIET_MS=20000;
+let meHeardAt=0, meRestored=false, meWasOld=false;
+function meShowAge(){
+  if(!meDot) return;
+  const old=meIsOld(), el=meDot.getElement&&meDot.getElement(), d=el&&el.querySelector(".medot");
+  if(d) d.classList.toggle("old",old);
+  meAccuracy.setStyle({color:old?"#80868b":"#1a73e8"});
+  const mins=old?Math.max(1,Math.round((Date.now()-ME.t)/60000)):0;
+  if(el) el.title=old?`Your location ${mins} min ago`:"";
+}
 function meStart(restored){
-  meFollowing=!restored;
+  meFollowing=!restored; meRestored=!!restored;
+  meWatchOn();
+  meSave(true); syncLocationButton();
+}
+function meWatchOn(){
+  if(meWatch!==null) navigator.geolocation.clearWatch(meWatch);
+  meHeardAt=Date.now();
   const watch=navigator.geolocation.watchPosition(p=>{
     if(meWatch!==watch) return;
     const {latitude:lat,longitude:lon,accuracy:acc}=p.coords, pos=[lat,lon];
-    const first=!ME;
-    ME={lat,lon,acc}; renderStrip(lastModel||[]); if(typeof nearUpdate==="function") nearUpdate();
+    const first=!ME, now=Date.now();
+    meHeardAt=now;
+    ME={lat,lon,acc,t:Math.min(now,Number.isFinite(p.timestamp)&&p.timestamp>0?p.timestamp:now)};
+    meWasOld=meIsOld(); renderStrip(lastModel||[]); if(typeof nearUpdate==="function") nearUpdate();
     if(HAVE_MAP){
       if(!meDot){
         meAccuracy=L.circle(pos,{radius:acc,color:"#1a73e8",weight:1,fillOpacity:.1}).addTo(meLayer);
@@ -686,8 +707,9 @@ function meStart(restored){
       }else{
         meDot.setLatLng(pos); meAccuracy.setLatLng(pos).setRadius(acc);
       }
+      meShowAge();
       if(meFollowing){
-        if(first&&!restored) map.setView(pos,Math.max(14,map.getZoom()));
+        if(first&&!meRestored) map.setView(pos,Math.max(14,map.getZoom()));
         else map.panTo(pos);
       }
     }
@@ -695,10 +717,18 @@ function meStart(restored){
     if(!myStop()&&stops.length){let n=stops[0],nd=Infinity;for(const s of stops){const d=dist(lat,lon,s.lat,s.lon);if(d<nd){nd=d;n=s;}} if(nd<400) setMyStop(n.code);}
   },e=>{
     if(meWatch!==watch) return;
+    meHeardAt=Date.now();
     toast("Location: "+e.message); if(typeof nearFail==="function") nearFail();
     if(e.code===1) meStop();
   },{enableHighAccuracy:true,maximumAge:10000,timeout:30000});
-  meWatch=watch; meSave(true); syncLocationButton();
+  meWatch=watch;
+}
+// Called on return to the page and every few seconds while it is in view: restart a watch that went quiet, gray an old dot.
+function meCheck(back){
+  if(meWatch===null||document.hidden) return;
+  if(back||Date.now()-meHeardAt>ME_QUIET_MS){ log(back?"location: page back in view, watch restarted":"location: no fix for a while, watch restarted"); meWatchOn(); }
+  meShowAge();
+  if(meIsOld()!==meWasOld){ meWasOld=meIsOld(); renderStrip(lastModel||[]); }   // the strip's dot turns gray or blue again
 }
 if(window.isSecureContext&&navigator.geolocation){
   meButton.addEventListener("click",()=>{
@@ -714,5 +744,8 @@ if(window.isSecureContext&&navigator.geolocation){
   }
   syncLocationButton();
   try{ if(localStorage.getItem("meOn")==="1") meStart(true); }catch(_){}
+  document.addEventListener("visibilitychange",()=>{ if(!document.hidden) meCheck(true); });
+  window.addEventListener("pageshow",e=>{ if(e.persisted) meCheck(true); });
+  setInterval(()=>meCheck(false),5000);
 }else meButton.style.display="none";
 

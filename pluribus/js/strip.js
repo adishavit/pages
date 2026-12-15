@@ -310,7 +310,7 @@ function renderStrip(model){
     if(tracking.showFix(b)) h+=`<i class="sfix ${cls}" style="left:${stripX(b.along)}%" title="last reported here"></i>`;
     h+=`<span class="sbus ${cls}${SEL_BUS===b.ref?" focus":""}${faceLeft(b)?" fl":""}" id="sb-${esc(b.ref)}" style="left:${stripX(busNowAlong(b))}%">${busTagHtml(b,false)}${PKB}</span>`;
   }
-  { const a=meAlong(); if(a!=null) h+=`<i class="smedot" style="left:${stripX(a)}%;top:52px" title="You are here"></i>`; }
+  { const a=meAlong(); if(a!=null) h+=`<i class="smedot${meOldCls()}" style="left:${stripX(a)}%;top:52px" title="${meTitle()}"></i>`; }
   for(const t of upcomingTrips(model))  h+=`<span class="sbus up ${SX(0)<50?"upL":"upR"}" style="left:${SX(0)}%" title="scheduled, not on the road yet">${hm(t)}<small>dep</small></span>`;
   replaceStrip(el,h);
 }
@@ -319,6 +319,10 @@ function renderStrip(model){
 // my location on the strip (when location is on): same blue dot as on the map, where I am along the route
 // (nearest point of the road; only if within 300 m of it, or within the GPS accuracy)
 let ME=null;
+// the phone's last fix ({lat,lon,acc,t}); older than 30 s it is drawn gray (ui.js restarts a watch that went quiet)
+const meIsOld=()=>!!ME&&Number.isFinite(ME.t)&&Date.now()-ME.t>30000;
+const meOldCls=()=>meIsOld()?" old":"";
+const meTitle=()=>meIsOld()?`Your location ${Math.max(1,Math.round((Date.now()-ME.t)/60000))} min ago`:"You are here";
 function meAlong(){ if(!ME||routePts.length<2) return null; const c=snapCands(ME.lat,ME.lon); if(!c.length) return null;
   const b=c.reduce((m,x)=>x.d<m.d?x:m); return b.d<=Math.max(300,ME.acc||0)?b.along:null; }
 function upcomingTrips(model){
@@ -384,7 +388,7 @@ function renderLoopStrip(model){
     if(tracking.showFix(b)) h+=`<i class="sfix ${cls}" style="left:${pc(f.x)}%;top:${f.y}px" title="last reported here"></i>`;
     h+=`<span class="sbus ${cls}${SEL_BUS===b.ref?" focus":""}${n.lo?" lo":""}${faceLeft(b)?" fl":""}" id="sb-${esc(b.ref)}" data-y="${n.y}" style="left:${pc(n.x)}%">${busTagHtml(b,false)}${PKB}</span>`;
   }
-  { const a=meAlong(); if(a!=null){ const q=loopAt(stripUraw(a)); h+=`<i class="smedot" style="left:${pc(q.x)}%;top:${q.y}px" title="You are here"></i>`; } }
+  { const a=meAlong(); if(a!=null){ const q=loopAt(stripUraw(a)); h+=`<i class="smedot${meOldCls()}" style="left:${pc(q.x)}%;top:${q.y}px" title="${meTitle()}"></i>`; } }
   { const q=loopAt(0); for(const t of upcomingTrips(model)) h+=`<span class="sbus up ${pc(q.x)<50?"upL":"upR"}" data-y="${q.y}" style="left:${pc(q.x)}%" title="scheduled, not on the road yet">${hm(t)}<small>dep</small></span>`; }
   replaceStrip(el,`<svg class="strk" width="${G.W}" height="240" aria-hidden="true">${svg}${chev}</svg>`+h);
 }
