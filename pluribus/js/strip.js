@@ -210,12 +210,13 @@ function busNowAlong(b){
   else{ const age=Math.max(0,(Date.now()-goT(b))/1000); a=b.stale?quietAlong(b):projectedAlong(b.along,b.sp,age); }
   if(key) shownAt.set(b.ref,{key,a});
   return a; }
-// A quiet bus is drawn where the timetable puts it now, shifted by its delay when last seen (the same schedule its
-// countdown uses), never behind its last report, and not past the stop its countdown is about: it is due there, not
-// known to have passed.
+// A quiet bus is drawn where the bus-traffic model puts it now, counted from its last report (the same model and start
+// as its countdown); without traffic data, where the timetable puts it, shifted by its delay when last seen. Never behind
+// its last report, and not past the stop its countdown is about: it is due there, not known to have passed.
 function quietAlong(b){
-  if(b.start==null) return b.along;
-  const a=alongAtOff((Date.now()-b.start)/1000-(b.delay||0)*60); if(a==null) return b.along;
+  let a;
+  if(haveTraffic()) a=advance(b.along,Math.max(0,(Date.now()-goT(b))/1000));
+  else{ if(b.start==null) return b.along; a=alongAtOff((Date.now()-b.start)/1000-(b.delay||0)*60); if(a==null) return b.along; }
   const t=typeof busTarget==="function"?busTarget(b):null;
   return Math.max(b.along,t?Math.min(a,t.along):a); }
 // @end-route-model
@@ -349,7 +350,7 @@ function renderStrip(model){
 // a timetable trip with no bus seen: countdown to my stop by its prediction (dashed: not live), else its departure time
 function ghostTagHtml(g){ const s=myStop(), t=s&&g.along<s.along-30?plannedPrediction(g.start,s):null;
   return t?`~${esc(waitTxt(t.t,true).replace(/^now$/,"<1′"))}<small>${minsTo(t.t)<120?hm(t.t):""}</small>`:`${hm(g.start)}<small>no data</small>`; }
-const ghostTitle=g=>`${hm(g.start)} departure · no bus reported · drawn where the timetable puts it · tap to follow`;
+const ghostTitle=g=>`${hm(g.start)} departure · no bus reported · estimated position if it left on time · tap to follow`;
 const ghostGone=g=>{ const lim=toStop()||myStop(); return g.key!==SEL_BUS&&!!lim&&g.along>lim.along+30; };
 // the next scheduled departures that no bus on the road matches yet (Stride lists a trip only ~5 min before it leaves):
 // up to 2 within the next hour, as hollow tags at the first station

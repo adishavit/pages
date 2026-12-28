@@ -92,7 +92,7 @@ function renderMap(model,positionsOnly=false){
   tickEst(!positionsOnly);
   layoutMapLabels();
 }
-// timetable trips with no bus seen: a dashed ghost on the road where the timetable puts it (tickEst moves it)
+// timetable trips with no bus seen: a dashed ghost on the road at its estimated position, as if it left on time (tickEst moves it)
 function renderGhostMarkers(){
   const keep=new Set();
   for(const g of ghostTrips()){ keep.add(g.key);
@@ -101,7 +101,7 @@ function renderGhostMarkers(){
     if(!e){ const key=g.key; e={m:L.marker(pointAt(g.along),{icon:L.divIcon({className:"",iconSize:[0,0],html}),zIndexOffset:500}).addTo(map)}; ghostMarkers.set(key,e);
       e.m.bindTooltip(ghostTitle(g),{className:"bustip"}); e.m.on("click",ev=>{ L.DomEvent.stopPropagation(ev); selectBus(key); }); }
     else if(e.m.options.icon.options.html!==html) e.m.setIcon(L.divIcon({className:"",iconSize:[0,0],html}));
-    e.at=()=>{ const st=g.start; return alongAtOff((Date.now()-st)/1000); };
+    e.at=()=>plannedAlong(g.start);
   }
   for(const[k,e]of ghostMarkers) if(!keep.has(k)){ e.m.remove(); ghostMarkers.delete(k); }
 }

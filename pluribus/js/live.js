@@ -134,11 +134,14 @@ function altTxt(b,s,x){ if(!b||x.src==="bayes") return "";
 function oursTxt(t,ref){ return t!=null&&(ref==null||Math.abs(t-ref)>=60000)?` · <span title="our congestion-model estimate">ours ~<b>${hm(t)}</b></span>`:""; }
 // selected bus at stop s: {t} (our estimate, else best method), "passed", or null
 // @route-model
-// A quiet (stale) bus is no proof that it passed: keep it, labeled with when it was last seen. With no recent report a
-// projection from its last position slides later every minute the feed stays silent, so it falls back to the schedule:
-// the operator's ETA if it still has one, else the timetable shifted by its delay when last seen, else the timetable.
+// A quiet (stale) bus is no proof that it passed: keep it, labeled with when it was last seen. It is predicted by the
+// bus-traffic model counted from its last report (goT: a bus that had not left is assumed to have left on time, never
+// "now", which slid the time later with every silent minute); else the operator's ETA, the timetable shifted by its
+// delay when last seen, the timetable. Replay of 488 trips (484, 480, 19; 22-27 Dec 2026), 10 min silent, MAE min:
+// traffic from the last report 3.3-5.1, timetable + delay 11.2-12.0 (-11 bias), traffic from now 9.3-11.9
+// (tools/replay/README.md, whatif).
 function quietPrediction(b,s){
-  const p=methodPreds(b,s), src=["ETA","sched","tt"].find(k=>Number.isFinite(p[k]));
+  const p=methodPreds(b,s), src=["traffic","ETA","sched","tt"].find(k=>Number.isFinite(p[k]));
   return src?{src,t:Math.max(Date.now(),p[src])}:null;
 }
 function rankedPrediction(b,s){
@@ -378,7 +381,7 @@ const busTagHtml=(b,est)=>{ const g=busTag(b); return `${esc(g.big)}<small>${est
 const busName=b=>`${esc(title.num)}${b.start!=null?` <span class="mut" style="font-weight:400">· ${hm(b.start)} dep.</span>`:""}`;
 // map tooltip of a bus: time to the stop its label counts down to (else its next stop, with no time)
 function busTipHtml(b){
-  const q=b.stale?`<br><span class="nodata">No live data since ${hm(tms(b.r))}</span> · drawn by the timetable`:"";
+  const q=b.stale?`<br><span class="nodata">No live data since ${hm(tms(b.r))}</span> · position estimated`:"";
   return busTipCore(b)+q;
 }
 function busTipCore(b){
@@ -420,15 +423,23 @@ function myStopPredictions(model){
 // Key "tt:<start ms>": a timetable trip that no bus is known to run: not on the road yet (Stride lists a trip ~5 min
 // before it leaves), or a departure no bus has reported for (cancelled, or the feed is down). It can be selected like a
 // bus; once a bus reports for that trip the selection moves to that bus (render).
-// PLAN_TRAFFIC: a trip that has not left yet gets the same prediction as a bus waiting at the first station (scheduled
-// departure + the bus-traffic model's running time from there); off: the per-station timetable.
+// PLAN_TRAFFIC: such a trip is predicted as leaving on time: scheduled departure + the bus-traffic model's running time
+// from the first station (the same model as a bus waiting there); off: the per-station timetable. The timetable has the
+// same run time all day and is 17-25 min early at 45+ min ahead (replay, before departure, MAE min: 484 6.9 vs 11.0,
+// 480 8.4 vs 11.6, 19 5.2 vs 10.9). Without traffic data on the way: the timetable.
 const PLAN_TRAFFIC=true;
 const planKey=st=>"tt:"+st, isPlanKey=k=>typeof k==="string"&&k.startsWith("tt:"), planStart=k=>+String(k).slice(3);
 function plannedPrediction(start,s){
   if(!s||!Number.isFinite(start)) return null;
   const now=Date.now(), off=Number.isFinite(s.off)?s.off:0, s0=stops[0], dep=start+(Number.isFinite(s0?.off)?s0.off:0)*1000;
-  if(PLAN_TRAFFIC&&s!==s0&&dep>=now-60000&&haveTraffic()){ const r=travelTime(s0.along,s.along); if(r.probe) return {src:"traffic",t:Math.max(now,dep)+r.t*1000}; }
+  if(PLAN_TRAFFIC&&s!==s0&&haveTraffic()){ const r=travelTime(s0.along,s.along); if(r.probe) return {src:"traffic",t:Math.max(now,dep+r.t*1000)}; }
   return {src:"tt",t:start+off*1000};
+}
+// where a trip with no bus is now if it left on time: the bus-traffic model from the first station, else the timetable
+function plannedAlong(start){
+  const now=Date.now(), s0=stops[0]; if(!s0) return null;
+  const dep=start+(Number.isFinite(s0.off)?s0.off:0)*1000; if(now<=dep) return s0.along;
+  return PLAN_TRAFFIC&&haveTraffic()?advance(s0.along,(now-dep)/1000):alongAtOff((now-start)/1000);
 }
 // ride starts some bus is known to run, on screen or not (a finished or dropped bus is no ghost)
 function seenStarts(){
@@ -470,7 +481,7 @@ function tripClaims(model){
 function ghostTrips(){
   const now=Date.now(), out=[];
   for(const st of tripClaims(lastModel).free){ if(st>now-60000) continue;
-    const a=alongAtOff((now-st)/1000); if(a==null) continue;
+    const a=plannedAlong(st); if(a==null) continue;
     out.push({key:planKey(st),start:st,along:a}); }
   return out;
 }
@@ -480,7 +491,7 @@ function plannedBus(key){
   if(!isPlanKey(key)) return null;
   const st=planStart(key); if(!tripClaims(lastModel).free.includes(st)) return null;   // ended, or a bus runs it
   const now=Date.now();
-  const a=st>now?stops[0]?.along??0:alongAtOff((now-st)/1000)??0;
+  const a=plannedAlong(st)??0;
   return {ref:key,start:st,along:a,planned:true,stale:false,live:false,etas:[],delay:null,fx:[]};
 }
 // the selected bus: a bus in the model, else a selected timetable trip

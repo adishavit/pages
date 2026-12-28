@@ -86,8 +86,8 @@ body.tload #strip.loop #stripIn svg polyline:not(.past){animation:spulse 1s ease
 .sbus::before{content:"";position:absolute;left:50%;margin-left:-5px;width:10px;height:7px;top:-23px;background:inherit;clip-path:polygon(50% 0,100% 100%,0 100%)}
 .sbus.r2::after{top:-37px;height:37px}.sbus.r2::before{top:-39px}
 .sbus.live{background:var(--live)}
-/* no live data (a quiet bus, or a timetable trip no bus reported for): drawn where the timetable puts it, as a hollow
-   dashed tag, the same language as the hollow "dep" tags (dashed = timetable, not GPS) */
+/* no live data (a quiet bus, or a timetable trip no bus reported for): drawn at its estimated position as a hollow
+   dashed tag, the same language as the hollow "dep" tags (dashed = estimated, not GPS) */
 .sbus.old{background:var(--bg,#fff)!important;color:#5f6368;border:1.5px dashed var(--old);box-shadow:none;line-height:11px}
 .sbus.old::after,.sbus.old::before{background:var(--old)}
 .sbus.focus{outline:2px solid #ffcf33}

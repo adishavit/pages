@@ -1,6 +1,7 @@
-// v302: no live data -> the schedule. A quiet bus is predicted and drawn by the timetable (shifted by its delay when last
-// seen), not projected from a stale position; its prediction does not slide later while the feed stays silent. A
-// timetable trip with no bus seen is drawn as a ghost where the timetable puts it. A trip that is not on the road yet can
+// v302-v304: no live data. A quiet bus is predicted by the bus-traffic model counted from its last report (one that had
+// not left: from its expected departure, never "now"), so its time does not slide later while the feed stays silent; it
+// is drawn at that estimated position as a dashed ghost. Without traffic data: the timetable shifted by its delay. A
+// timetable trip with no bus is a ghost at its estimated position if it left on time. A trip not on the road yet can
 // be selected: its arrival at my stop is predicted like a bus waiting at the first station, and the selection moves to
 // the bus once one reports for that trip.
 const assert=require("node:assert/strict"),{JSDOM}=require("jsdom");
@@ -13,23 +14,27 @@ try{
     window.now=Date.parse("2026-12-28T17:10:00+02:00");Date.now=()=>now;MY_STOP="B";TO_STOP="";
     window.fix=(t,a)=>({recorded_at_time:new Date(t).toISOString(),lat:32,lon:35,_sn:{along:a,d:3}});
     window.bus=(ref,a,age,start,extra)=>{const r=fix(now-age,a);return {ref,r,fx:[r],off:3,along:a,start,etas:[],delay:null,live:false,stale:false,...extra};};
-    window.P={conf:[1],n:0,C:100,pace:[],plan:[],obs:1}; prof=P; travelTime=(a,b)=>({t:(b-a)/5,probe:true});   // 5 m/s everywhere: 6000 m = 20 min`);
-  // 1. A bus seen at the first station 15 min ago, not departed, quiet: the timetable, not "leaving now" + traffic.
+    window.P={conf:[1],n:0,C:100,pace:[],plan:[],obs:1}; prof=P;   // 5 m/s everywhere: 6000 m = 20 min
+    travelTime=(a,b)=>({t:(b-a)/5,probe:true}); advance=(a,sec)=>Math.min(20000,a+5*sec);`);
+  // 1. A bus seen at the first station 15 min ago, scheduled 17:00, quiet: traffic from its expected departure.
   run(`window.q=bus("q",0,900000,now-600000,{stale:true,delay:0,nd:{at:true,d:20,depT:now-600000}}); rides=[{start_time:new Date(now-600000).toISOString(),end_time:new Date(now+1800000).toISOString()}];`);
   const p1=JSON.parse(run("JSON.stringify(rankedPrediction(q,myStop()))"));
-  assert.equal(p1.src,"sched","quiet bus falls back to the schedule: "+JSON.stringify(p1));
-  assert.equal(p1.t,run("now"),"left 17:00 + 10 min to B = 17:10 (clamped to now)");
+  assert.equal(p1.src,"traffic","quiet bus: the bus-traffic model: "+JSON.stringify(p1));
+  assert.equal(p1.t,run("now+600000"),"left 17:00 + 20 min running = 17:20");
   assert.equal(run("goT(q)"),run("now-600000"),"a quiet bus that had not left: its expected departure, not now");
   run("now+=300000");
-  assert.equal(JSON.parse(run("JSON.stringify(rankedPrediction(q,myStop()))")).src,"sched","still the schedule 5 min later");
-  run("now-=300000");
-  // 2. Drawn where the timetable puts it, never behind its report, not past my stop
-  run(`q.start=now-300000;`);   // 5 min into the trip -> 3000 m by the timetable
-  assert.ok(Math.abs(run("quietAlong(q)")-3000)<1,"timetable position: "+run("quietAlong(q)"));
-  run(`q.start=now-3600000;`);
+  assert.equal(JSON.parse(run("JSON.stringify(rankedPrediction(q,myStop()))")).t,run("now+300000"),"5 min later: still 17:20, no slide");
+  run("now-=300000; prof=null");
+  const p0=JSON.parse(run("JSON.stringify(rankedPrediction(q,myStop()))"));
+  assert.equal(p0.src,"sched","no traffic data: the timetable shifted by its delay: "+JSON.stringify(p0));
+  // 2. Drawn at the estimated position, never behind its report, not past my stop
+  run("prof=P");
+  assert.equal(run("quietAlong(q)"),3000,"10 min at 5 m/s from the first station");
+  run(`q.nd.depT=now-3600000;`);
   assert.equal(run("quietAlong(q)"),6000,"capped at my stop: due there, not known to have passed");
-  run(`q.start=now-300000; q.along=4000;`);
-  assert.equal(run("quietAlong(q)"),4000,"never behind its last report");
+  run(`q.nd.depT=now-600000; prof=null; q.start=now-300000; q.along=4000;`);
+  assert.equal(run("quietAlong(q)"),4000,"no traffic data: timetable position, never behind its last report");
+  run("prof=P");
   run(`q.along=0; q.start=now-600000; lastModel=[q]; renderStrip(lastModel); renderHero(lastModel);`);
   assert.match(txt("heroStop"),/No live data since 16:55/,"headline says there is no live data: "+txt("heroStop"));
   assert.match(run("busTagHtml(q,false)"),/^~/,"a quiet bus tag is approximate");
@@ -39,7 +44,8 @@ try{
            {start_time:new Date(now+900000).toISOString(),end_time:new Date(now+3600000).toISOString()}];`);
   let g=JSON.parse(run("JSON.stringify(ghostTrips())"));
   assert.equal(g.length,1,"one started trip with no bus: "+JSON.stringify(g));
-  assert.ok(Math.abs(g[0].along-6000)<1,"at its timetable position");
+  assert.equal(g[0].along,3000,"at its estimated position if it left on time (10 min at 5 m/s)");
+  assert.deepEqual(JSON.parse(run(`JSON.stringify(plannedPrediction(${run("now-600000")},myStop()))`)),{src:"traffic",t:run("now+600000")},"left on time + running time, not 'leaving now'");
   run(`now+=1000; vehicles.set("v",new Map([["k",{...fix(now-60000,5000),siri_ride__scheduled_start_time:new Date(now-601000).toISOString()}]]));`);
   assert.equal(JSON.parse(run("JSON.stringify(ghostTrips())")).length,0,"a bus reports for that trip: no ghost");
   run(`now-=1000; vehicles.clear();`);

@@ -7,6 +7,14 @@ Tests the pluribus arrival predictions against what buses really did, using the 
    by then (1 min delay) and predicts arrival at every later station and midpoint. Truth = the time
    the bus passed, interpolated between its own reports (only where two reports <= 3 min apart bracket the point).
 3. `score.py`: average error and bias by how far ahead, by stretch, hour and day; model vs timetable pace vs timetable.
+4. `whatif.js <line> <line_ref> <days>` + `score-whatif.py <DATA> [line ...]`: buses with no live data.
+   *pre*: a trip not yet left its first station, predicted at 0/10/20/30 min before its scheduled start (timetable vs
+   start + `travelTime` on the profile of that moment, plus departure-delay shifts). *quiet*: a bus that stops reporting
+   after a fix; at 5/10/15 min of silence (profile rebuilt without its later reports), timetable + delay vs traffic from
+   the fix vs traffic from now. Same truth as replay.js. Needs `ttfetch.py` files for the timetable columns.
+   `cd tools/replay && npm install && mkdir -p $D && (cd $D && python3 /path/to/fetchraw.py <days> && python3 /path/to/ttfetch.py 484 19094 <days>)`
+   then `NODE_USE_ENV_PROXY=1 DATA=$D node whatif.js 484 19094 <days>` and `python3 score-whatif.py $D`.
+   ~30 s a trip on 484; `MAXTRIPS` (per day) for frequent lines.
 
 The replay uses the production probe window, vehicle merge, deduplication and profile builder. Its archive simulates publishing lag. It measures the congestion method in isolation. It does not recreate relay outages, cached profiles, operator ETAs or the rider-facing method selection.
 
@@ -32,3 +40,12 @@ Tried and dropped:
 Congestion marks (v168): red needs >=3 distinct buses within 200 m and the planned speed is capped for the jam test (MIN_JAM_BUSES, PLAN_V_MAX);
 planned speeds from timetable stop offsets can imply 100-200 km/h on short gaps. diag.js rebuilds the picture for any window from Stride.
 Possible next: judge "jam" against the usual speed for that cell and hour (history) instead of the timetable.
+
+## Findings log (Dec 2026: buses with no live data, whatif.js; 22/23/24/27 Dec, 484 + 480 + 19, 91/278/119 trips)
+- The GTFS stop offsets of 484, 480 and 19 are the same for every trip, all day, every day: the per-station schedule is a fixed run time,
+  17-25 min too early at 45+ min ahead (24-30 min at 15-19 h).
+- Before departure: scheduled start + travelTime(first stop -> station) beats the schedule at every horizon (all leads 0-30 min: MAE 5-7 vs 11),
+  once the first ~1 km out of the terminal is taken at timetable pace (480's termini have probe pace ~12 km/h there: +6..+9 min).
+  Median departure delay (other days) helps only 484 TLV->Mevaseret (median +4.3 min).
+- Quiet bus en route, silent 5-15 min: t0 + travelTime(X -> station) (profile of now) MAE 3.3-5.3, bias ~0; timetable + delay at the last fix
+  10-13, bias -10..-12; traffic counted from now adds ~G of lateness. Never at the first stop: leaves at max(last fix, scheduled start).

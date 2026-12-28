@@ -24,10 +24,11 @@ for day in days:
     tt = {}
     for rt in routes:
         rides = get("gtfs_rides/list", gtfs_route_id=rt["id"], limit=1000)
-        by = {r["id"]: ms(r["start_time"]) for r in rides}
-        ids = list(by)
+        by = {r["id"]: ms(r["start_time"]) if r.get("start_time") else None for r in rides}   # Stride left start_time empty on some days (23 Dec 2026): then the first stop's time
+        ids, got = list(by), {}
         for i in range(0, len(ids), 20):
             rows = get("gtfs_ride_stops/list", gtfs_ride_ids=",".join(map(str, ids[i:i + 20])), arrival_time_from=W0, arrival_time_to=W1, limit=2000)   # the API wants a time window with several ids
             for r in rows:
-                if r.get("arrival_time"): tt.setdefault(str(by[r["gtfs_ride_id"]]), {})[str(r["gtfs_stop__code"])] = ms(r["arrival_time"])
+                if r.get("arrival_time"): got.setdefault(r["gtfs_ride_id"], {})[str(r["gtfs_stop__code"])] = ms(r["arrival_time"])
+        for rid, stops in got.items(): tt[str(by[rid] if by[rid] is not None else min(stops.values()))] = stops
     json.dump(tt, open(out, "w"), separators=(",", ":")); print(day, ref, len(tt), "trips")
