@@ -10,7 +10,7 @@ const dom = new JSDOM(html.slice(0, html.indexOf("// ---------- start ----------
 const run = code => dom.window.eval(code);
 try {
   run(`routeCum=[0,450];
-    stops=[0,100,250,450].map(along=>({along,off:along/10}));
+    stops=[-1000,0,100,250,450].map(along=>({along,off:along/10}));   // first station 1 km back: 0-450 m lie past the terminal stretch run at timetable pace (v305)
     prof={C:100,n:5,pace:[0.1,0.2,0.1,0.1,0.1],conf:[1,0,0,1,1]};`);
   assert.equal(run("travelTime(0,100).t"),10);
   assert.equal(run("advance(0,20)"),100); // dwell at the first unmeasured cell

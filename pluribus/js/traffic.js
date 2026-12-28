@@ -331,7 +331,21 @@ const LEVEL_COLOR=["#2e7d32","#f29900","#c62828"];
 // @route-model
 // A leg runs at one pace and ends at a cell boundary, a stop, or the destination.
 // Arrival precedes dwell. A position fix within 30 m of a stop already accounts for it.
+// The first TERM_M out of the first station run at the timetable's pace, not the measured one: there the probes are buses
+// manoeuvring at the terminal (laying over, turning, pulling in), read as a ~12 km/h jam on both 480 termini. Replay
+// before departure (tools/replay/whatif.js, 22-27 Dec 2026), MAE min: 480 8.4 -> 6.4 (bias +4.5 -> -0.3); no change on
+// 484 or 19. Applies to every leg in that stretch (predictions and estimated positions); the traffic colours are not changed.
+const TERM_M=1000;
 function* routeLegs(from,to){
+  const T=stops.length?stops[0].along+TERM_M:-Infinity;
+  for(const leg of measuredLegs(from,to)){
+    if(leg.from>=T){ yield leg; continue; }
+    if(leg.to<=T){ yield {...leg,pace:planPace(leg.from)}; continue; }
+    yield {...leg,to:T,pace:planPace(leg.from),dwell:0};   // straddles the boundary: the stop (if any) stays at the leg's end
+    yield {...leg,from:T};
+  }
+}
+function* measuredLegs(from,to){
   const ahead=intermediateStops().map(s=>s.along)
     .filter(a=>a>from+30 && a<to).sort((a,b)=>a-b);
   const cell=prof?.C ?? 100;
