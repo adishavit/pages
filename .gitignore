@@ -5,3 +5,4 @@ tools/replay/out/
 tools/replay/cache/
 tools/replay/node_modules/
 tools/replay/summary.json
+.claude/worktrees/
