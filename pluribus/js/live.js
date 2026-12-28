@@ -351,7 +351,7 @@ function buildModel(){
   // a grey (stale) bus that a later-departing, up-to-date bus has already overtaken is gone (finished, or stopped
   // reporting): drop it. Recomputed every time, so if it reports again it comes back.
   for(let k=out.length-1;k>=0;k--){ const b=out[k]; if(!b.stale||b.start==null||b.ref===SEL_BUS) continue;
-    if(out.some(c=>!c.stale&&c.start!=null&&c.start>b.start&&c.along>b.along+50)) out.splice(k,1); }
+    if(out.some(c=>!c.stale&&c.start!=null&&((c.start>b.start&&c.along>b.along+50)||Math.abs(c.start-b.start)<90000))) out.splice(k,1); }   // or a live bus runs its trip now: live overrides
   return out.sort((a,b)=>b.along-a.along);
 }
 // @end-route-model
@@ -410,8 +410,7 @@ function myStopPredictions(model){
   for(const[ref,m]of liveEta){const e=m.get(s.code), b=pos.get(ref);  // buses without a position (not moving yet)
     if(seen.has(ref)||(b&&!b.stale&&b.along>s.along+150)) continue;
     if((!snapshotBase || (sharedRoute && now-sharedRoute.asOf<=180000)) && e&&e.eta>=now-60000&&now-e.seen<15*60000){preds.push({t:e.eta,src:"ETA",ref});seen.add(ref);}}
-  const runningStarts=new Set([...model.map(b=>b.start),...[...liveEta.keys()].map(startOf)].filter(x=>x!=null));
-  for(const r of rides){const st=Date.parse(r.start_time); if(runningStarts.has(st)) continue;
+  for(const st of tripClaims(model).free){   // timetable trips with no bus (a bus is a bus: never a second row for its trip)
     const x=plannedPrediction(st,s); if(x&&x.t>=now-60000) preds.push({...x,start:st,plan:planKey(st)});}
   return preds.filter(p=>p.t>=now-60000).sort((a,b)=>a.t-b.t);
 }
@@ -439,13 +438,38 @@ function seenStarts(){
   for(const ref of liveEta.keys()){ const st=startOf(ref); if(st!=null) out.add(st); }
   return [...out];
 }
-// timetable trips running by the timetable now (left at least a minute ago, not yet at the end) with no bus seen:
+// A bus is a bus: every reported bus stands for exactly one timetable trip, and a trip with a bus never shows a second
+// time (no ghost, "dep" tag or timetable row beside it). First, every trip whose start some bus reports (within 90 s).
+// Then each bus on screen (or known only from operator ETAs) whose reported start matches no trip of the day (unknown,
+// or off by more) claims one unclaimed trip that fits it: a trip that by the timetable should already have reached
+// where the bus is (10 min slack: buses run late far more often than early, and one may wait to leave). Of those, the
+// start nearest its reported one (within 30 min); with no start, going from the bus furthest behind, the latest.
+// A bus that fits no trip claims none (it cannot be a trip that by the timetable has not reached its place yet).
+// Returns {free: starts of not-ended trips with no bus, by: Map start -> the bus ref that claimed it}.
+function tripClaims(model){
+  const now=Date.now(), near=(a,b)=>Math.abs(a-b)<90000, all=rides.map(r=>Date.parse(r.start_time)).filter(Number.isFinite);
+  const open=new Set(rides.filter(r=>{ const st=Date.parse(r.start_time), en=Date.parse(r.end_time);
+    return Number.isFinite(st)&&(Number.isFinite(en)?en>now:now-st<3*3600e3); }).map(r=>Date.parse(r.start_time)));
+  const seen=seenStarts().concat(model.map(b=>b.start).filter(x=>x!=null)), by=new Map();
+  for(const st of [...open]) if(seen.some(h=>near(h,st))){ open.delete(st); }
+  const cands=[];
+  for(const b of model) if(b.start==null||!all.some(st=>near(st,b.start))) cands.push({ref:b.ref,start:b.start,a:b.along,at:now});
+  for(const ref of liveEta.keys()){ if(model.some(b=>b.ref===ref)) continue; const st=startOf(ref);
+    if(st!=null&&all.some(x=>near(x,st))) continue; const u=upcomingEtas(ref)[0]; if(u&&Number.isFinite(u.s.along)) cands.push({ref,start:st,a:u.s.along,at:u.eta}); }
+  cands.sort((x,y)=>(x.start!=null?-1:0)-(y.start!=null?-1:0)||x.a-y.a);
+  for(const c of cands){
+    const o=offAtAlong(c.a)??0, fit=[...open].filter(st=>st+o*1000<=c.at+600000); if(!fit.length) continue;
+    let pick;
+    if(c.start!=null){ pick=fit.reduce((m,st)=>Math.abs(st-c.start)<Math.abs(m-c.start)?st:m,fit[0]); if(Math.abs(pick-c.start)>1800000) pick=null; }
+    else pick=fit.reduce((m,st)=>st>m?st:m,fit[0]);
+    if(pick!=null){ open.delete(pick); by.set(pick,c.ref); } }
+  return {free:[...open].sort((a,b)=>a-b),by};
+}
+// timetable trips running by the timetable now (left at least a minute ago, not yet at the end) with no bus:
 // drawn as dashed ghosts where the timetable puts them
 function ghostTrips(){
-  const now=Date.now(), seen=seenStarts(), out=[];
-  for(const r of rides){ const st=Date.parse(r.start_time), en=Date.parse(r.end_time);
-    if(!Number.isFinite(st)||st>now-60000||!(Number.isFinite(en)?en>now:now-st<3*3600e3)) continue;
-    if(seen.some(h=>Math.abs(h-st)<90000)) continue;
+  const now=Date.now(), out=[];
+  for(const st of tripClaims(lastModel).free){ if(st>now-60000) continue;
     const a=alongAtOff((now-st)/1000); if(a==null) continue;
     out.push({key:planKey(st),start:st,along:a}); }
   return out;
@@ -454,8 +478,8 @@ function ghostTrips(){
 // where the timetable puts it. null once it has ended or a bus runs it.
 function plannedBus(key){
   if(!isPlanKey(key)) return null;
-  const st=planStart(key), r=rides.find(x=>Math.abs(Date.parse(x.start_time)-st)<90000); if(!r) return null;
-  const now=Date.now(), en=Date.parse(r.end_time); if(Number.isFinite(en)&&en<now) return null;
+  const st=planStart(key); if(!tripClaims(lastModel).free.includes(st)) return null;   // ended, or a bus runs it
+  const now=Date.now();
   const a=st>now?stops[0]?.along??0:alongAtOff((now-st)/1000)??0;
   return {ref:key,start:st,along:a,planned:true,stale:false,live:false,etas:[],delay:null,fx:[]};
 }

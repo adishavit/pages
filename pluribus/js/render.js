@@ -311,14 +311,16 @@ let lastModel=[];
 let modelSeq=0; const modelIds=new WeakMap(), mid=m=>{ if(!m||typeof m!=="object") return 0; let v=modelIds.get(m); if(!v){ v=++modelSeq; modelIds.set(m,v); } return v; };
 function memoSec(fn,keyFn,sec=1){ let k=null,v; return function(...a){ const key=keyFn(...a)+"|"+Math.floor(Date.now()/(sec*1000)); if(key!==k){ k=key; v=fn.apply(this,a); } return v; }; }
 myStopPredictions=memoSec(myStopPredictions,m=>[mid(m),MY_STOP,TO_STOP,SEL_BUS,rides.length,prof?prof.obs:0].join(","));
-ghostTrips=memoSec(ghostTrips,()=>[rides.length,vehicles.size,liveEta.size,newestMs,stops.length].join(","));
+tripClaims=memoSec(tripClaims,m=>[mid(m),rides.length,vehicles.size,liveEta.size,newestMs,stops.length].join(","));
+ghostTrips=memoSec(ghostTrips,()=>[rides.length,vehicles.size,liveEta.size,newestMs,mid(lastModel),stops.length].join(","));
 passedMyStop=memoSec(passedMyStop,()=>[MY_STOP,newestMs,vehicles.size,stops.length].join(","));
 
 function render(){
   updateLoading();
   const model=buildModel(); lastModel=model;
-  if(isPlanKey(SEL_BUS)){ const st=planStart(SEL_BUS), b=model.find(x=>x.start!=null&&Math.abs(x.start-st)<90000);
-    if(b){ log(`selected trip ${hm(st)}: bus ${b.ref} reports for it`); SEL_BUS=b.ref; } }
+  if(isPlanKey(SEL_BUS)){ const st=planStart(SEL_BUS), b=model.find(x=>x.start!=null&&Math.abs(x.start-st)<90000), c=tripClaims(model).by.get(st);
+    const ref=b?b.ref:c&&model.some(x=>x.ref===c)?c:null;
+    if(ref){ log(`selected trip ${hm(st)}: bus ${ref} runs it`); SEL_BUS=ref; } }
   tracking.sync(model);
   renderMap(model); renderDiagram(model); renderBoard(model); renderHero(model); renderTitle(); renderTraffic(); renderAccuracy(); renderStrip(model); renderFresh(); renderBusDetails(model);
   $("strip").classList.toggle("pick",!myStop()&&stops.length>0); $("lineHint").style.display=myStop()?"none":"";

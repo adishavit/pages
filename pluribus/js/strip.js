@@ -363,9 +363,8 @@ const meTitle=()=>meIsOld()?`Your location ${Math.max(1,Math.round((Date.now()-M
 function meAlong(){ if(!ME||routePts.length<2) return null; const c=snapCands(ME.lat,ME.lon); if(!c.length) return null;
   const b=c.reduce((m,x)=>x.d<m.d?x:m); return b.d<=Math.max(300,ME.acc||0)?b.along:null; }
 function upcomingTrips(model){
-  const now=Date.now(), have=model.map(b=>b.start).filter(x=>x!=null);
-  return rides.map(r=>Date.parse(r.start_time)).filter(t=>Number.isFinite(t)&&t>now-60000&&t<=now+3600000&&!have.some(h=>Math.abs(h-t)<90000))
-    .sort((a,b)=>a-b).slice(0,2);
+  const now=Date.now();
+  return tripClaims(model).free.filter(t=>t>now-60000&&t<=now+3600000).slice(0,2);
 }
 function renderLoopStrip(model){
   const el=$("stripIn"), G=LG, pc=v=>v/G.W*100, now=Date.now();

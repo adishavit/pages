@@ -34,7 +34,7 @@ try{
   assert.match(txt("heroStop"),/No live data since 16:55/,"headline says there is no live data: "+txt("heroStop"));
   assert.match(run("busTagHtml(q,false)"),/^~/,"a quiet bus tag is approximate");
   // 3. Timetable trips: a started one with no bus is a ghost; a bus reporting for it removes the ghost
-  run(`vehicles.clear(); liveEta.clear(); rideStart.clear();
+  run(`vehicles.clear(); liveEta.clear(); rideStart.clear(); lastModel=[];
     rides=[{start_time:new Date(now-600000).toISOString(),end_time:new Date(now+1800000).toISOString()},
            {start_time:new Date(now+900000).toISOString(),end_time:new Date(now+3600000).toISOString()}];`);
   let g=JSON.parse(run("JSON.stringify(ghostTrips())"));
@@ -57,7 +57,24 @@ try{
   assert.match(txt("heroStop"),/Not on the road yet/,"selected scheduled trip: "+txt("heroStop"));
   assert.equal(txt("heroMin"),run(`hm(${st2}+1200000)`));
   run(`renderStrip([]);`);
-  run(`buildModel=()=>[bus("v2",0,30000,${st2},{nd:{at:true,d:10,depT:${st2}}})]; render();`);
+  run(`window.realBuild=buildModel; buildModel=()=>[bus("v2",0,30000,${st2},{nd:{at:true,d:10,depT:${st2}}})]; render();`);
   assert.equal(run("SEL_BUS"),"v2","the bus reporting for the selected trip takes over the selection");
+  // 6. A bus is a bus: a bus whose reported trip start matches no timetable trip still runs one of them: no ghost, no row
+  run(`SEL_BUS=null; vehicles.clear(); liveEta.clear(); rideStart.clear(); buildModel=window.realBuild||buildModel;
+    rides=[{start_time:new Date(now-600000).toISOString(),end_time:new Date(now+1800000).toISOString()},
+           {start_time:new Date(now+900000).toISOString(),end_time:new Date(now+3600000).toISOString()}];
+    window.orphan=bus("o",3000,30000,null); lastModel=[orphan];`);
+  assert.equal(JSON.parse(run("JSON.stringify(ghostTrips())")).length,0,"the bus with no trip id claims the running trip");
+  const rows=JSON.parse(run("JSON.stringify(myStopPredictions(lastModel).filter(x=>x.plan))"));
+  assert.deepEqual(rows.map(x=>x.start),[st2],"only the trip no bus runs keeps a timetable row: "+JSON.stringify(rows));
+  run(`window.orphan2=bus("o2",3000,30000,now-600000+300000); lastModel=[orphan2];`);   // reports a start 5 min off the timetable
+  assert.equal(JSON.parse(run("JSON.stringify(ghostTrips())")).length,0,"a start off by minutes still claims the nearest trip");
+  // 7. Live overrides: a quiet bus whose trip a live bus now runs (vehicle swap) is gone
+  run(`vehicles.clear(); rideStart.clear(); window.st0=now-600000;
+    const P=a=>pointAt(a), f=(ref,t,a)=>{ const [lat,lon]=P(a); return {recorded_at_time:new Date(t).toISOString(),lat,lon,siri_ride__scheduled_start_time:new Date(st0).toISOString()}; };
+    vehicles.set("A",new Map([["1",f("A",now-1200000,1500)]])); vehicles.set("B",new Map([["1",f("B",now-60000,2500)]]));
+    rideStart.set("A",st0); rideStart.set("B",st0); newestMs=now-60000; strideNewestMs=now-60000;`);
+  const refs=JSON.parse(run("JSON.stringify(buildModel().map(b=>b.ref+(b.stale?':quiet':'')))"));
+  assert.deepEqual(refs,["B"],"one bus for the trip, the live one: "+JSON.stringify(refs));
   console.log("Harness passed");
 }finally{w.close()}

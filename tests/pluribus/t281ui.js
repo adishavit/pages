@@ -8,7 +8,7 @@ const w=dom.window,run=c=>w.eval(c);
 try{
   run(`setRoute([[32,35],[32.1,35]]);
     stops=[{code:"A",name:"A",along:0,off:0},{code:"B",name:"B",along:3000,off:400},{code:"C",name:"C",along:9000,off:1200}];
-    window.now=Date.now();Date.now=()=>now;MY_STOP="B";TO_STOP="";
+    window.now=Date.now();Date.now=()=>now;MY_STOP="B";TO_STOP="";tomorrow={none:true};   // no next-day lookup (async, after the window closes)
     window.fix=(t,a)=>({recorded_at_time:new Date(t).toISOString(),lat:32,lon:35,_sn:{along:a,d:3}});
     window.bus=(ref,a,age,start,extra)=>{const r=fix(now-age,a);return {ref,r,fx:[r],off:3,along:a,start,etas:[],delay:null,live:false,stale:false,...extra};};
     rides=[{id:1,start_time:new Date(now-300000).toISOString()},{id:2,start_time:new Date(now+1800000).toISOString()}];`);
