@@ -18,7 +18,7 @@ setTimeout(()=>{ try{
     window.T=1e6; performance.now=()=>T; requestAnimationFrame=()=>1; cancelAnimationFrame=()=>{};
     window.pos=null; tracking.position=()=>pos;
     busMarkers.clear();
-    window.b={ref:"x",start:0,along:3000,stale:true,sp:0,r:{recorded_at_time:new Date().toISOString(),lat:32,lon:35}};
+    window.b={ref:"x",start:null,along:3000,stale:true,sp:0,r:{recorded_at_time:new Date().toISOString(),lat:32,lon:35}};
     window.e={m:new SmoothMarker(pointAt(3000)).addTo(map),along:3000,fix:pointAt(3000),stale:true,b};
     busMarkers.set("x",e);
     window.at=()=>snap(e.m.getLatLng().lat,e.m.getLatLng().lng).along;

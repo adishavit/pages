@@ -134,8 +134,16 @@ function altTxt(b,s,x){ if(!b||x.src==="bayes") return "";
 function oursTxt(t,ref){ return t!=null&&(ref==null||Math.abs(t-ref)>=60000)?` · <span title="our congestion-model estimate">ours ~<b>${hm(t)}</b></span>`:""; }
 // selected bus at stop s: {t} (our estimate, else best method), "passed", or null
 // @route-model
+// A quiet (stale) bus is no proof that it passed: keep it, labeled with when it was last seen. With no recent report a
+// projection from its last position slides later every minute the feed stays silent, so it falls back to the schedule:
+// the operator's ETA if it still has one, else the timetable shifted by its delay when last seen, else the timetable.
+function quietPrediction(b,s){
+  const p=methodPreds(b,s), src=["ETA","sched","tt"].find(k=>Number.isFinite(p[k]));
+  return src?{src,t:Math.max(Date.now(),p[src])}:null;
+}
 function rankedPrediction(b,s){
   if(typeof tracking!=="undefined"){ const p=tracking.prediction(b,s); if(p) return p; }
+  if(b.stale) return quietPrediction(b,s);
   if(snapshotBase){
     // The shared prediction and this bus's observations have independent clocks.
     const shared=sharedRoute?.ref===String(REF)&&Date.now()-sharedRoute.asOf<=180000?sharedRoute:null;
@@ -164,6 +172,7 @@ function rankedPrediction(b,s){
 function bestPred(b,s){ return rankedPrediction(b,s)?.t??null; }
 const passedStop=(b,s)=>b.along>s.along+30;
 function selAt(sb,s){ if(!sb||!s) return null;
+  if(sb.planned) return plannedPrediction(sb.start,s);
   // Projection can glide past a stop while the bus sits in traffic. Only a
   // reported position beyond it can advance the selected trip to its destination.
   if(passedStop(sb,s)) return "passed";
@@ -275,6 +284,13 @@ function offAtAlong(a){ // scheduled seconds from ride start at a distance along
     if(a<=B.along){const f=B.along>A.along?(a-A.along)/(B.along-A.along):0;return A.off+f*(B.off-A.off);}}
   return stops[stops.length-1].off;
 }
+function alongAtOff(sec){ // inverse of offAtAlong: where the timetable puts a bus sec seconds after its ride start
+  if(stops.length<2||!stops.every(s=>Number.isFinite(s.off))) return null;
+  if(sec<=stops[0].off) return stops[0].along;
+  for(let i=1;i<stops.length;i++){const A=stops[i-1],B=stops[i];
+    if(sec<=B.off) return B.off>A.off?A.along+(sec-A.off)/(B.off-A.off)*(B.along-A.along):B.along;}
+  return stops[stops.length-1].along;
+}
 function upcomingEtas(ref){
   const m=liveEta.get(ref); if(!m) return [];
   const now=Date.now(),out=[];
@@ -328,6 +344,7 @@ function buildModel(){
       const e=etas[0], so=e&&Number.isFinite(e.s.off)?e.s.off:null;
       if(e&&so!=null){delay=(e.eta-(start+so*1000))/60000;delaySrc="ETA";}
       else{const o=offAtAlong(sn.along); if(o!=null&&sn.d<500){delay=(tms(r)-(start+o*1000))/60000;delaySrc="position";}}
+      if(nd&&delaySrc==="position"&&delay<0) delay=0;   // waiting at (or driving to) the first station before its departure: not early
     }
     out.push({ref,fx,r,stale,behind,live:!!r.live,along:sn.along,off:sn.d,sp,brg,ageS,estAlong,start,etas,delay,delaySrc,nd});
   }
@@ -353,14 +370,18 @@ function busTag(b){
   const now=Date.now(), a=busNowAlong(b);
   if(b.start!=null&&now<b.start&&a<300) return {big:hm(b.start),small:"dep"};
   const dep=depLabel(b);
-  if(b.stale) return {big:dep||"?",small:"old"};
   const s=busTarget(b), t=s&&selAt(b,s), ok=t&&t!=="passed";
+  if(b.stale) return ok?{big:"~"+waitTxt(t.t,true).replace(/^now$/,"<1′"),small:minsTo(t.t)<120?hm(t.t):""}:{big:dep||"?",small:"no data"};
   return ok?{big:waitTxt(t.t,true).replace(/^now$/,"<1′"),small:minsTo(t.t)<120?hm(t.t):""}:{big:dep||"?",small:""};
 }
 const busTagHtml=(b,est)=>{ const g=busTag(b); return `${esc(g.big)}<small>${est?"est.":esc(g.small)}</small>`; };
 const busName=b=>`${esc(title.num)}${b.start!=null?` <span class="mut" style="font-weight:400">· ${hm(b.start)} dep.</span>`:""}`;
 // map tooltip of a bus: time to the stop its label counts down to (else its next stop, with no time)
 function busTipHtml(b){
+  const q=b.stale?`<br><span class="nodata">No live data since ${hm(tms(b.r))}</span> · drawn by the timetable`:"";
+  return busTipCore(b)+q;
+}
+function busTipCore(b){
   const now=Date.now(), a=busNowAlong(b);
   if(b.start!=null&&now<b.start&&a<300) return `Departs ${hm(b.start)}`;
   const s=busTarget(b)||nextStopAfter(b.along);
@@ -374,13 +395,6 @@ function busTipHtml(b){
 function stopAtAlong(a){let s=stops[0];for(const x of stops) if(x.along<=a+30) s=x; return s;}
 function nextStopAfter(a){return stops.find(x=>x.along>a+30)||null;}
 
-// A quiet (stale) bus is no proof that it passed: keep it, labeled with when it was last seen. The operator's ETA if
-// it still has one, else the timetable shifted by its delay when last seen (that is: last seen + the planned time
-// from there), else a projection from the last position, else the timetable.
-function quietPrediction(b,s){
-  const p=methodPreds(b,s), src=["ETA","sched","traffic","est","tt"].find(k=>Number.isFinite(p[k]));
-  return src?{src,t:Math.max(Date.now(),p[src])}:null;
-}
 // "my stop" predictions: Ministry ETA > speed estimate > timetable
 function myStopPredictions(model){
   const s=myStop(); if(!s) return [];
@@ -398,7 +412,52 @@ function myStopPredictions(model){
     if((!snapshotBase || (sharedRoute && now-sharedRoute.asOf<=180000)) && e&&e.eta>=now-60000&&now-e.seen<15*60000){preds.push({t:e.eta,src:"ETA",ref});seen.add(ref);}}
   const runningStarts=new Set([...model.map(b=>b.start),...[...liveEta.keys()].map(startOf)].filter(x=>x!=null));
   for(const r of rides){const st=Date.parse(r.start_time); if(runningStarts.has(st)) continue;
-    const t=st+(s.off||0)*1000; if(t>=now-60000) preds.push({t,src:"tt"});}
+    const x=plannedPrediction(st,s); if(x&&x.t>=now-60000) preds.push({...x,start:st,plan:planKey(st)});}
   return preds.filter(p=>p.t>=now-60000).sort((a,b)=>a.t-b.t);
 }
 
+
+// ---------- timetable trips with no bus seen ----------
+// Key "tt:<start ms>": a timetable trip that no bus is known to run: not on the road yet (Stride lists a trip ~5 min
+// before it leaves), or a departure no bus has reported for (cancelled, or the feed is down). It can be selected like a
+// bus; once a bus reports for that trip the selection moves to that bus (render).
+// PLAN_TRAFFIC: a trip that has not left yet gets the same prediction as a bus waiting at the first station (scheduled
+// departure + the bus-traffic model's running time from there); off: the per-station timetable.
+const PLAN_TRAFFIC=true;
+const planKey=st=>"tt:"+st, isPlanKey=k=>typeof k==="string"&&k.startsWith("tt:"), planStart=k=>+String(k).slice(3);
+function plannedPrediction(start,s){
+  if(!s||!Number.isFinite(start)) return null;
+  const now=Date.now(), off=Number.isFinite(s.off)?s.off:0, s0=stops[0], dep=start+(Number.isFinite(s0?.off)?s0.off:0)*1000;
+  if(PLAN_TRAFFIC&&s!==s0&&dep>=now-60000&&haveTraffic()){ const r=travelTime(s0.along,s.along); if(r.probe) return {src:"traffic",t:Math.max(now,dep)+r.t*1000}; }
+  return {src:"tt",t:start+off*1000};
+}
+// ride starts some bus is known to run, on screen or not (a finished or dropped bus is no ghost)
+function seenStarts(){
+  const out=new Set();
+  for(const [ref,m] of vehicles){ const st=startOf(ref); if(st!=null) out.add(st);
+    for(const f of m.values()){ const t=Date.parse(f.siri_ride__scheduled_start_time); if(Number.isFinite(t)) out.add(t); } }
+  for(const ref of liveEta.keys()){ const st=startOf(ref); if(st!=null) out.add(st); }
+  return [...out];
+}
+// timetable trips running by the timetable now (left at least a minute ago, not yet at the end) with no bus seen:
+// drawn as dashed ghosts where the timetable puts them
+function ghostTrips(){
+  const now=Date.now(), seen=seenStarts(), out=[];
+  for(const r of rides){ const st=Date.parse(r.start_time), en=Date.parse(r.end_time);
+    if(!Number.isFinite(st)||st>now-60000||!(Number.isFinite(en)?en>now:now-st<3*3600e3)) continue;
+    if(seen.some(h=>Math.abs(h-st)<90000)) continue;
+    const a=alongAtOff((now-st)/1000); if(a==null) continue;
+    out.push({key:planKey(st),start:st,along:a}); }
+  return out;
+}
+// the selected timetable trip as a bus-like object (no position report): at the first station until it leaves, then
+// where the timetable puts it. null once it has ended or a bus runs it.
+function plannedBus(key){
+  if(!isPlanKey(key)) return null;
+  const st=planStart(key), r=rides.find(x=>Math.abs(Date.parse(x.start_time)-st)<90000); if(!r) return null;
+  const now=Date.now(), en=Date.parse(r.end_time); if(Number.isFinite(en)&&en<now) return null;
+  const a=st>now?stops[0]?.along??0:alongAtOff((now-st)/1000)??0;
+  return {ref:key,start:st,along:a,planned:true,stale:false,live:false,etas:[],delay:null,fx:[]};
+}
+// the selected bus: a bus in the model, else a selected timetable trip
+function selBusOf(model){ if(!SEL_BUS) return null; return model.find(b=>b.ref===SEL_BUS)||plannedBus(SEL_BUS); }

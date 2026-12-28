@@ -22,10 +22,10 @@ try{
   assert.equal(q.t,run("now")-300000+400000+120000,"timetable shifted by the delay when last seen");
   assert.ok(!p.some(x=>x.src==="tt"&&Math.abs(x.t-q.t)<1000),"no second, unlabeled row for the same trip");
   run("renderHero(lastModel)");
-  assert.match(w.document.getElementById("heroStop").textContent,/last seen/,"the headline labels it");
+  assert.match(w.document.getElementById("heroStop").textContent,/No live data since/,"the headline labels it");
   run("SEL_BUS='other';renderBoard(lastModel);SEL_BUS=null");   // the board lists the headline bus too
   const board=w.document.getElementById("board").textContent;
-  assert.match(board,/last seen.*was 1 stop away/,"the board labels it: "+board);
+  assert.match(board,/no live data since.*was 1 stop away/i,"the board labels it: "+board);
   // 5. A bus reported 20 m before my stop 5 min ago: not coming, not passed.
   run(`lastModel=[bus("h",2980,300000,now-900000)];`);
   assert.deepEqual(JSON.parse(run("JSON.stringify(atMyStop(lastModel).map(b=>b.ref))")),["h"]);

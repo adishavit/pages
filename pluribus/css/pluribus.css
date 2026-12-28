@@ -85,7 +85,11 @@ body.tload #strip.loop #stripIn svg polyline:not(.past){animation:spulse 1s ease
 .sbus::after{content:"";position:absolute;left:50%;margin-left:-1px;width:2px;top:-21px;height:21px;background:inherit;opacity:.9}
 .sbus::before{content:"";position:absolute;left:50%;margin-left:-5px;width:10px;height:7px;top:-23px;background:inherit;clip-path:polygon(50% 0,100% 100%,0 100%)}
 .sbus.r2::after{top:-37px;height:37px}.sbus.r2::before{top:-39px}
-.sbus.live{background:var(--live)}.sbus.old{background:var(--old)}
+.sbus.live{background:var(--live)}
+/* no live data (a quiet bus, or a timetable trip no bus reported for): drawn where the timetable puts it, as a hollow
+   dashed tag, the same language as the hollow "dep" tags (dashed = timetable, not GPS) */
+.sbus.old{background:var(--bg,#fff)!important;color:#5f6368;border:1.5px dashed var(--old);box-shadow:none;line-height:11px}
+.sbus.old::after,.sbus.old::before{background:var(--old)}
 .sbus.focus{outline:2px solid #ffcf33}
 #strip.lensing .sbus{transition:none}
 /* racetrack (loop lines): one thin continuous track (top straight at 104 px, bottom at 126 px); station names next
@@ -99,7 +103,7 @@ body.tload #strip.loop #stripIn svg polyline:not(.past){animation:spulse 1s ease
 /* .slab.far: faded while the lens is on; opacity set inline from the lens strength so it eases with it */
 .mchev{display:block;overflow:visible}.mchev path{fill:none;stroke:#fff;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}.mchev.blue path{stroke:#0d47a1}
 .strk .snEnd{stroke:var(--acc);stroke-width:3;stroke-linecap:round;opacity:.8}
-.sbus.up{z-index:2;background:var(--bg,#fff)!important;color:var(--str);box-shadow:none;border:1.5px dashed var(--str);line-height:11px;cursor:default;opacity:.85}
+.sbus.up{z-index:2;background:var(--bg,#fff)!important;color:var(--str);box-shadow:none;border:1.5px dashed var(--str);line-height:11px;cursor:pointer;opacity:.85}
 .sbus.up::after,.sbus.up::before{background:var(--str);opacity:.5;margin-left:0!important}
 .sbus.up::after{left:6px!important}.sbus.up::before{left:2px!important}
 .sbus.up.upL{transform:translateX(-7px)}.sbus.up.upR{transform:translateX(calc(-100% + 7px))}
@@ -218,7 +222,7 @@ details#diag{margin-top:16px;border-top:1px solid var(--line);padding-top:10px}
 .bm.row,.bm.col{display:flex;align-items:center;gap:4px;padding:2px 7px 2px 5px}.bm.col{flex-direction:column;gap:1px;padding:3px 6px 2px;line-height:13px;border-radius:10px}
 .bm .fb{width:11px;height:15px;flex:none}.bm.col .fb{width:12px}.bm.row small,.bm.col small{display:inline;margin:0}
 .bm small{display:block;font-size:10px;font-weight:400;line-height:11px;opacity:.85}
-.bm.live{background:var(--live)}.bm.old{background:var(--old)}
+.bm.live{background:var(--live)}.bm.old{background:rgba(255,255,255,.9);color:#5f6368;border:2px dashed var(--old);box-shadow:none}
 .bm.est{background:#fff;color:var(--str);border:2px dashed var(--str)}
 .bm .arr{position:absolute;left:50%;top:50%;width:0;height:0;margin:-30px 0 0 -7px;border:7px solid transparent;border-bottom:11px solid #111;transform-origin:7px 30px;opacity:.85}
 .stn{position:absolute;left:0;top:0;width:12px;height:12px;transform:translate(-50%,-50%);border-radius:50%;background:#fff;border:3px solid #1565c0;box-sizing:content-box;cursor:pointer}
@@ -339,3 +343,5 @@ details#diag{margin-top:16px;border-top:1px solid var(--line);padding-top:10px}
 .bandKey span{display:inline-flex;align-items:center;gap:4px}
 .bandKey i{display:inline-block;background:#516caa;border-radius:5px;padding:3px}
 .bandKey em{display:block;width:22px;height:11px;box-sizing:border-box;border-radius:50%;border:1.6px solid #f7fbff}
+.nodata{color:var(--warn);font-weight:600}
+#sheet.peek #strip .sbus.old:not(.up){opacity:.6}

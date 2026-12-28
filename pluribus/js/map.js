@@ -114,13 +114,15 @@ let map=null, stopLayer, hotLayer, trailLayer, estLayer, meLayer, routeLine=null
 const MIN_DELAY_ZOOM=12;
 let stopMarks=[], delayBadges=[], mapLabelTimer=0, mapZooming=false;
 const busMarkers=new Map();   // ref -> {m, from, to, t0}
+const ghostMarkers=new Map();   // key "tt:<start>" -> {m, at}: a timetable trip with no bus seen, where the timetable puts it
 const estMarkers=new Map();   // ref -> {m, line, along, fixT, sp}: predicted position, creeping along the road
 // Trips appear ~5 min before departure, parked at the first station: a bus still there doesn't move until it leaves.
 // Returns the time from which the bus is assumed to be moving.
 // @route-model
 function goTime(along,fixT,start,stale){ const now=Date.now();
-  if(stale||along>=300) return fixT;
+  if(along>=300) return fixT;
   const s=start!=null?start:fixT;
+  if(stale) return Math.max(fixT,s);                         // reports stopped before it left: assume it left on time
   if(now<s) return s;                                        // before its departure time: waits
   return now-fixT<3*60000?now:Math.max(fixT,s);              // late but still reported there: leaves now; reports stopped: left on time
 }
@@ -145,7 +147,9 @@ function notDeparted(fx,r,start){
   const wait=d<=150?ND_AT_MIN:ND_IN.find(([m])=>d<m)[1];
   return {at:d<=150,d,depT:Math.max(start??-Infinity,tms(r)+wait*60000)};
 }
-const goT=b=>b.nd?Math.max(b.nd.depT,Date.now()):goTime(b.along,tms(b.r),b.start,b.stale);
+// A quiet bus that had not left: its expected departure, not "leaving now" (that slid every prediction a minute later
+// with every minute the feed stayed silent).
+const goT=b=>b.nd?(b.stale?b.nd.depT:Math.max(b.nd.depT,Date.now())):goTime(b.along,tms(b.r),b.start,b.stale);
 // @end-route-model
 const estAlongNow=e=>busNowAlong(e.b);   // congestion-aware when bus speeds exist
 // One frame of a glide. A bus moves 1-2 px a second at street zoom, so most frames would move its marker by a small
@@ -163,9 +167,10 @@ function tickEst(jump){
     if(predicted!=null){ glideOnRoad(e,busNowAlong(e.b)); continue; }   // the median, held so the bus never moves back (strip.js)
     const leavingBayes=e.glide!=null;
     let p=e.fix;
-    if(!e.stale){ const a=estAlongNow(e); if(a-e.along>50) p=pointAt(a); }   // moved on since the report: on the road at the estimate; else at the report itself
+    if(!e.stale||e.b?.r){ const a=estAlongNow(e); if(a-e.along>50) p=pointAt(a); }   // moved on since the report (a quiet bus: by the timetable): on the road at the estimate; else at the report itself
     if(p) jump&&!leavingBayes?placeMarker(e,p):animate(e,p,1000,!leavingBayes);   // 1-s steps at constant speed
   }
+  for(const[,g]of ghostMarkers){ const a=g.at(); if(a!=null) g.m.setLatLng(pointAt(a)); }
   tracking.draw();
   scheduleMapLabelLayout();
 }

@@ -86,10 +86,24 @@ function renderMap(model,positionsOnly=false){
   for(const[ref,e]of busMarkers) if(!keep.has(ref)){cancelAnimationFrame(e.raf);e.m.remove();busMarkers.delete(ref);}
   estLayer.clearLayers();   // the selected bus also shows where it was last reported, and how long ago
   for(const sb of model){
-    if(tracking.showFix(sb)){ const ag=Math.max(0,Math.round((Date.now()-tms(sb.r))/60000));
-      L.circleMarker([sb.r.lat,sb.r.lon],{radius:4,weight:2,color:"#fff",fillColor:"#283593",fillOpacity:.7,opacity:1,interactive:true}).bindTooltip(`Last reported ${ag<1?"under a minute":ag+" min"} ago`).addTo(estLayer); } }
+    if(tracking.showFix(sb)||sb.stale){ const ag=Math.max(0,Math.round((Date.now()-tms(sb.r))/60000));
+      L.circleMarker([sb.r.lat,sb.r.lon],{radius:4,weight:2,color:"#fff",fillColor:sb.stale?"#9aa0a6":"#283593",fillOpacity:sb.stale?.9:.7,opacity:1,interactive:true}).bindTooltip(sb.stale?`Last reported here at ${hm(tms(sb.r))} (${ag} min ago)`:`Last reported ${ag<1?"under a minute":ag+" min"} ago`).addTo(estLayer); } }
+  renderGhostMarkers();
   tickEst(!positionsOnly);
   layoutMapLabels();
+}
+// timetable trips with no bus seen: a dashed ghost on the road where the timetable puts it (tickEst moves it)
+function renderGhostMarkers(){
+  const keep=new Set();
+  for(const g of ghostTrips()){ keep.add(g.key);
+    const html=`<div class="bm row old ghost${ghostGone(g)?" gone":""}${SEL_BUS===g.key?" sel":""}"><span>${ghostTagHtml(g)}</span></div>`;
+    let e=ghostMarkers.get(g.key);
+    if(!e){ const key=g.key; e={m:L.marker(pointAt(g.along),{icon:L.divIcon({className:"",iconSize:[0,0],html}),zIndexOffset:500}).addTo(map)}; ghostMarkers.set(key,e);
+      e.m.bindTooltip(ghostTitle(g),{className:"bustip"}); e.m.on("click",ev=>{ L.DomEvent.stopPropagation(ev); selectBus(key); }); }
+    else if(e.m.options.icon.options.html!==html) e.m.setIcon(L.divIcon({className:"",iconSize:[0,0],html}));
+    e.at=()=>{ const st=g.start; return alongAtOff((Date.now()-st)/1000); };
+  }
+  for(const[k,e]of ghostMarkers) if(!keep.has(k)){ e.m.remove(); ghostMarkers.delete(k); }
 }
 function renderDiagram(model,preds){
   const el=$("diagram"); if(!stops.length){el.innerHTML="";return;}
@@ -167,11 +181,11 @@ function renderBoard(model){
   for(const x of p){
     if(dkey(x.t)!==lastDay){ lastDay=dkey(x.t); h+=`<div class="nowln day"><span>${new Date(x.t).toLocaleDateString("en-GB",{timeZone:TZ,weekday:"long",day:"numeric",month:"short"})}</span></div>`; }
     const b=x.ref?bym.get(x.ref):null, m=minsTo(x.t);
-    const st=b&&b.start!=null?b.start:x.ref?startOf(x.ref):x.t-(s.off||0)*1000;
-    const badge=x.stale&&b?`<span class="badge b-old">last seen ${hm(tms(b.r))}</span>`:x.src==="tt"?`<span class="badge b-old">scheduled</span>`:b?(b.live?`<span class="badge b-live">live</span>`:`<span class="badge b-str">recent</span>`):`<span class="badge b-str">expected</span>`;
+    const st=b&&b.start!=null?b.start:x.ref?startOf(x.ref):x.start??x.t-(s.off||0)*1000;
+    const badge=x.stale&&b?`<span class="badge b-old">no live data since ${hm(tms(b.r))}</span>`:x.plan?`<span class="badge b-old">${st<=now?"scheduled · no bus reported":x.src==="traffic"?"not on the road yet · traffic":"scheduled"}</span>`:x.src==="tt"?`<span class="badge b-old">scheduled</span>`:b?(b.live?`<span class="badge b-live">live</span>`:`<span class="badge b-str">recent</span>`):`<span class="badge b-str">expected</span>`;
     const away=b?stopsAway(b,s):null;
     const from=[away!=null?(b.stale?"was ":"")+(away===0?"arriving":`${away} stop${away===1?"":"s"} away`):"", st!=null?`${st>now?"departs":"departed"} <span class="rtl">${esc(org)}</span> ${hm(st)}`:""].filter(Boolean).join(" · ");
-    h+=`<div class="brow"${b?` data-ref="${esc(b.ref)}"`:""}><div class="bmin">${m===0?"now":m<60?`${m}<small> min</small>`:esc(waitTxt(x.t,true))}</div>
+    h+=`<div class="brow"${b?` data-ref="${esc(b.ref)}"`:x.plan?` data-ref="${esc(x.plan)}"`:""}><div class="bmin">${m===0?"now":m<60?`${m}<small> min</small>`:esc(waitTxt(x.t,true))}</div>
       <div class="binfo"><div><b>${hm(x.t)}</b> ${badge} ${b?delayHtml(b):""}${altTxt(b,s,x)}</div><div class="mut">${from}</div></div></div>`;
   }
   el.innerHTML=h;
@@ -198,7 +212,8 @@ function renderFresh(){
 // timetable, a different yardstick, and read as a contradiction beside the traffic delay.
 function evidenceHtml(b,target,p){
   const parts=[`<b>${esc(title.num)}${b.start!=null?" "+hm(b.start):""}</b>`];
-  if(b.stale) parts.push(`last seen ${hm(tms(b.r))}`);
+  if(b.planned){ parts.push(`<span class="nodata">${b.start>Date.now()?"Not on the road yet":"No bus reported"}</span>`); if(p&&METHODS[p.src]) parts.push(METHODS[p.src]); return parts.join(" · "); }
+  if(b.stale) parts.push(`<span class="nodata">No live data since ${hm(tms(b.r))}</span>`);
   else{ const a=Math.floor(Math.max(0,Date.now()-tms(b.r))/60000); parts.push(`GPS ${a<1?"<1":a} min ago`); }
   const d=!b.stale&&target&&target.along>b.along?trafficDelay(busNowAlong(b),target.along):null, lab=d?trafficDelayLabel(d):"";
   if(lab) parts.push(`<span title="measured traffic between the bus and ${esc(shortName(target.name))}, vs ${esc(delayBaseline(d))}">${lab} traffic</span>`);
@@ -216,7 +231,7 @@ function renderHero(model){
     $("heroStop").innerHTML=line||""; { const hn=$("heroNext"), nv=next||""; if(hn._h!==nv){ hn._h=nv; hn.innerHTML=nv; } } dot.className=d==null?"off":d; renderFresh(); };
   const at=(x,t)=>`<i></i><b title="At ${esc(shortName(x.name))}">~${hm(t)}</b>`;   // right of the headline; the blue dot = the getting-off stop
   const when=p=>{ const r=tracking.range(p); return `<b>${esc(inTxt(p.t))}</b>${r?` <span class="mut">· ${esc(r)}</span>`:""}`; };
-  const sb=SEL_BUS&&model.find(b=>b.ref===SEL_BUS);
+  const sb=selBusOf(model);
   if(sb&&(s||ts)){   // a bus is selected: every number is about it; "--" once it has passed
     const bus=`<b>${esc(title.num)}${sb.start!=null?" "+hm(sb.start):""}</b>`;
     const det=`<button type="button" class="chip" id="detBtn" aria-expanded="${DETAILS}">${DETAILS?"Hide details":"Details"}</button>`;
@@ -225,8 +240,9 @@ function renderHero(model){
     if(!target) return set("--",{html:`${bus} passed ${sn(ts||s)}`,msg:1},"",det,"off");
     const prediction=selAt(sb,target), boarding=target===s;
     const aT=boarding&&ts&&ts.along>s.along?selAt(sb,ts):null, dest=aT&&aT!=="passed"?at(ts,aT.t):"", dotState=boarding?"on":"to";
-    if(!prediction||prediction==="passed") return set("–",{html:"ETA unavailable",msg:1},evidenceHtml(sb,target,null),det,dotState,{ref:sb.ref},dest);
-    return set(hm(prediction.t),{html:sn(target)},evidenceHtml(sb,target,prediction),det,dotState,{ref:sb.ref},dest,when(prediction));
+    const hsrc=sb.planned?{tt:1}:{ref:sb.ref};
+    if(!prediction||prediction==="passed") return set("–",{html:"ETA unavailable",msg:1},evidenceHtml(sb,target,null),det,dotState,hsrc,dest);
+    return set(hm(prediction.t),{html:sn(target)},evidenceHtml(sb,target,prediction),det,dotState,hsrc,dest,when(prediction));
   }
   if(!s&&LINE_FAIL&&!stops.length) return set("–",{html:"Timetable unavailable. Retrying…",msg:1},"","","off");
   if(!s&&NO_SERVICE) return set("–",{html:`No ${esc(title.num)} service today.`,msg:1},"",`<div>${nextServiceText()}</div>`,"off");
@@ -236,8 +252,9 @@ function renderHero(model){
     return set("–",{html:LINE_FAIL&&!rides.length?`Timetable unavailable. Retrying…`:loading?`Loading…`:NO_SERVICE?`No ${esc(title.num)} service today.`:`No more ${esc(title.num)} buses today at ${sn(s)}.`,msg:1},"",
       loading?"":`<div>${nextServiceText()}</div>`,"off"); }
   const nb0=p[0].ref&&model.find(b=>b.ref===p[0].ref);
-  const dep=p[0].src==="tt"&&Number.isFinite(s.off)?p[0].t-s.off*1000:null;
-  const line=nb0?evidenceHtml(nb0,s,p[0]):`<b>${esc(title.num)}${dep!=null?" "+hm(dep):""}</b> · ${p[0].src==="tt"?"Timetable, no live position yet":esc(METHODS[p[0].src]||"")}`;
+  const dep=p[0].start??(p[0].src==="tt"&&Number.isFinite(s.off)?p[0].t-s.off*1000:null);
+  const line=nb0?evidenceHtml(nb0,s,p[0]):p[0].plan?evidenceHtml(plannedBus(p[0].plan)||{planned:true,start:dep},s,p[0])
+    :`<b>${esc(title.num)}${dep!=null?" "+hm(dep):""}</b> · ${p[0].src==="tt"?"Timetable, no live position yet":esc(METHODS[p[0].src]||"")}`;
   const then=p.slice(1,3).length?`<div>Then ${p.slice(1,3).map(x=>hm(x.t)).join(", ")}</div>`:"";
   // a bus that passed my stop in the last 10 minutes
   const ps=passedMyStop(), g=[...ps].reverse().find(x=>!x.before), gb=ps[ps.length-1], ago=g?Math.round((Date.now()-g.t)/60000):null;
@@ -294,11 +311,14 @@ let lastModel=[];
 let modelSeq=0; const modelIds=new WeakMap(), mid=m=>{ if(!m||typeof m!=="object") return 0; let v=modelIds.get(m); if(!v){ v=++modelSeq; modelIds.set(m,v); } return v; };
 function memoSec(fn,keyFn,sec=1){ let k=null,v; return function(...a){ const key=keyFn(...a)+"|"+Math.floor(Date.now()/(sec*1000)); if(key!==k){ k=key; v=fn.apply(this,a); } return v; }; }
 myStopPredictions=memoSec(myStopPredictions,m=>[mid(m),MY_STOP,TO_STOP,SEL_BUS,rides.length,prof?prof.obs:0].join(","));
+ghostTrips=memoSec(ghostTrips,()=>[rides.length,vehicles.size,liveEta.size,newestMs,stops.length].join(","));
 passedMyStop=memoSec(passedMyStop,()=>[MY_STOP,newestMs,vehicles.size,stops.length].join(","));
 
 function render(){
   updateLoading();
   const model=buildModel(); lastModel=model;
+  if(isPlanKey(SEL_BUS)){ const st=planStart(SEL_BUS), b=model.find(x=>x.start!=null&&Math.abs(x.start-st)<90000);
+    if(b){ log(`selected trip ${hm(st)}: bus ${b.ref} reports for it`); SEL_BUS=b.ref; } }
   tracking.sync(model);
   renderMap(model); renderDiagram(model); renderBoard(model); renderHero(model); renderTitle(); renderTraffic(); renderAccuracy(); renderStrip(model); renderFresh(); renderBusDetails(model);
   $("strip").classList.toggle("pick",!myStop()&&stops.length>0); $("lineHint").style.display=myStop()?"none":"";

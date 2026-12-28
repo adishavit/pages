@@ -207,9 +207,17 @@ function busNowAlong(b){
   const prior=held&&held.key===key?held.a:null;
   let a=typeof tracking!=="undefined"?tracking.position(b):null;
   if(a!=null){ if(prior!=null&&a<prior&&prior-a<BACK_RESET) a=prior; }   // Bayesian: hold, never back
-  else{ const age=Math.max(0,(Date.now()-goT(b))/1000); a=b.stale?b.along:projectedAlong(b.along,b.sp,age); }
+  else{ const age=Math.max(0,(Date.now()-goT(b))/1000); a=b.stale?quietAlong(b):projectedAlong(b.along,b.sp,age); }
   if(key) shownAt.set(b.ref,{key,a});
   return a; }
+// A quiet bus is drawn where the timetable puts it now, shifted by its delay when last seen (the same schedule its
+// countdown uses), never behind its last report, and not past the stop its countdown is about: it is due there, not
+// known to have passed.
+function quietAlong(b){
+  if(b.start==null) return b.along;
+  const a=alongAtOff((Date.now()-b.start)/1000-(b.delay||0)*60); if(a==null) return b.along;
+  const t=typeof busTarget==="function"?busTarget(b):null;
+  return Math.max(b.along,t?Math.min(a,t.along):a); }
 // @end-route-model
 // selected bus (tap a bus tag on the strip or a bus on the map); null = automatic
 // Tapping a bus selects it: the headline at the bottom switches to that bus (no card opens); tapping the selected bus
@@ -220,8 +228,8 @@ function selectBus(ref){ openPicker(false); RIDE=null;
   ref=String(ref);
   if(ref===SEL_BUS){ SEL_BUS=null; DETAILS=false; toast("Unselected"); render(); return; }
   SEL_BUS=ref; DETAILS=false;
-  const b=lastModel.find(x=>x.ref===SEL_BUS);
-  toast(`Selected ${title.num}${b&&b.start!=null?" "+hm(b.start):""}`);
+  const b=selBusOf(lastModel);
+  toast(`Selected ${title.num}${b&&b.start!=null?" "+hm(b.start):""}${b&&b.planned?(b.start>Date.now()?" · not on the road yet":" · no bus reported"):""}`);
   if(b&&HAVE_MAP){ browseMap(); map.panTo(pointAt(busNowAlong(b)),{animate:true}); }
   render(); }
 // Riding: the selected bus, once my location has moved with it (RIDE) or once it has
@@ -256,19 +264,19 @@ function busTarget(b){
 // Details of the selected bus: my stops first (boarding, getting off), then its next stops; one time per stop, the same
 // prediction as the headline and the labels (no second source beside it).
 function renderBusDetails(model){ const el=$("s-bus"); if(!el) return;
-  const b=SEL_BUS?model.find(x=>x.ref===SEL_BUS):null;
-  if(!b){ el.hidden=true; if(SEL_BUS&&model.length){ SEL_BUS=null; DETAILS=false; } return; }
+  const b=selBusOf(model);
+  if(!b){ el.hidden=true; if(SEL_BUS&&(model.length||isPlanKey(SEL_BUS))){ SEL_BUS=null; DETAILS=false; } return; }
   if(!DETAILS){ el.hidden=true; return; }
   const mine=[myStop(),toStop()].filter(s=>s&&!passedStop(b,s)), next=stops.filter(s=>s.along>b.along+30&&!mine.includes(s)).slice(0,6);
   const row=s=>{ const p=selAt(b,s), t=p&&p!=="passed"?p.t:null, r=t?tracking.range(p):"";
     const tag=s.code===MY_STOP?" <span class=\"mut\">· your stop</span>":s.code===TO_STOP?" <span class=\"mut\">· get off</span>":"";
     return `<tr${s.code===MY_STOP?' class="mine"':s.code===TO_STOP?' class="dest"':""}><td><span class="rtl">${esc(s.name)}</span>${tag}</td><td class="tr">${t?`<b>${hm(t)}</b> <span class="mut">${esc(inTxt(t))}</span>${r?`<div class="mut">${esc(r)}</div>`:""}`:"–"}</td></tr>`; };
-  $("busHd").innerHTML=`${esc(title.num)}${b.start!=null?" "+hm(b.start):""} · stop by stop`;
+  $("busHd").innerHTML=`${esc(title.num)}${b.start!=null?" "+hm(b.start):""} · stop by stop${b.planned?" · timetable trip, no bus reported":b.stale?` · no live data since ${hm(tms(b.r))}`:""}`;
   $("busStops").innerHTML=mine.length||next.length?`<table>${mine.map(row).join("")}${mine.length&&next.length?`<tr class="sep"><td colspan="2">Next stops</td></tr>`:""}${next.map(row).join("")}</table>`:`<div class="mut">At the end of the line.</div>`;
   el.hidden=false;
 }
 function focusBus(model){ // the selected bus; else the bus coming to my stop (else the leading active bus)
-  if(SEL_BUS){ const sb=model.find(b=>b.ref===SEL_BUS); if(sb) return sb; }
+  if(SEL_BUS){ const sb=selBusOf(model); if(sb) return sb; }
   const p=myStop()?myStopPredictions(model):[]; const r=p.find(x=>x.ref&&model.some(b=>b.ref===x.ref));
   return r?model.find(b=>b.ref===r.ref):model.find(b=>!b.stale)||null;
 }
@@ -310,7 +318,7 @@ function renderStrip(model){
         const gx=(stripX(Math.max(0,passedA))+SX(stops.indexOf(t)))/2;
         h+=`<span class="sgap" style="left:${gx}%" title="time left for this bus to reach your getting-off stop">~${m} min left</span>`; } } }
   // stations, all named (angled); my stop with its ETA
-  const p=myStop()?myStopPredictions(model):[], my=myStop(), selB=SEL_BUS&&model.find(b=>b.ref===SEL_BUS), selF=selB?selAt(selB,my):null;
+  const p=myStop()?myStopPredictions(model):[], my=myStop(), selB=selBusOf(model), selF=selB?selAt(selB,my):null;
   const myEta=selB?(selF&&selF!=="passed"?selF.t:null):(p.length?p[0].t:null), myDash=selB&&selF==="passed";
   const shownL=(()=>{ const W=$("stripIn").clientWidth||360, firsts=runFirsts();
     return placeLabels(stops.map((s,i)=>{ const mine=s.code===MY_STOP, x=SX(i)*W/100;
@@ -330,13 +338,19 @@ function renderStrip(model){
 
   for(const b of model){
     const cls=(b.stale?"old":b.live?"live":"")+(goneBus(b)?" gone":"");
-    if(tracking.showFix(b)) h+=`<i class="sfix ${cls}" style="left:${stripX(b.along)}%" title="last reported here"></i>`;
+    if(tracking.showFix(b)||b.stale) h+=`<i class="sfix ${cls}" style="left:${stripX(b.along)}%" title="${b.stale?`last reported here at ${hm(tms(b.r))}`:"last reported here"}"></i>`;
     h+=`<span class="sbus ${cls}${SEL_BUS===b.ref?" focus":""}${faceLeft(b)?" fl":""}" id="sb-${esc(b.ref)}" style="left:${stripX(busNowAlong(b))}%">${busTagHtml(b,false)}${PKB}</span>`;
   }
   { const a=meAlong(); if(a!=null) h+=`<i class="smedot${meOldCls()}" style="left:${stripX(a)}%;top:52px" title="${meTitle()}"></i>`; }
-  for(const t of upcomingTrips(model))  h+=`<span class="sbus up ${SX(0)<50?"upL":"upR"}" style="left:${SX(0)}%" title="scheduled, not on the road yet">${hm(t)}<small>dep</small></span>`;
+  for(const t of upcomingTrips(model))  h+=`<span class="sbus up ${SX(0)<50?"upL":"upR"}${SEL_BUS===planKey(t)?" focus":""}" id="sb-${planKey(t)}" style="left:${SX(0)}%" title="scheduled, not on the road yet · tap to follow">${hm(t)}<small>dep</small></span>`;
+  for(const g of ghostTrips()) h+=`<span class="sbus old ghost${ghostGone(g)?" gone":""}${SEL_BUS===g.key?" focus":""}" id="sb-${g.key}" style="left:${stripX(g.along)}%" title="${ghostTitle(g)}">${ghostTagHtml(g)}${PKB}</span>`;
   replaceStrip(el,h);
 }
+// a timetable trip with no bus seen: countdown to my stop by its prediction (dashed: not live), else its departure time
+function ghostTagHtml(g){ const s=myStop(), t=s&&g.along<s.along-30?plannedPrediction(g.start,s):null;
+  return t?`~${esc(waitTxt(t.t,true).replace(/^now$/,"<1′"))}<small>${minsTo(t.t)<120?hm(t.t):""}</small>`:`${hm(g.start)}<small>no data</small>`; }
+const ghostTitle=g=>`${hm(g.start)} departure · no bus reported · drawn where the timetable puts it · tap to follow`;
+const ghostGone=g=>{ const lim=toStop()||myStop(); return g.key!==SEL_BUS&&!!lim&&g.along>lim.along+30; };
 // the next scheduled departures that no bus on the road matches yet (Stride lists a trip only ~5 min before it leaves):
 // up to 2 within the next hour, as hollow tags at the first station
 // my location on the strip (when location is on): same blue dot as on the map, where I am along the route
@@ -392,7 +406,7 @@ function renderLoopStrip(model){
       if(eta!=null){ const m=minsTo(eta), q=loopXY((PL(Math.max(0,passedA))+PL(t.along))/2);
         const gx=Math.max(G.xa+24,Math.min(G.xb-24,q.x));
         h+=`<span class="sgap" style="left:${pc(gx)}%;top:${G.yT+G.r-6}px" title="time left for this bus to reach your getting-off stop">~${m} min left</span>`; } } }
-  const p=myStop()?myStopPredictions(model):[], my=myStop(), selB=SEL_BUS&&model.find(b=>b.ref===SEL_BUS), selF=selB?selAt(selB,my):null;
+  const p=myStop()?myStopPredictions(model):[], my=myStop(), selB=selBusOf(model), selF=selB?selAt(selB,my):null;
   const myEta=selB?(selF&&selF!=="passed"?selF.t:null):(p.length?p[0].t:null), myDash=selB&&selF==="passed";
   const shownL=(()=>{ const firsts=runFirsts();
     return placeLabels(stops.map((s,i)=>{ const mine=s.code===MY_STOP, q=loopAt(stripU[i]);
@@ -408,11 +422,13 @@ function renderLoopStrip(model){
   });
   for(const b of model){
     const cls=(b.stale?"old":b.live?"live":"")+(goneBus(b)?" gone":""), f=loopAt(stripUraw(b.along)), n=loopAt(stripUraw(busNowAlong(b)));
-    if(tracking.showFix(b)) h+=`<i class="sfix ${cls}" style="left:${pc(f.x)}%;top:${f.y}px" title="last reported here"></i>`;
+    if(tracking.showFix(b)||b.stale) h+=`<i class="sfix ${cls}" style="left:${pc(f.x)}%;top:${f.y}px" title="${b.stale?`last reported here at ${hm(tms(b.r))}`:"last reported here"}"></i>`;
     h+=`<span class="sbus ${cls}${SEL_BUS===b.ref?" focus":""}${n.lo?" lo":""}${faceLeft(b)?" fl":""}" id="sb-${esc(b.ref)}" data-y="${n.y}" style="left:${pc(n.x)}%">${busTagHtml(b,false)}${PKB}</span>`;
   }
   { const a=meAlong(); if(a!=null){ const q=loopAt(stripUraw(a)); h+=`<i class="smedot${meOldCls()}" style="left:${pc(q.x)}%;top:${q.y}px" title="${meTitle()}"></i>`; } }
-  { const q=loopAt(0); for(const t of upcomingTrips(model)) h+=`<span class="sbus up ${pc(q.x)<50?"upL":"upR"}" data-y="${q.y}" style="left:${pc(q.x)}%" title="scheduled, not on the road yet">${hm(t)}<small>dep</small></span>`; }
+  { const q=loopAt(0); for(const t of upcomingTrips(model)) h+=`<span class="sbus up ${pc(q.x)<50?"upL":"upR"}${SEL_BUS===planKey(t)?" focus":""}" id="sb-${planKey(t)}" data-y="${q.y}" style="left:${pc(q.x)}%" title="scheduled, not on the road yet · tap to follow">${hm(t)}<small>dep</small></span>`; }
+  for(const g of ghostTrips()){ const n=loopAt(stripUraw(g.along));
+    h+=`<span class="sbus old ghost${ghostGone(g)?" gone":""}${SEL_BUS===g.key?" focus":""}${n.lo?" lo":""}" id="sb-${g.key}" data-y="${n.y}" style="left:${pc(n.x)}%" title="${ghostTitle(g)}">${ghostTagHtml(g)}${PKB}</span>`; }
   replaceStrip(el,`<svg class="strk" width="${G.W}" height="240" aria-hidden="true">${svg}${chev}</svg>`+h);
 }
 // Strip markup is rebuilt on each report. Carry the visible tag position
