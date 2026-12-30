@@ -1,6 +1,6 @@
 "use strict";
 window.__appParts=(window.__appParts||0)+1;   // counted by start.js, for the boot guard in index.html
-const VERSION="v305";
+const VERSION="v306";
 const PAGE_LOADED=Date.now();
 // ---------- debug log ----------
 const LOG=[];

@@ -92,15 +92,20 @@ function renderMap(model,positionsOnly=false){
   tickEst(!positionsOnly);
   layoutMapLabels();
 }
-// timetable trips with no bus seen: a dashed ghost on the road at its estimated position, as if it left on time (tickEst moves it)
+// timetable trips with no bus seen: a dashed ghost on the road at its estimated position, as if it left on time (tickEst
+// moves it); before they leave, a faint dashed "17:45 dep" at the first station (the same trips as the strip's hollow
+// tags). Same key before and after its departure, so the marker carries on along the road. Tap to follow.
 function renderGhostMarkers(){
-  const keep=new Set();
-  for(const g of ghostTrips()){ keep.add(g.key);
-    const html=`<div class="bm row old ghost${ghostGone(g)?" gone":""}${SEL_BUS===g.key?" sel":""}"><span>${ghostTagHtml(g)}</span></div>`;
+  const keep=new Set(), s0=stops[0];
+  const items=ghostTrips().concat(s0?upcomingTrips(lastModel).map(st=>({key:planKey(st),start:st,along:s0.along,future:true})):[]);
+  for(const g of items){ keep.add(g.key);
+    const html=g.future?`<div class="bm row future${SEL_BUS===g.key?" sel":""}"><span>${hm(g.start)}<small>dep</small></span></div>`
+      :`<div class="bm row old ghost${ghostGone(g)?" gone":""}${SEL_BUS===g.key?" sel":""}"><span>${ghostTagHtml(g)}</span></div>`;
     let e=ghostMarkers.get(g.key);
     if(!e){ const key=g.key; e={m:L.marker(pointAt(g.along),{icon:L.divIcon({className:"",iconSize:[0,0],html}),zIndexOffset:500}).addTo(map)}; ghostMarkers.set(key,e);
-      e.m.bindTooltip(ghostTitle(g),{className:"bustip"}); e.m.on("click",ev=>{ L.DomEvent.stopPropagation(ev); selectBus(key); }); }
+      e.m.bindTooltip("",{className:"bustip"}); e.m.on("click",ev=>{ L.DomEvent.stopPropagation(ev); selectBus(key); }); }
     else if(e.m.options.icon.options.html!==html) e.m.setIcon(L.divIcon({className:"",iconSize:[0,0],html}));
+    e.m.setTooltipContent(g.future?`Departs ${hm(g.start)} · not on the road yet · tap to follow`:ghostTitle(g));
     e.at=()=>plannedAlong(g.start);
   }
   for(const[k,e]of ghostMarkers) if(!keep.has(k)){ e.m.remove(); ghostMarkers.delete(k); }

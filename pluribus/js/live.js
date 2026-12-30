@@ -145,6 +145,7 @@ function quietPrediction(b,s){
   return src?{src,t:Math.max(Date.now(),p[src])}:null;
 }
 function rankedPrediction(b,s){
+  if(b.planned) return typeof plannedPrediction==="function"?plannedPrediction(b.start,s):null;   // a selected timetable trip (no report)
   if(typeof tracking!=="undefined"){ const p=tracking.prediction(b,s); if(p) return p; }
   if(b.stale) return quietPrediction(b,s);
   if(snapshotBase){

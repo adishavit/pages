@@ -203,6 +203,7 @@ const shortName=n=>String(n).split("/")[0].replace(/^ת\. ?רכבת /,"").replac
 // forward from the last report). A median far behind (BACK_RESET m: a corrected report) moves it back at once.
 const shownAt=new Map(), BACK_RESET=500;
 function busNowAlong(b){
+  if(b.planned) return b.along;   // a selected timetable trip: no report to project from (plannedBus places it)
   const key=b.ref==null?null:[DIR_GEN,b.start,typeof trafficRoadKey==="function"?trafficRoadKey():""].join("/"), held=key&&shownAt.get(b.ref);
   const prior=held&&held.key===key?held.a:null;
   let a=typeof tracking!=="undefined"?tracking.position(b):null;
@@ -343,7 +344,7 @@ function renderStrip(model){
     h+=`<span class="sbus ${cls}${SEL_BUS===b.ref?" focus":""}${faceLeft(b)?" fl":""}" id="sb-${esc(b.ref)}" style="left:${stripX(busNowAlong(b))}%">${busTagHtml(b,false)}${PKB}</span>`;
   }
   { const a=meAlong(); if(a!=null) h+=`<i class="smedot${meOldCls()}" style="left:${stripX(a)}%;top:52px" title="${meTitle()}"></i>`; }
-  for(const t of upcomingTrips(model))  h+=`<span class="sbus up ${SX(0)<50?"upL":"upR"}${SEL_BUS===planKey(t)?" focus":""}" id="sb-${planKey(t)}" style="left:${SX(0)}%" title="scheduled, not on the road yet · tap to follow">${hm(t)}<small>dep</small></span>`;
+  for(const t of upcomingTrips(model))  h+=`<span class="sbus up ${SX(0)<50?"upL":"upR"}${SEL_BUS===planKey(t)?" focus":""}" id="sb-${planKey(t)}" style="left:${SX(0)}%" title="scheduled, not on the road yet · tap to follow">${hm(t)}<small>dep</small>${PKB}</span>`;
   for(const g of ghostTrips()) h+=`<span class="sbus old ghost${ghostGone(g)?" gone":""}${SEL_BUS===g.key?" focus":""}" id="sb-${g.key}" style="left:${stripX(g.along)}%" title="${ghostTitle(g)}">${ghostTagHtml(g)}${PKB}</span>`;
   replaceStrip(el,h);
 }
@@ -363,9 +364,13 @@ const meOldCls=()=>meIsOld()?" old":"";
 const meTitle=()=>meIsOld()?`Your location ${Math.max(1,Math.round((Date.now()-ME.t)/60000))} min ago`:"You are here";
 function meAlong(){ if(!ME||routePts.length<2) return null; const c=snapCands(ME.lat,ME.lon); if(!c.length) return null;
   const b=c.reduce((m,x)=>x.d<m.d?x:m); return b.d<=Math.max(300,ME.acc||0)?b.along:null; }
+// Always the next one, however far ahead (an hourly line's next bus is often more than an hour away), a second one
+// within the hour, and the selected trip while it waits.
 function upcomingTrips(model){
-  const now=Date.now();
-  return tripClaims(model).free.filter(t=>t>now-60000&&t<=now+3600000).slice(0,2);
+  const now=Date.now(), f=tripClaims(model).free.filter(t=>t>now-60000);
+  const out=f.filter((t,i)=>i===0||(i<2&&t<=now+3600000));
+  if(isPlanKey(SEL_BUS)){ const st=planStart(SEL_BUS); if(f.includes(st)&&!out.includes(st)) out.push(st); }
+  return out;
 }
 function renderLoopStrip(model){
   const el=$("stripIn"), G=LG, pc=v=>v/G.W*100, now=Date.now();
@@ -426,7 +431,7 @@ function renderLoopStrip(model){
     h+=`<span class="sbus ${cls}${SEL_BUS===b.ref?" focus":""}${n.lo?" lo":""}${faceLeft(b)?" fl":""}" id="sb-${esc(b.ref)}" data-y="${n.y}" style="left:${pc(n.x)}%">${busTagHtml(b,false)}${PKB}</span>`;
   }
   { const a=meAlong(); if(a!=null){ const q=loopAt(stripUraw(a)); h+=`<i class="smedot${meOldCls()}" style="left:${pc(q.x)}%;top:${q.y}px" title="${meTitle()}"></i>`; } }
-  { const q=loopAt(0); for(const t of upcomingTrips(model)) h+=`<span class="sbus up ${pc(q.x)<50?"upL":"upR"}${SEL_BUS===planKey(t)?" focus":""}" id="sb-${planKey(t)}" data-y="${q.y}" style="left:${pc(q.x)}%" title="scheduled, not on the road yet · tap to follow">${hm(t)}<small>dep</small></span>`; }
+  { const q=loopAt(0); for(const t of upcomingTrips(model)) h+=`<span class="sbus up ${pc(q.x)<50?"upL":"upR"}${SEL_BUS===planKey(t)?" focus":""}" id="sb-${planKey(t)}" data-y="${q.y}" style="left:${pc(q.x)}%" title="scheduled, not on the road yet · tap to follow">${hm(t)}<small>dep</small>${PKB}</span>`; }
   for(const g of ghostTrips()){ const n=loopAt(stripUraw(g.along));
     h+=`<span class="sbus old ghost${ghostGone(g)?" gone":""}${SEL_BUS===g.key?" focus":""}${n.lo?" lo":""}" id="sb-${g.key}" data-y="${n.y}" style="left:${pc(n.x)}%" title="${ghostTitle(g)}">${ghostTagHtml(g)}${PKB}</span>`; }
   replaceStrip(el,`<svg class="strk" width="${G.W}" height="240" aria-hidden="true">${svg}${chev}</svg>`+h);

@@ -160,17 +160,17 @@ body.tload #strip.loop #stripIn svg polyline:not(.past){animation:spulse 1s ease
 /* names, bus tags etc. fade (not vanish) when switching between the minimal and the normal layout */
 .slab,.sdest,.sgap,.sbus{transition:opacity .25s var(--ease-out)}
 .sbus{transition:opacity .25s var(--ease-out)}   /* the 1-s position steps glide by a translate animation (tickStrip), not a transition on left: that laid the page out on every frame */
-#sheet.peek .slab,#sheet.peek .sdest,#sheet.peek .sgap,#sheet.peek .sbus.up{opacity:0!important;pointer-events:none}
+#sheet.peek .slab,#sheet.peek .sdest,#sheet.peek .sgap{opacity:0!important;pointer-events:none}
 /* Peek: each live bus is a tiny side-view bus right above its own line (the bottom bar's ride inside the U), facing the way it travels, with a thin faint lilac tick to the line */
 .pkb{display:none}
 .sbus{--bc:var(--str)}.sbus.live{--bc:var(--live)}.sbus.old{--bc:var(--old)}
-#sheet.peek #strip .sbus:not(.up){width:16px;height:8px;padding:0;margin:0;border:0;border-radius:0;background:none!important;box-shadow:none;outline:none;font-size:0;line-height:0;color:var(--bc);opacity:1;transition:opacity .25s var(--ease-out)}
-#sheet.peek #strip .sbus:not(.up) small{display:none}
-#sheet.peek #strip .sbus:not(.up) .pkb{display:block;filter:drop-shadow(0 .5px .7px rgba(0,0,0,.55))}   /* a small shadow separates overlapping buses */
-#sheet.peek #strip .sbus.fl:not(.up) .pkb{transform:scaleX(-1)}
-#sheet.peek #strip .sbus:not(.up)::before{display:none}
-#sheet.peek #strip .sbus:not(.up)::after{content:"";position:absolute;left:50%;margin-left:-.5px;top:8px;width:1px;height:3px;border-radius:1px;background:#a79ff0;opacity:.9;transform:none}
-#sheet.peek #strip:not(.loop) .sbus:not(.up){top:40px!important}
+#sheet.peek #strip .sbus{width:16px;height:8px;padding:0;margin:0;border:0;border-radius:0;background:none!important;box-shadow:none;outline:none;font-size:0;line-height:0;color:var(--bc);opacity:1;transition:opacity .25s var(--ease-out)}
+#sheet.peek #strip .sbus small{display:none}
+#sheet.peek #strip .sbus .pkb{display:block;filter:drop-shadow(0 .5px .7px rgba(0,0,0,.55))}   /* a small shadow separates overlapping buses */
+#sheet.peek #strip .sbus.fl .pkb{transform:scaleX(-1)}
+#sheet.peek #strip .sbus::before{display:none}
+#sheet.peek #strip .sbus::after{content:"";position:absolute;left:50%;margin-left:-.5px;top:8px;width:1px;height:3px;border-radius:1px;background:#a79ff0;opacity:.9;transform:none}
+#sheet.peek #strip:not(.loop) .sbus{top:40px!important}
 #sheet.peek #strip.loop{height:56px;margin-top:-14px}#sheet.peek #strip.loop #stripIn{transform:translateY(calc(-80px - var(--headroom)))}   /* a taller clip window, same layout space: the buses use the free padding above and below the two bars */
 #strip{transition:height .25s var(--ease-out)}#stripIn{transition:transform .25s var(--ease-out)}
 #sheet.glide #strip,#sheet.glide #stripIn{transition:none}
@@ -345,3 +345,9 @@ details#diag{margin-top:16px;border-top:1px solid var(--line);padding-top:10px}
 .bandKey em{display:block;width:22px;height:11px;box-sizing:border-box;border-radius:50%;border:1.6px solid #f7fbff}
 .nodata{color:var(--warn);font-weight:600}
 #sheet.peek #strip .sbus.old:not(.up){opacity:.6}
+/* a scheduled bus not on the road yet: faint and dashed (the strip's hollow "dep" tag; a pale tiny bus when the panel is
+   lowered; on the map a dashed "17:45 dep" at the first station) */
+#sheet.peek #strip .sbus.up{opacity:.45!important;transform:translateX(-50%)!important}
+#sheet.peek #strip .sbus.up::after{left:50%!important;right:auto!important;margin-left:-.5px!important}
+.bm.future{background:rgba(255,255,255,.85);color:var(--str);border:2px dashed var(--str);box-shadow:none;opacity:.8}
+.bm.future.sel{opacity:1}
